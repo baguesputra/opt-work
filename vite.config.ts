@@ -13,7 +13,7 @@ export default defineConfig({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: true,
             fonts: [
-                bunny('Source Sans 3', {
+                bunny('Inter', {
                     weights: [400, 500, 600, 700],
                 }),
                 bunny('Source Code Pro', {
@@ -32,6 +32,9 @@ export default defineConfig({
         }),
     ]),
     server: {
+        host: '127.0.0.1',
+        port: 5175,
+        strictPort: true,
         watch: {
             ignored: [
                 '**/.agents/**',

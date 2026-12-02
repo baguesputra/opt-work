@@ -277,20 +277,6 @@ export function navGroups({
                           ),
                       ]
                     : []),
-                ...(hasEmployeeLink
-                    ? [
-                          tenantItem(
-                              {
-                                  title: 'Tugasan Saya',
-                                  shortTitle: 'Tugas',
-                                  icon: Wrench,
-                                  tone: 'ops',
-                              },
-                              tenant,
-                              (t) => workOrdersMy({ tenant: t }),
-                          ),
-                      ]
-                    : []),
                 tenantItem(
                     {
                         title: 'Terjadwal',

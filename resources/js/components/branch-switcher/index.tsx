@@ -29,30 +29,21 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 type BranchSwitcherTenant = TenantSummary & { code: string };
 
 interface BranchSwitcherProps {
-    variant?: 'header' | 'sidebar';
+    variant?: 'header' | 'sidebar' | 'compact';
     className?: string;
 }
 
-/* ------------------------------------------------------------------ */
-/*  Palet "light-teal" — DESIGN.md exact tokens                       */
-/*  canvas: #EEF1F4 | surface: #FFFFFF | surface-raised: #F7F9FB      */
-/*  surface-sunken: #E8ECF1 | border: #D5DCE5 | border-strong: #A8B4C4 */
-/*  brand: #0C6B58 | brand-hover: #095445 | brand-strong: #12A383    */
-/*  brand-subtle: #DFEFE6 | ink: #15202B | ink-muted: #5B6B7C        */
-/*  ink-subtle: #8494A7 | focus-ring: #0C6B58                        */
-/* ------------------------------------------------------------------ */
 const light = {
-    // The branch switcher is a polished card on the dark panel, with subtle depth.
-    surface: 'bg-white!',
-    surfaceHover: 'hover:bg-slate-50/90!',
-    surfaceOpen: 'data-[state=open]:bg-slate-50',
-    border: 'border-slate-200/90',
-    borderHover: 'hover:border-slate-300',
-    borderOpen: 'data-[state=open]:border-[#2D82B7]/50',
-    eyebrow: 'text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500',
-    title: 'text-sm font-bold text-slate-900',
-    subtitle: 'text-[11px] font-medium text-slate-500',
-    muted: 'text-slate-400',
+    surface: 'bg-card!',
+    surfaceHover: 'hover:bg-slate-50/90! dark:hover:bg-slate-800/80!',
+    surfaceOpen: 'data-[state=open]:bg-slate-50 dark:data-[state=open]:bg-slate-800/80',
+    border: 'border-border',
+    borderHover: 'hover:border-border-strong',
+    borderOpen: 'data-[state=open]:border-brand/50',
+    eyebrow: 'text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-subtle',
+    title: 'text-sm font-semibold text-ink',
+    subtitle: 'text-[11px] font-medium text-ink-muted',
+    muted: 'text-ink-subtle',
 };
 
 export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcherProps) => {
@@ -65,8 +56,6 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
 
     const currentId = tenant?.id;
     const currentTenant = tenants.find((t) => t.id === currentId);
-    // Only tenants with a code can be switched to: the {tenant} URL segment
-    // is the code slug, never the raw id.
     const activeTenants = tenants.filter(
         (t): t is BranchSwitcherTenant => !!t.is_active && !!t.code,
     );
@@ -86,13 +75,160 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
     };
 
     const base = prefersReducedMotion ? 0 : 200;
-    const easing = 'cubic-bezier(0.2, 0.0, 0, 1)';
+
+    if (variant === 'compact') {
+        return (
+            <div className={cn('flex items-center gap-2', className)}>
+                {isImpersonating && homeTenant && (
+                    <button
+                        type="button"
+                        onClick={() =>
+                            router.post('/tenant/stop-impersonating', {}, { preserveScroll: true })
+                        }
+                        title={`Mode impersonasi aktif · kembali ke ${homeTenant.name}`}
+                        className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100"
+                    >
+                        <UserCog className="size-3.5" aria-hidden="true" />
+                        <span className="hidden xl:inline">Impersonasi</span>
+                        <ArrowLeftRight className="size-3" aria-hidden="true" />
+                    </button>
+                )}
+
+                <Select value={currentTenant?.code ?? ''} onValueChange={handleSwitch}>
+                    <SelectTrigger
+                        className={cn(
+                            'group h-8.5 w-auto max-w-[230px] gap-2 rounded-lg border border-border bg-card px-2.5 text-left text-xs font-medium text-ink shadow-2xs transition-colors',
+                            'hover:border-border-strong hover:bg-surface-raised',
+                            'focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 focus-visible:outline-none',
+                            '[&>svg:last-of-type]:hidden',
+                        )}
+                        aria-label="Pilih cabang aktif"
+                    >
+                        <SelectValue
+                            placeholder={
+                                <span className="flex items-center gap-1.5 text-ink-subtle">
+                                    <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">Pilih cabang…</span>
+                                </span>
+                            }
+                        >
+                            {currentTenant && (
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                    <Building2
+                                        className="size-3.5 shrink-0 text-brand"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="truncate font-semibold text-ink">
+                                        {currentTenant.name}
+                                    </span>
+                                </span>
+                            )}
+                        </SelectValue>
+                        <ChevronDown
+                            className="ml-0.5 size-3.5 shrink-0 text-ink-subtle transition-transform group-data-[state=open]:rotate-180"
+                            aria-hidden="true"
+                        />
+                    </SelectTrigger>
+
+                    <SelectContent
+                        align="end"
+                        className={cn(
+                            'w-64 overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-popover',
+                            'animate-in fade-in-0 zoom-in-95 duration-150',
+                        )}
+                        position="popper"
+                        sideOffset={6}
+                    >
+                        <SelectGroup>
+                            <SelectLabel className={cn(light.eyebrow, 'px-2.5 pt-1.5 pb-1')}>
+                                Cabang / Unit Operasi
+                            </SelectLabel>
+                            {activeTenants.map((t) => {
+                                const isSelected = t.id === currentId;
+                                return (
+                                    <SelectItem
+                                        key={t.id}
+                                        value={t.code}
+                                        className={cn(
+                                            'flex cursor-pointer items-center rounded-lg px-2.5 py-2 outline-none transition-colors',
+                                            isSelected
+                                                ? 'bg-brand-soft text-brand'
+                                                : 'hover:bg-surface-sunken focus:bg-surface-sunken',
+                                            '[&>span.absolute]:hidden',
+                                            '[&>span:not(.absolute)]:min-w-0 [&>span:not(.absolute)]:flex-1',
+                                        )}
+                                    >
+                                        <span className="flex w-full items-center gap-2.5">
+                                            <span
+                                                className={cn(
+                                                    'flex size-7 shrink-0 items-center justify-center rounded-md border',
+                                                    isSelected
+                                                        ? 'border-brand/30 bg-brand/10 text-brand'
+                                                        : 'border-border bg-card text-ink-subtle',
+                                                )}
+                                            >
+                                                <Building2 className="size-3.5" aria-hidden="true" />
+                                            </span>
+                                            <span className="flex min-w-0 flex-1 flex-col items-start">
+                                                <span
+                                                    className={cn(
+                                                        'w-full truncate text-xs font-semibold',
+                                                        isSelected ? 'text-brand-deep dark:text-brand-strong' : 'text-ink',
+                                                    )}
+                                                >
+                                                    {t.name}
+                                                </span>
+                                                <span className="truncate font-mono text-[10px] uppercase tracking-wider text-ink-subtle">
+                                                    {eyebrowOf(t)}
+                                                </span>
+                                            </span>
+                                            {isSelected && (
+                                                <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-brand text-white">
+                                                    <Check className="size-2.5" strokeWidth={3} aria-hidden="true" />
+                                                </span>
+                                            )}
+                                        </span>
+                                    </SelectItem>
+                                );
+                            })}
+
+                            {inactiveTenants.length > 0 && (
+                                <>
+                                    <SelectSeparator className="my-1.5" />
+                                    <SelectLabel className={cn(light.eyebrow, 'px-2.5 pt-1 pb-1')}>
+                                        Nonaktif
+                                    </SelectLabel>
+                                    {inactiveTenants.map((t) => (
+                                        <SelectItem
+                                            key={t.id}
+                                            value={t.code ?? t.id}
+                                            disabled
+                                            className="flex cursor-not-allowed items-center rounded-lg px-2.5 py-2 opacity-50 [&>span.absolute]:hidden [&>span:not(.absolute)]:flex-1"
+                                        >
+                                            <span className="flex w-full items-center gap-2.5">
+                                                <Lock className="size-3.5 shrink-0 text-ink-subtle" />
+                                                <span className="truncate text-xs line-through">
+                                                    {t.name}
+                                                </span>
+                                            </span>
+                                        </SelectItem>
+                                    ))}
+                                </>
+                            )}
+                        </SelectGroup>
+                    </SelectContent>
+                </Select>
+            </div>
+        );
+    }
 
     return (
         <div className="w-full space-y-2">
-            {/* ---------------- Banner Impersonasi (amber per DESIGN.md) ---------------- */}
             {isImpersonating && homeTenant && (
-                <div className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5" style={{ transition: `all ${base}ms cubic-bezier(0.2,0,0,1)` }}>
+                <div
+                    className="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5"
+                    style={{ transition: `all ${base}ms cubic-bezier(0.2,0,0,1)` }}
+                >
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200">
                         <UserCog className="size-3.5" aria-hidden="true" />
                     </span>
@@ -103,6 +239,7 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                         </p>
                     </div>
                     <button
+                        type="button"
                         onClick={() => router.post('/tenant/stop-impersonating', {}, { preserveScroll: true })}
                         className="flex shrink-0 items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[10px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200 transition-colors hover:bg-amber-100 hover:text-amber-900"
                     >
@@ -113,7 +250,6 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
             )}
 
             <Select value={currentTenant?.code ?? ''} onValueChange={handleSwitch}>
-                {/* ---------------- Trigger: light card 2 lines ---------------- */}
                 <SelectTrigger
                     className={cn(
                         'group h-auto w-full text-left',
@@ -125,7 +261,7 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                         light.borderOpen,
                         'rounded-xl px-4 shadow-xs',
                         'transition-all duration-200 ease-standard',
-                        'focus-visible:border-[#2D82B7]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D82B7]/25',
+                        'focus-visible:border-brand/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25',
                         variant === 'sidebar' ? 'py-4 sm:py-5' : 'py-2.5',
                         '[&>span]:line-clamp-none',
                         '[&>svg:last-of-type]:hidden',
@@ -136,10 +272,10 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                     <SelectValue
                         placeholder={
                             <span className="flex w-full items-center gap-3">
-                                <Building2 className="size-5 shrink-0 text-slate-400" aria-hidden="true" />
+                                <Building2 className="size-5 shrink-0 text-ink-subtle" aria-hidden="true" />
                                 <span className="flex min-w-0 flex-col items-start">
                                     <span className={light.eyebrow}>Cabang Aktif</span>
-                                    <span className="truncate text-sm font-bold text-slate-400">
+                                    <span className="truncate text-sm font-bold text-ink-subtle">
                                         Pilih cabang…
                                     </span>
                                 </span>
@@ -149,7 +285,7 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                         {currentTenant && (
                             <span className="flex w-full items-center gap-3">
                                 <Building2
-                                    className="size-5 shrink-0 text-[#2D82B7] transition-colors duration-200 group-hover:text-[#246D9B] group-data-[state=open]:text-[#246D9B]"
+                                    className="size-5 shrink-0 text-brand transition-colors duration-200 group-hover:text-brand-hover"
                                     aria-hidden="true"
                                 />
                                 <span className="flex min-w-0 flex-col items-start">
@@ -165,25 +301,24 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                     </SelectValue>
 
                     <ChevronsUpDown
-                        className="ml-auto size-4 shrink-0 text-slate-400 transition-colors duration-200 group-hover:text-slate-500 group-data-[state=open]:text-emerald-600"
+                        className="ml-auto size-4 shrink-0 text-ink-subtle transition-colors duration-200 group-hover:text-ink-muted"
                         aria-hidden="true"
                     />
                 </SelectTrigger>
 
-                {/* ---------------- Dropdown: light panel ---------------- */}
                 <SelectContent
                     className={cn(
                         'w-content overflow-hidden rounded-lg p-1.5',
                         light.surface,
                         light.border,
-                        'text-slate-700 shadow-[0_16px_40px_-12px_rgba(21,32,43,0.15)]',
+                        'text-ink shadow-popover',
                         'animate-in fade-in-0 zoom-in-95 duration-150',
                         'data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2',
                     )}
                     position="popper"
                     sideOffset={5}
                 >
-                    <SelectScrollUpButton className="flex cursor-default items-center justify-center py-1 text-slate-400">
+                    <SelectScrollUpButton className="flex cursor-default items-center justify-center py-1 text-ink-subtle">
                         <ChevronDown className="size-3.5 rotate-180" aria-hidden="true" />
                     </SelectScrollUpButton>
 
@@ -200,8 +335,8 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                                     value={t.code}
                                     className={cn(
                                         'flex cursor-pointer items-center rounded-xl px-2.5 py-2 outline-none transition-colors duration-150',
-                                        'focus:bg-slate-100 data-[highlighted]:bg-slate-100',
-                                        isSelected ? 'bg-[#EBF4FA] text-[#2D82B7]' : 'hover:bg-slate-50',
+                                        'focus:bg-surface-sunken data-[highlighted]:bg-surface-sunken',
+                                        isSelected ? 'bg-brand-soft text-brand' : 'hover:bg-surface-raised',
                                         'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
                                         '[&>span.absolute]:hidden',
                                         '[&>span:not(.absolute)]:min-w-0 [&>span:not(.absolute)]:flex-1',
@@ -212,8 +347,8 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                                             className={cn(
                                                 'flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150',
                                                 isSelected
-                                                    ? 'border-[#2D82B7]/30 bg-[#2D82B7]/10 text-[#2D82B7]'
-                                                    : 'border-slate-200 bg-white text-slate-400',
+                                                    ? 'border-brand/30 bg-brand/10 text-brand'
+                                                    : 'border-border bg-card text-ink-subtle',
                                             )}
                                         >
                                             <Building2 className="size-4" aria-hidden="true" />
@@ -223,18 +358,18 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                                             <span
                                                 className={cn(
                                                     'w-full truncate text-sm font-semibold',
-                                                    isSelected ? 'text-[#2D82B7]' : 'text-slate-900',
+                                                    isSelected ? 'text-brand' : 'text-ink',
                                                 )}
                                             >
                                                 {t.name}
                                             </span>
-                                            <span className="truncate text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
+                                            <span className="truncate text-[10px] font-medium uppercase tracking-[0.16em] text-ink-subtle">
                                                 {eyebrowOf(t)}
                                             </span>
                                         </span>
 
                                         {isSelected && (
-                                            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-[#2D82B7] text-white shadow-[0_0_12px_rgba(45,130,183,0.45)]">
+                                            <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-brand text-white">
                                                 <Check className="size-3" strokeWidth={3} aria-hidden="true" />
                                             </span>
                                         )}
@@ -245,16 +380,16 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
 
                         {inactiveTenants.length > 0 && (
                             <>
-                                <SelectSeparator className="my-1.5 border-slate-200" />
+                                <SelectSeparator className="my-1.5" />
 
                                 <SelectLabel className={cn(light.eyebrow, 'px-2.5 pb-1.5 pt-1')}>
                                     Tidak Aktif
                                 </SelectLabel>
 
-                                            {inactiveTenants.map((t) => (
-                                                <SelectItem
-                                                    key={t.id}
-                                                    value={t.code ?? t.id}
+                                {inactiveTenants.map((t) => (
+                                    <SelectItem
+                                        key={t.id}
+                                        value={t.code ?? t.id}
                                         disabled
                                         className={cn(
                                             'flex cursor-not-allowed items-center rounded-lg px-2.5 py-2 outline-none',
@@ -264,20 +399,20 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                                         )}
                                     >
                                         <span className="flex w-full items-center gap-3">
-                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400">
+                                            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-card text-ink-subtle">
                                                 <Lock className="size-3.5" aria-hidden="true" />
                                             </span>
 
                                             <span className="flex min-w-0 flex-1 flex-col items-start">
-                                                <span className="w-full truncate text-sm font-semibold text-slate-400 line-through decoration-slate-300">
+                                                <span className="w-full truncate text-sm font-semibold text-ink-subtle line-through">
                                                     {t.name}
                                                 </span>
-                                                <span className="truncate text-[10px] font-medium uppercase tracking-[0.16em] text-slate-500">
+                                                <span className="truncate text-[10px] font-medium uppercase tracking-[0.16em] text-ink-subtle">
                                                     {eyebrowOf(t)}
                                                 </span>
                                             </span>
 
-                                            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-slate-500 ring-1 ring-inset ring-slate-200">
+                                            <span className="shrink-0 rounded-md bg-surface-sunken px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-ink-subtle ring-1 ring-inset ring-border">
                                                 Nonaktif
                                             </span>
                                         </span>
@@ -287,7 +422,7 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                         )}
                     </SelectGroup>
 
-                    <SelectScrollDownButton className="flex cursor-default items-center justify-center py-1 text-slate-400">
+                    <SelectScrollDownButton className="flex cursor-default items-center justify-center py-1 text-ink-subtle">
                         <ChevronDown className="size-3.5" aria-hidden="true" />
                     </SelectScrollDownButton>
                 </SelectContent>

@@ -14,17 +14,17 @@ const categorySpec: Record<
     normal: {
         label: 'Normal',
         icon: ClipboardList,
-        className: 'bg-info/10 text-info border-info/30',
+        className: 'bg-info-subtle text-info border-blue-200 dark:border-blue-500/30',
     },
     accident: {
         label: 'Urgent · Kecelakaan',
         icon: Siren,
-        className: 'bg-danger/10 text-danger border-danger/30',
+        className: 'bg-danger-subtle text-danger border-red-200 dark:border-red-500/30',
     },
     owner: {
         label: 'Urgent · Owner',
         icon: Megaphone,
-        className: 'bg-owner-urgent/10 text-owner-urgent border-owner-urgent/30',
+        className: 'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
     },
 };
 

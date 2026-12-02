@@ -37,7 +37,7 @@ function SheetNavRow({ item }: { item: OptiNavItem }) {
     const classes = cn(
         'flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-all duration-150',
         active
-            ? 'bg-[#2D82B7]/15 font-semibold text-[#2D82B7]'
+            ? 'bg-brand-soft font-semibold text-brand'
             : 'text-ink-muted hover:bg-accent hover:text-foreground',
     );
 
@@ -128,10 +128,10 @@ export function BottomNav() {
                             aria-current={active ? 'page' : undefined}
                             className={cn(
                                 'flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-[0.6875rem] font-semibold transition-all duration-200 ease-standard active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100',
-                                'focus-visible:ring-2 focus-visible:ring-[#2D82B7]/60 focus-visible:outline-none',
+                                'focus-visible:ring-2 focus-visible:ring-brand/60 focus-visible:outline-none',
                                 active
                                     ? 'bg-brand text-on-brand shadow-[var(--shadow-card)]'
-                                    : 'text-ink-muted hover:bg-brand-hover hover:text-foreground',
+                                    : 'text-ink-muted hover:bg-accent hover:text-foreground',
                             )}
                         >
                             <Icon

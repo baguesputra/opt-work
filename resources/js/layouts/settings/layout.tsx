@@ -60,8 +60,8 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8">
                 {/* Sidebar navigation card */}
-                <aside className="self-start lg:sticky lg:top-24">
-                    <div className="rounded-3xl border border-border bg-surface/70 shadow-glass backdrop-blur-xl">
+                <aside className="self-start lg:sticky lg:top-28">
+                    <div className="rounded-xl border border-border bg-card shadow-card">
                         <div className="border-b border-border px-4 py-3">
                             <p className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
                                 Menu Pengaturan

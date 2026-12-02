@@ -1,5 +1,5 @@
 import { RealtimeNotifications } from '@/components/realtime-notifications';
-import AppLayoutTemplate from '@/layouts/app/app-sidebar-layout';
+import AppLayoutTemplate from '@/layouts/app/app-top-nav-layout';
 import type { AppLayoutProps } from '@/types';
 
 export default function AppLayout({
