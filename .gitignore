@@ -48,3 +48,21 @@ AGENTS.md
 /opencode.jsonc
 .superpowers/
 .agents_tmp/
+
+# AI coding assistants, skill bundles & scratch artifacts
+/.codex/
+/.freebuff/
+/.hermes/
+/.impeccable/
+/.qoder/
+/.qwen/
+/.trae/
+/.scratch/
+/skills/
+/skills-lock.json
+/Sessions/
+
+# Local stray database files
+/opti_works
+/*.sqlite
+/*.sqlite3
