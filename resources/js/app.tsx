@@ -7,7 +7,11 @@ import AppLayout from '@/layouts/app-layout';
 import AuthSplitLayout from '@/layouts/auth/auth-split-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
-const appName = import.meta.env.VITE_APP_NAME || 'Laravel';
+const rawAppName = import.meta.env.VITE_APP_NAME;
+const appName =
+    !rawAppName || rawAppName.trim().toLowerCase() === 'laravel'
+        ? 'Opti Works'
+        : rawAppName;
 
 void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),

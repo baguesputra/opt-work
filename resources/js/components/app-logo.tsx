@@ -44,7 +44,9 @@ export default function AppLogo({
     className,
 }: Props) {
     const { name } = usePage<InertiaConfig['sharedPageProps']>().props;
-    const [head, tail] = splitBrand(name ?? '');
+    const displayName =
+        !name || name.trim().toLowerCase() === 'laravel' ? 'Opti Works' : name;
+    const [head, tail] = splitBrand(displayName);
     const onPanel = variant === 'panel';
 
     return (
@@ -54,15 +56,13 @@ export default function AppLogo({
         >
             <span
                 className={cn(
-                    'flex size-8.5 shrink-0 items-center justify-center rounded-xl',
-                    'bg-gradient-to-br from-[#3D9BD6] via-[#2D82B7] to-[#1A4E70] text-white',
-                    'shadow-xs shadow-[#2D82B7]/25',
+                    'flex h-9 shrink-0 items-center justify-center rounded-lg px-1.5 py-0.5',
                     onPanel
-                        ? 'ring-1 ring-white/20'
-                        : 'ring-1 ring-black/5 dark:ring-white/10',
+                        ? 'bg-white shadow-xs ring-1 ring-white/20'
+                        : 'bg-white ring-1 ring-border/70 dark:bg-white/95',
                 )}
             >
-                <AppLogoIcon className="size-4.5 fill-current" />
+                <AppLogoIcon className="h-7 w-auto" />
             </span>
             {!compact && (
                 <span className="flex min-w-0 flex-col leading-tight">
@@ -70,7 +70,7 @@ export default function AppLogo({
                         <span
                             data-slot="app-logo-wordmark"
                             className={cn(
-                                'truncate text-base font-bold tracking-tight',
+                                'truncate text-[15px] font-bold tracking-tight',
                                 onPanel ? 'text-panel-ink' : 'text-ink',
                             )}
                         >
@@ -79,8 +79,8 @@ export default function AppLogo({
                                 <span
                                     className={
                                         onPanel
-                                            ? 'text-[#3D9BD6]'
-                                            : 'text-[#2D82B7]'
+                                            ? 'text-[#60A5FA]'
+                                            : 'text-[#1E3A8A] dark:text-[#60A5FA]'
                                     }
                                 >
                                     {tail}
@@ -92,8 +92,8 @@ export default function AppLogo({
                                 className={cn(
                                     'shrink-0 rounded-md border px-1.5 py-0.5 text-[0.5625rem] leading-none font-bold tracking-wide',
                                     onPanel
-                                        ? 'border-[#3D9BD6]/30 bg-[#3D9BD6]/20 text-[#3D9BD6]'
-                                        : 'border-[#2D82B7]/30 bg-[#2D82B7]/10 text-[#2D82B7]',
+                                        ? 'border-[#60A5FA]/30 bg-[#3B82F6]/20 text-[#93C5FD]'
+                                        : 'border-[#2563EB]/25 bg-[#EFF6FF] text-[#1E40AF] dark:bg-[#2563EB]/20 dark:text-[#93C5FD]',
                                 )}
                             >
                                 {badge}
