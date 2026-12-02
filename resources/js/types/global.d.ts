@@ -31,6 +31,11 @@ declare module '@inertiajs/core' {
                 impersonated_at: string | null;
             };
             unreadNotificationsCount: number;
+            navCounts?: {
+                openWorkOrders: number;
+                pendingApprovals: number;
+                pendingExtends: number;
+            };
             [key: string]: unknown;
         };
         layoutProps: {

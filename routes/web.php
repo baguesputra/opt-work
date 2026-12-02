@@ -9,6 +9,8 @@ use App\Http\Controllers\MasterData\EmployeeController;
 use App\Http\Controllers\MasterData\PositionController;
 use App\Http\Controllers\MasterData\PositionTreeController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\DashboardController as TenantDashboardController;
+use App\Http\Controllers\QuickSearchController;
 use App\Http\Controllers\SamlController;
 use App\Http\Controllers\TenantController;
 use App\Http\Controllers\TenantSwitchController;
@@ -138,7 +140,8 @@ Route::prefix('saml')->group(function () {
 });
 
 Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function () {
-    Route::inertia('dashboard', 'dashboard')->name('dashboard');
+    Route::get('dashboard', [TenantDashboardController::class, 'index'])->name('dashboard');
+    Route::get('quick-search', [QuickSearchController::class, 'index'])->name('quick-search');
 
     // Registered before the resource: the {workOrder} wildcard would otherwise
     // swallow the literal "timeline" segment.

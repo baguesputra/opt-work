@@ -2,7 +2,13 @@
 
 namespace App\Http\Middleware;
 
+use App\ExtendRequestStatus;
+use App\Models\Department;
+use App\Models\ExtendRequest;
 use App\Models\Tenant;
+use App\Models\WorkOrder;
+use App\WorkOrderStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -147,7 +153,85 @@ class HandleInertiaRequests extends Middleware
                 'error' => fn (): ?string => $request->session()->get('error'),
             ],
             'unreadNotificationsCount' => fn (): int => $user?->unreadNotifications()->count() ?? 0,
+            'navCounts' => fn (): array => $this->resolveNavCounts($user, $activeTenant ?? null),
         ];
+    }
+
+    /**
+     * Lightweight badge counters for the Enterprise Top Navbar (tenant-scoped).
+     *
+     * @return array{openWorkOrders: int, pendingApprovals: int, pendingExtends: int}
+     */
+    private function resolveNavCounts($user, ?Tenant $activeTenant): array
+    {
+        if (! $user || ! $activeTenant) {
+            return [
+                'openWorkOrders' => 0,
+                'pendingApprovals' => 0,
+                'pendingExtends' => 0,
+            ];
+        }
+
+        try {
+            $hasOversight = $user->isSuperAdmin()
+                || $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager', 'viewer']);
+
+            $woQuery = WorkOrder::query()
+                ->whereNotIn('status', [
+                    WorkOrderStatus::Closed->value,
+                    WorkOrderStatus::Cancelled->value,
+                ]);
+
+            if (! $hasOversight) {
+                $deptIds = Department::query()
+                    ->where(function (Builder $q) use ($user): void {
+                        $q->where('hod_user_id', $user->getKey())
+                            ->orWhere('manager_user_id', $user->getKey());
+
+                        if ($user->employee_id !== null) {
+                            $q->orWhere('hod_employee_id', $user->employee_id);
+                        }
+                    })
+                    ->pluck('id');
+
+                $woQuery->visibleFor($user, $deptIds);
+            }
+
+            $openWorkOrders = $woQuery->count();
+
+            $pendingApprovals = $user->can('work-order.approve-request')
+                ? WorkOrder::query()
+                    ->where('status', WorkOrderStatus::PendingDeptApproval->value)
+                    ->count()
+                : 0;
+
+            $canDecideExtends = $user->can('work-order.extend-approve')
+                || $user->isSuperAdmin()
+                || $user->hasAnyRole(['general_manager', 'deputy_general_manager']);
+
+            $pendingExtends = $canDecideExtends
+                ? ExtendRequest::query()
+                    ->whereIn('status', array_map(
+                        fn (ExtendRequestStatus $s) => $s->value,
+                        ExtendRequestStatus::pendingStates(),
+                    ))
+                    ->count()
+                : 0;
+
+            return [
+                'openWorkOrders' => $openWorkOrders,
+                'pendingApprovals' => $pendingApprovals,
+                'pendingExtends' => $pendingExtends,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('HandleInertiaRequests::resolveNavCounts: '.$e->getMessage());
+
+            return [
+                'openWorkOrders' => 0,
+                'pendingApprovals' => 0,
+                'pendingExtends' => 0,
+            ];
+        }
     }
 
     /**
