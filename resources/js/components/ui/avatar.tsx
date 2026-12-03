@@ -21,12 +21,18 @@ function Avatar({
 
 function AvatarImage({
   className,
+  referrerPolicy = "no-referrer",
+  src,
   ...props
-}: React.ComponentProps<typeof AvatarPrimitive.Image>) {
+}: Omit<React.ComponentProps<typeof AvatarPrimitive.Image>, "src"> & {
+  src?: string | null
+}) {
   return (
     <AvatarPrimitive.Image
       data-slot="avatar-image"
-      className={cn("aspect-square size-full", className)}
+      referrerPolicy={referrerPolicy}
+      src={src ?? undefined}
+      className={cn("aspect-square size-full object-cover", className)}
       {...props}
     />
   )

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
     Ban,
     Building2,
@@ -156,6 +157,12 @@ export function EmployeeAvatar({
     size?: string;
     textClass?: string;
 }) {
+    const [imgFailed, setImgFailed] = useState(false);
+
+    useEffect(() => {
+        setImgFailed(false);
+    }, [src]);
+
     return (
         <span
             className={cn(
@@ -163,11 +170,13 @@ export function EmployeeAvatar({
                 size,
             )}
         >
-            {src ? (
+            {src && !imgFailed ? (
                 <img
                     src={src}
                     alt={name}
                     loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={() => setImgFailed(true)}
                     className="size-full object-cover"
                 />
             ) : (

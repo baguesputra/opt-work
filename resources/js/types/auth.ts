@@ -2,7 +2,8 @@ export type User = {
     id: number;
     name: string;
     email: string;
-    avatar?: string;
+    avatar?: string | null;
+    photo_url?: string | null;
     email_verified_at: string | null;
     created_at: string;
     updated_at: string;
@@ -35,6 +36,8 @@ export type Auth = {
         'akun.update': boolean;
         'whatsapp.read': boolean;
         'whatsapp.update': boolean;
+        'gate.read': boolean;
+        'gate.update': boolean;
         'work-order.review': boolean;
         'work-order.assign': boolean;
         'work-order.submit': boolean;

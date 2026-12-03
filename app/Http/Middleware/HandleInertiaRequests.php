@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\ExtendRequestStatus;
 use App\Models\Department;
+use App\Models\Employee;
 use App\Models\ExtendRequest;
 use App\Models\Tenant;
 use App\Models\WorkOrder;
@@ -76,12 +77,16 @@ class HandleInertiaRequests extends Middleware
             && $request->session()->get('is_impersonating', false)
             && $request->session()->get('impersonated_at');
 
+        $userPhotoUrl = $user ? $this->resolveUserPhotoUrl($user) : null;
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
                 'user' => $user
                     ? array_merge($user->toArray(), [
+                        'avatar' => $userPhotoUrl,
+                        'photo_url' => $userPhotoUrl,
                         'roles' => $user->getRoleNames()->toArray(),
                     ])
                     : null,
@@ -103,6 +108,9 @@ class HandleInertiaRequests extends Middleware
                     // Gateway WhatsApp per tenant (ADR-0009 amendmen).
                     'whatsapp.read' => (bool) ($user?->can('whatsapp.read')),
                     'whatsapp.update' => (bool) ($user?->can('whatsapp.update')),
+                    // Sinkronisasi OptiGate & pengaturan jadwal.
+                    'gate.read' => (bool) ($user?->can('gate.read')),
+                    'gate.update' => (bool) ($user?->can('gate.update')),
                     // WO slice 1: HOD review/assign actions on the show page.
                     'work-order.review' => (bool) ($user?->can('work-order.review')),
                     'work-order.assign' => (bool) ($user?->can('work-order.assign')),
@@ -255,5 +263,43 @@ class HandleInertiaRequests extends Middleware
             'code' => $tenant->code,
             'is_active' => (bool) $tenant->is_active,
         ];
+    }
+
+    private function resolveUserPhotoUrl($user): ?string
+    {
+        try {
+            if ($user->employee_id) {
+                $photo = Employee::withoutGlobalScope('tenant')
+                    ->whereKey($user->employee_id)
+                    ->value('photo_url');
+                if (filled($photo)) {
+                    return (string) $photo;
+                }
+            }
+
+            if (filled($user->optigate_user_id)) {
+                $photo = Employee::withoutGlobalScope('tenant')
+                    ->where('optigate_user_id', $user->optigate_user_id)
+                    ->whereNotNull('photo_url')
+                    ->value('photo_url');
+                if (filled($photo)) {
+                    return (string) $photo;
+                }
+            }
+
+            if (filled($user->email)) {
+                $photo = Employee::withoutGlobalScope('tenant')
+                    ->whereRaw('LOWER(email) = LOWER(?)', [$user->email])
+                    ->whereNotNull('photo_url')
+                    ->value('photo_url');
+                if (filled($photo)) {
+                    return (string) $photo;
+                }
+            }
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return null;
     }
 }
