@@ -1,4 +1,4 @@
-import type { AppActions } from '@/types/ui';
+import type { AppActions, AppNotificationItem } from '@/types/ui';
 import type { BreadcrumbItem } from '@/types/navigation';
 import type { Auth, TenantSummary } from '@/types/auth';
 
@@ -31,6 +31,7 @@ declare module '@inertiajs/core' {
                 impersonated_at: string | null;
             };
             unreadNotificationsCount: number;
+            notifications?: AppNotificationItem[];
             navCounts?: {
                 openWorkOrders: number;
                 pendingApprovals: number;

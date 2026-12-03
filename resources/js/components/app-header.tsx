@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
-import { Bell, ChevronDown, Menu, Moon, Sun } from 'lucide-react';
+import { ChevronDown, Menu, Moon, Sun } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import AppLogo from '@/components/app-logo';
 import { BranchSwitcher } from '@/components/branch-switcher';
@@ -12,6 +12,7 @@ import {
     type ActiveOptiNavItem,
     type OptiNavItem,
 } from '@/components/nav-items';
+import { NotificationPopover } from '@/components/notification-popover';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -30,7 +31,6 @@ import {
     SheetTrigger,
 } from '@/components/ui/sheet';
 import { UserMenuContent } from '@/components/user-menu-content';
-import { index as notificationsIndex } from '@/routes/notifications';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useInitials } from '@/hooks/use-initials';
 import { useAppearance, type Appearance } from '@/hooks/use-appearance';
@@ -226,33 +226,8 @@ function SheetNavLink({ item }: { item: OptiNavItem }) {
 }
 
 function NotificationButton() {
-    const { unreadNotificationsCount } =
-        usePage<InertiaConfig['sharedPageProps']>().props;
-    const unread = Number(unreadNotificationsCount ?? 0);
-    const label = unread > 99 ? '99+' : unread;
-
     return (
-        <Button
-            variant="ghost"
-            size="icon"
-            asChild
-            className="relative size-9 cursor-pointer rounded-full text-ink-muted after:absolute after:-inset-0.5 after:content-[''] hover:bg-white/70 hover:text-foreground"
-        >
-            <Link
-                href={notificationsIndex()}
-                aria-label={`Notifikasi${unread > 0 ? ` (${unread} belum dibaca)` : ''}`}
-            >
-                <Bell aria-hidden="true" className="size-[18px] opacity-80" />
-                {unread > 0 && (
-                    <span
-                        aria-hidden="true"
-                        className="absolute -top-0.5 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-gradient-to-br from-brand-strong to-brand px-1 text-[0.625rem] leading-none font-bold text-on-brand shadow-glow-brand ring-2 ring-white"
-                    >
-                        {label}
-                    </span>
-                )}
-            </Link>
-        </Button>
+        <NotificationPopover buttonClassName="relative size-9 cursor-pointer rounded-full text-ink-muted hover:bg-white/70 hover:text-foreground dark:hover:bg-slate-800" />
     );
 }
 

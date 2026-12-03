@@ -1,7 +1,8 @@
 import { usePage, Link, router } from '@inertiajs/react';
-import { Bell, ChevronDown, HelpCircle, Search } from 'lucide-react';
+import { ChevronDown, HelpCircle, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
+import { NotificationPopover } from '@/components/notification-popover';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -16,41 +17,18 @@ import { UserMenuContent } from '@/components/user-menu-content';
 import { useInitials } from '@/hooks/use-initials';
 import { useScrolled } from '@/hooks/use-scrolled';
 import { cn } from '@/lib/utils';
-import { index as notificationsIndex } from '@/routes/notifications';
 import { index as workOrdersIndex } from '@/routes/work-orders';
 import type { BreadcrumbItem } from '@/types';
 import type { InertiaConfig } from '@inertiajs/core';
 
 /**
- * Top bar of the content stratum: shell trigger, breadcrumb trail, WO search (âŒ˜/Ctrl+K),
+ * Top bar of the content stratum: shell trigger, breadcrumb trail, WO search (⌘/Ctrl+K),
  * and the account cluster (appearance, notifications, help, identity).
  */
 
 function NotificationButton() {
-    const { unreadNotificationsCount } =
-        usePage<InertiaConfig['sharedPageProps']>().props;
-    const unread = Number(unreadNotificationsCount ?? 0);
-
     return (
-        <Button
-            variant="ghost"
-            size="icon"
-            asChild
-            className="relative size-11 cursor-pointer rounded-lg text-ink-muted after:absolute after:-inset-1 after:content-[''] hover:bg-accent hover:text-foreground"
-        >
-            <Link
-                href={notificationsIndex()}
-                aria-label={`Notifikasi${unread > 0 ? ` (${unread} belum dibaca)` : ''}`}
-            >
-                <Bell aria-hidden="true" className="size-[18px]" />
-                {unread > 0 && (
-                    <span
-                        aria-hidden="true"
-                        className="absolute top-2 right-2 size-2 rounded-full bg-danger ring-2 ring-surface animate-pulse"
-                    />
-                )}
-            </Link>
-        </Button>
+        <NotificationPopover buttonClassName="relative size-11 cursor-pointer rounded-lg text-ink-muted hover:bg-accent hover:text-foreground" />
     );
 }
 

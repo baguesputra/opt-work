@@ -37,26 +37,11 @@ Route::get('/', function () {
         return redirect()->route('login');
     }
 
-    $user = auth()->user();
-
-    if ($user->is_super_admin) {
-        return redirect()->route('admin.dashboard');
-    }
-
-    // The dashboard route param is the tenant code (URL slug), not the ULID.
-    $tenant = $user->tenant_id ? Tenant::find($user->tenant_id) : null;
-
-    if ($tenant) {
-        return redirect()->route('dashboard', ['tenant' => $tenant->code]);
-    }
-
-    // Superadmin without home tenant
-    return redirect()->route('admin.dashboard');
+    return app(\App\Services\LoginLanding::class)->redirect(auth()->user());
 })->name('home');
 
 Route::middleware(['auth'])->group(function () {
     Route::prefix('notifications')->name('notifications.')->group(function (): void {
-        Route::get('/', [NotificationController::class, 'index'])->name('index');
         Route::post('{id}/read', [NotificationController::class, 'markAsRead'])->name('read');
         Route::post('read-all', [NotificationController::class, 'markAllAsRead'])->name('read-all');
     });

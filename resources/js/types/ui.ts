@@ -30,3 +30,15 @@ export type AuthLayoutProps = {
     title?: string;
     description?: string;
 };
+
+export interface AppNotificationItem {
+    id: string;
+    type: string;
+    title: string;
+    message: string;
+    nomor_wo: string | null;
+    url: string | null;
+    read_at: string | null;
+    created_at: string;
+    created_at_iso: string | null;
+}

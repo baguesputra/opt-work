@@ -43,7 +43,7 @@ export function RealtimeNotifications() {
             toast(notification.message ?? 'Notifikasi baru', {
                 description: notification.nomor_wo,
             });
-            router.reload({ only: ['unreadNotificationsCount'] });
+            router.reload({ only: ['notifications', 'unreadNotificationsCount'] });
         });
 
         return () => {

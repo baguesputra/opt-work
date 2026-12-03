@@ -161,8 +161,158 @@ class HandleInertiaRequests extends Middleware
                 'error' => fn (): ?string => $request->session()->get('error'),
             ],
             'unreadNotificationsCount' => fn (): int => $user?->unreadNotifications()->count() ?? 0,
+            'notifications' => fn (): array => $this->resolveRecentNotifications($user, $activeTenant ?? null),
             'navCounts' => fn (): array => $this->resolveNavCounts($user, $activeTenant ?? null),
         ];
+    }
+
+    /**
+     * Resolve recent database notifications for the global navbar popover.
+     *
+     * @return list<array{
+     *     id: string,
+     *     type: string,
+     *     title: string,
+     *     message: string,
+     *     nomor_wo: string|null,
+     *     url: string|null,
+     *     read_at: string|null,
+     *     created_at: string,
+     *     created_at_iso: string|null
+     * }>
+     */
+    private function resolveRecentNotifications($user, ?Tenant $activeTenant): array
+    {
+        if (! $user) {
+            return [];
+        }
+
+        try {
+            $items = $user->notifications()
+                ->orderByDesc('created_at')
+                ->limit(20)
+                ->get();
+
+            if ($items->isEmpty()) {
+                return [];
+            }
+
+            $woIds = $items
+                ->map(fn ($item) => is_array($item->data) ? ($item->data['work_order_id'] ?? null) : null)
+                ->filter(fn ($id) => filled($id))
+                ->map(fn ($id) => (string) $id)
+                ->unique()
+                ->values();
+
+            $woTenantCodes = [];
+            if ($woIds->isNotEmpty()) {
+                $woTenantIds = WorkOrder::withoutGlobalScope('tenant')
+                    ->whereIn('id', $woIds)
+                    ->pluck('tenant_id', 'id');
+
+                $tenantCodesById = $woTenantIds->isNotEmpty()
+                    ? Tenant::query()
+                        ->whereIn('id', $woTenantIds->values()->unique())
+                        ->pluck('code', 'id')
+                    : collect();
+
+                foreach ($woTenantIds as $woId => $tenantId) {
+                    $code = $tenantCodesById->get($tenantId);
+                    if (filled($code)) {
+                        $woTenantCodes[(string) $woId] = (string) $code;
+                    }
+                }
+            }
+
+            $fallbackTenantCode = $activeTenant?->code;
+            if (! filled($fallbackTenantCode) && filled($user->tenant_id)) {
+                $resolved = Tenant::query()->whereKey($user->tenant_id)->value('code');
+                $fallbackTenantCode = filled($resolved) ? (string) $resolved : null;
+            }
+
+            return $items->map(function ($n) use ($fallbackTenantCode, $woTenantCodes): array {
+                $data = is_array($n->data) ? $n->data : [];
+                $type = (string) ($data['type'] ?? $n->type ?? 'system');
+
+                return [
+                    'id' => (string) $n->id,
+                    'type' => $type,
+                    'title' => $this->resolveNotificationTitle($data, $type),
+                    'message' => (string) ($data['message'] ?? ''),
+                    'nomor_wo' => isset($data['nomor_wo']) && $data['nomor_wo'] !== '' ? (string) $data['nomor_wo'] : null,
+                    'url' => $this->resolveNotificationUrl($data, $type, $fallbackTenantCode, $woTenantCodes),
+                    'read_at' => $n->read_at?->toIso8601String(),
+                    'created_at' => $n->created_at?->locale('id')->diffForHumans() ?? '',
+                    'created_at_iso' => $n->created_at?->toIso8601String(),
+                ];
+            })->values()->all();
+        } catch (\Throwable $e) {
+            Log::warning('HandleInertiaRequests::resolveRecentNotifications: '.$e->getMessage());
+
+            return [];
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function resolveNotificationTitle(array $data, string $type): string
+    {
+        if (isset($data['title']) && trim((string) $data['title']) !== '') {
+            return trim((string) $data['title']);
+        }
+
+        return match ($type) {
+            'work_order.created' => 'Work Order Baru',
+            'work_order.assigned' => 'Penugasan Work Order',
+            'work_order.reviewed' => 'Review Work Order',
+            'work_order.submitted' => 'Hasil WO Diserahkan',
+            'work_order.verified' => 'Work Order Terverifikasi',
+            'work_order.rejected' => 'Work Order Ditolak',
+            'work_order.cancelled' => 'Work Order Dibatalkan',
+            'work_order.escalated' => 'Eskalasi Deadline WO',
+            'work_order.request_submitted' => 'Pengajuan Approval WO',
+            'work_order.request_approved' => 'Approval WO Disetujui',
+            'work_order.request_rejected' => 'Approval WO Ditolak',
+            'work_order.extend_requested', 'work_planning.extend_requested' => 'Pengajuan Extend WO',
+            'work_order.extend_approved' => 'Extend WO Disetujui',
+            'work_order.extend_rejected' => 'Extend WO Ditolak',
+            'work_planning.extend_decided' => 'Keputusan Extend Jadwal',
+            'daily_work.assigned' => 'Tugas Harian Baru',
+            default => 'Notifikasi',
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, string>  $woTenantCodes
+     */
+    private function resolveNotificationUrl(
+        array $data,
+        string $type,
+        ?string $fallbackTenantCode,
+        array $woTenantCodes,
+    ): ?string {
+        if (isset($data['url']) && is_string($data['url']) && trim($data['url']) !== '') {
+            return trim($data['url']);
+        }
+
+        if (isset($data['work_order_id']) && filled($data['work_order_id'])) {
+            $woId = (string) $data['work_order_id'];
+            $tenantCode = $woTenantCodes[$woId] ?? $fallbackTenantCode;
+
+            if (filled($tenantCode)) {
+                return route('work-orders.show', ['tenant' => $tenantCode, 'workOrder' => $woId], false);
+            }
+        }
+
+        if (str_starts_with($type, 'daily_work.') || isset($data['daily_work_id'])) {
+            if (filled($fallbackTenantCode)) {
+                return route('daily-work.index', ['tenant' => $fallbackTenantCode], false);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -243,16 +393,11 @@ class HandleInertiaRequests extends Middleware
     }
 
     /**
-     * Get tenants accessible to the user, using either the pivot table or the tenant_id column.
+     * Get tenants accessible to the user via the authoritative TenantAccess service.
      */
     private function getUserTenants($user)
     {
-        if ($user->tenant_id) {
-            // Use the tenant_id column as fallback for users without pivot records
-            return Tenant::where('id', $user->tenant_id)->get();
-        }
-
-        return $user->tenants()->get();
+        return app(\App\Services\TenantAccess::class)->operableTenants($user);
     }
 
     private function mapTenant(Tenant $tenant): array
