@@ -79,6 +79,36 @@ class User extends Authenticatable
     }
 
     /**
+     * Resolve the user's authoritative home mall tenant ID: prefers `users.tenant_id`,
+     * falling back to the linked employee profile's `employees.tenant_id`.
+     */
+    public function resolvedHomeTenantId(): ?string
+    {
+        if (filled($this->tenant_id)) {
+            return (string) $this->tenant_id;
+        }
+
+        if (filled($this->employee_id)) {
+            $employeeTenantId = $this->employee()
+                ->withoutGlobalScope('tenant')
+                ->value('tenant_id');
+
+            if (filled($employeeTenantId)) {
+                return (string) $employeeTenantId;
+            }
+        }
+
+        return null;
+    }
+
+    public function resolvedHomeTenant(): ?Tenant
+    {
+        $tenantId = $this->resolvedHomeTenantId();
+
+        return $tenantId ? Tenant::query()->find($tenantId) : null;
+    }
+
+    /**
      * Nomor tujuan WhatsApp (ADR-0009): `employees.number` otoritatif dari
      * portal, fallback `users.phone`. Employee di-fetch tanpa scope tenant —
      * employee_id adalah FK langsung milik user ini (validasi same-cabang

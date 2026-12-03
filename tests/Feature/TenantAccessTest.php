@@ -80,3 +80,27 @@ test('only a super admin may manage branch records', function () {
     expect($access->canManageTenants(User::factory()->create(['tenant_id' => $hq->id])))->toBeFalse()
         ->and($access->canManageTenants(makeSuperAdmin(User::factory()->create())))->toBeTrue();
 });
+
+test('a role-based super admin without flag may also operate and manage all branches', function () {
+    (new \Database\Seeders\RoleAndPermissionSeeder)->run();
+    $access = app(TenantAccess::class);
+    $hq = Tenant::where('code', 'hq')->first();
+    $plant1 = Tenant::where('code', 'plant-1')->first();
+
+    $roleSuperAdmin = User::factory()->create(['is_super_admin' => false]);
+    $roleSuperAdmin->assignRole('super_admin');
+
+    expect($access->canOperate($roleSuperAdmin, $hq->code))->toBeTrue()
+        ->and($access->canOperate($roleSuperAdmin, $plant1->code))->toBeTrue()
+        ->and($access->canManageTenants($roleSuperAdmin))->toBeTrue()
+        ->and($access->operableTenants($roleSuperAdmin))->toHaveCount(2);
+
+    $this->actingAs($roleSuperAdmin)
+        ->get(route('admin.dashboard'))
+        ->assertOk();
+
+    $branchUser = User::factory()->create(['tenant_id' => $hq->id, 'is_super_admin' => false]);
+    $this->actingAs($branchUser)
+        ->get(route('admin.dashboard'))
+        ->assertForbidden();
+});

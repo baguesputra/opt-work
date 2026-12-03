@@ -115,9 +115,23 @@ class SamlController extends Controller
 
         $user->forceFill(['tenant_id' => $tenant->id])->save();
 
+        if (request()->hasSession()) {
+            request()->session()->put('current_tenant_id', $tenant->id);
+        }
+
         $this->warnHomeTenantDrift($user);
 
-        return redirect()->intended(route('dashboard', ['tenant' => $tenant->code]));
+        $intended = request()->session()->pull('url.intended');
+        $dashboardUrl = route('dashboard', ['tenant' => $tenant->code]);
+
+        if (is_string($intended)) {
+            $intendedPath = (string) parse_url($intended, PHP_URL_PATH);
+            if ($intendedPath === '/'.$tenant->code || str_starts_with($intendedPath, '/'.$tenant->code.'/')) {
+                return redirect()->to($intended);
+            }
+        }
+
+        return redirect()->to($dashboardUrl);
     }
 
     /**

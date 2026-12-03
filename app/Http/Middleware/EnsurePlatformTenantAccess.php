@@ -12,7 +12,7 @@ class EnsurePlatformTenantAccess
     {
         $user = $request->user();
 
-        if (! $user || ! $user->is_super_admin) {
+        if (! $user || ! $user->isSuperAdmin()) {
             abort(403);
         }
 

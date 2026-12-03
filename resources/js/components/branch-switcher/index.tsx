@@ -55,10 +55,11 @@ const light = {
 };
 
 export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcherProps) => {
-    const { tenants, tenant, impersonation, route } =
+    const { auth, tenants, tenant, impersonation, route } =
         usePage<InertiaConfig['sharedPageProps']>().props;
 
     const prefersReducedMotion = useReducedMotion();
+    const canSwitch = Boolean(auth?.isSuperAdmin);
 
     if (!tenants.length) return null;
 
@@ -77,12 +78,54 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
     const eyebrowOf = (t: TenantSummary) => t.code ?? 'Cabang Aktif';
 
     const handleSwitch = (code: string) => {
-        if (!code || code === currentTenant?.code) return;
+        if (!canSwitch || !code || code === currentTenant?.code) return;
 
         switchTenant(code, route);
     };
 
     const base = prefersReducedMotion ? 0 : 200;
+
+    if (!canSwitch) {
+        const assignedTenant = currentTenant ?? activeTenants[0] ?? tenants[0];
+        if (!assignedTenant) return null;
+
+        if (variant === 'compact') {
+            return (
+                <div
+                    className={cn(
+                        'inline-flex h-8.5 max-w-[230px] items-center gap-1.5 rounded-lg border border-border bg-surface-raised/70 px-2.5 text-xs font-semibold text-ink select-none',
+                        className,
+                    )}
+                    title={`Cabang: ${assignedTenant.name}`}
+                    aria-label={`Cabang aktif: ${assignedTenant.name}`}
+                >
+                    <Building2 className="size-3.5 shrink-0 text-brand" aria-hidden="true" />
+                    <span className="truncate">{assignedTenant.name}</span>
+                </div>
+            );
+        }
+
+        return (
+            <div
+                className={cn(
+                    'flex w-full items-center gap-3 rounded-xl border border-border bg-card px-4 py-2.5 text-left shadow-xs select-none',
+                    variant === 'sidebar' && 'py-4 sm:py-5',
+                    className,
+                )}
+                aria-label={`Cabang aktif: ${assignedTenant.name}`}
+            >
+                <Building2 className="size-5 shrink-0 text-brand" aria-hidden="true" />
+                <div className="flex min-w-0 flex-col items-start">
+                    <span className={cn(light.eyebrow, 'truncate')}>
+                        {eyebrowOf(assignedTenant)}
+                    </span>
+                    <span className={cn(light.title, 'max-w-full truncate')}>
+                        {assignedTenant.name}
+                    </span>
+                </div>
+            </div>
+        );
+    }
 
     if (variant === 'compact') {
         return (

@@ -283,6 +283,10 @@ class GateEmployeeSyncService
             $updates['employee_id'] = $employee->getKey();
         }
 
+        if (! $user->isSuperAdmin() && filled($employee->tenant_id) && $user->tenant_id !== $employee->tenant_id) {
+            $updates['tenant_id'] = $employee->tenant_id;
+        }
+
         if (filled($employee->number) && blank($user->phone)) {
             $updates['phone'] = $employee->number;
         }

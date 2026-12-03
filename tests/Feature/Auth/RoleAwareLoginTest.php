@@ -97,3 +97,38 @@ it('sees roles granted after login on the next request', function () {
         ->get(route('employees.show', ['tenant' => 'hq', 'employee' => Employee::factory()->create()->id]))
         ->assertOk();
 });
+
+it('lands a non-superadmin directly on their linked employee profile branch even when users.tenant_id is null', function () {
+    initTenant('hq');
+    $employee = Employee::create(['nama_employee' => 'Staf Cabang HQ']);
+    Tenant::forgetCurrent();
+
+    $user = createUser([
+        'tenant_id' => null,
+        'employee_id' => $employee->id,
+    ]);
+    $user->assignRole('karyawan');
+
+    $this->post(route('login.store'), [
+        'email' => $user->email,
+        'password' => 'password',
+    ])->assertRedirect(route('dashboard', ['tenant' => 'hq']));
+
+    expect($user->fresh()->tenant_id)->toBe($this->hq->id);
+});
+
+it('redirects authenticated users from root straight to their profile mall or admin panel', function () {
+    $branchUser = createUser(['tenant_id' => $this->hq->id]);
+    $branchUser->assignRole('karyawan');
+
+    $this->actingAs($branchUser)
+        ->get(route('home'))
+        ->assertRedirect(route('dashboard', ['tenant' => 'hq']));
+
+    $roleSuperAdmin = createUser(['is_super_admin' => false]);
+    $roleSuperAdmin->assignRole('super_admin');
+
+    $this->actingAs($roleSuperAdmin)
+        ->get(route('home'))
+        ->assertRedirect(route('admin.dashboard'));
+});

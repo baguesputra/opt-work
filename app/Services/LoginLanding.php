@@ -50,12 +50,24 @@ class LoginLanding
             return $this->deny('no_role');
         }
 
-        $tenant = $user->tenant_id
-            ? Tenant::find($user->tenant_id)
-            : null;
+        $tenant = $user->resolvedHomeTenant();
 
         if ($tenant === null) {
             return $this->deny('no_tenant');
+        }
+
+        if (! $tenant->is_active || $tenant->deactivated_at !== null) {
+            return $this->deny('inactive');
+        }
+
+        if ($user->tenant_id !== $tenant->id) {
+            $user->forceFill(['tenant_id' => $tenant->id])->save();
+        }
+
+        $tenant->makeCurrent();
+
+        if (request()->hasSession()) {
+            request()->session()->put('current_tenant_id', $tenant->id);
         }
 
         return redirect()->route('dashboard', ['tenant' => $tenant->code]);

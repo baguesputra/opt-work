@@ -55,8 +55,8 @@ class TenantSwitchController extends Controller
 
         $user = $request->user();
 
-        if (! $this->tenantAccess->canOperate($user, $tenant->code)) {
-            abort(403, 'Anda tidak memiliki akses ke cabang ini.');
+        if (! $user || ! $user->isSuperAdmin() || ! $this->tenantAccess->canOperate($user, $tenant->code)) {
+            abort(403, 'Hanya superadmin yang dapat berpindah cabang.');
         }
 
         $target = $this->switchTarget->resolve(
@@ -98,7 +98,7 @@ class TenantSwitchController extends Controller
 
         if ($request->hasSession()) {
             $request->session()->put('current_tenant_id', $tenant->id);
-            $request->session()->put('is_impersonating', $user->is_super_admin && $user->tenant_id !== $tenant->id);
+            $request->session()->put('is_impersonating', $user->isSuperAdmin() && $user->tenant_id !== $tenant->id);
             $request->session()->put('impersonated_at', now()->toISOString());
         }
     }
@@ -127,9 +127,9 @@ class TenantSwitchController extends Controller
             return redirect()->route('saml.redirect');
         }
 
-        // Check if user can operate on this tenant
-        if (! $this->tenantAccess->canOperate($user, $tenantCode)) {
-            abort(403, 'Anda tidak memiliki akses ke cabang ini.');
+        // Check if user is superadmin and can operate on this tenant
+        if (! $user->isSuperAdmin() || ! $this->tenantAccess->canOperate($user, $tenantCode)) {
+            abort(403, 'Hanya superadmin yang dapat berpindah cabang.');
         }
 
         $this->persistSwitch($request, $user, $tenant);
@@ -140,7 +140,7 @@ class TenantSwitchController extends Controller
             'user_email' => $user->email,
             'from_tenant' => $user->tenant_id,
             'to_tenant' => $tenant->id,
-            'is_impersonating' => $user->is_super_admin && $user->tenant_id !== $tenant->id,
+            'is_impersonating' => $user->isSuperAdmin() && $user->tenant_id !== $tenant->id,
             'ip' => $request->ip(),
             'user_agent' => $request->userAgent(),
         ]);
@@ -174,7 +174,7 @@ class TenantSwitchController extends Controller
 
         $user = $request->user();
 
-        if (! $user || ! $this->tenantAccess->canOperate($user, $tenantCode)) {
+        if (! $user || ! $user->isSuperAdmin() || ! $this->tenantAccess->canOperate($user, $tenantCode)) {
             return response()->json(['error' => 'Akses ditolak.'], 403);
         }
 
@@ -201,7 +201,7 @@ class TenantSwitchController extends Controller
     {
         $user = $request->user();
 
-        if (! $user || ! $user->is_super_admin) {
+        if (! $user || ! $user->isSuperAdmin()) {
             abort(403);
         }
 
@@ -260,7 +260,7 @@ class TenantSwitchController extends Controller
         $currentTenantCode = $request->route('tenant');
 
         return response()->json([
-            'impersonating' => $isImpersonating && $user->is_super_admin,
+            'impersonating' => $isImpersonating && $user->isSuperAdmin(),
             'impersonated_at' => $impersonatedAt,
             'home_tenant_id' => $homeTenantId,
             'current_tenant_id' => $currentTenantCode,

@@ -128,3 +128,25 @@ it('shares the current route name and parameters with the frontend', function ()
             ->where('route.name', 'dashboard')
             ->where('route.params.tenant', 'hq'));
 });
+
+it('allows a role-only super_admin to switch branches while locking regular branch users', function () {
+    $roleSuperAdmin = createUser(['is_super_admin' => false]);
+    $roleSuperAdmin->assignRole('super_admin');
+
+    $this->actingAs($roleSuperAdmin)
+        ->post('/tenant/switching', [
+            'tenant' => 'bm',
+            'route' => ['name' => 'employees.index', 'params' => []],
+        ])
+        ->assertRedirect('/bm/employees');
+
+    $branchUser = createUser(['tenant_id' => $this->hq->id, 'is_super_admin' => false]);
+    $branchUser->assignRole('karyawan');
+
+    $this->actingAs($branchUser)
+        ->post('/tenant/switching', [
+            'tenant' => 'hq',
+            'route' => ['name' => 'dashboard', 'params' => []],
+        ])
+        ->assertForbidden();
+});

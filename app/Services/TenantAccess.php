@@ -14,7 +14,7 @@ class TenantAccess
             return false;
         }
 
-        if ($user->is_super_admin) {
+        if ($user->isSuperAdmin()) {
             return true;
         }
 
@@ -27,24 +27,28 @@ class TenantAccess
             return false;
         }
 
-        return $user->tenant_id === $tenant->id;
+        $homeTenantId = $user->resolvedHomeTenantId();
+
+        return $homeTenantId !== null && $homeTenantId === $tenant->id;
     }
 
     public function operableTenants(User $user): Collection
     {
-        if ($user->is_super_admin) {
+        if ($user->isSuperAdmin()) {
             return Tenant::query()->get();
         }
 
-        if (! $user->tenant_id) {
+        $homeTenantId = $user->resolvedHomeTenantId();
+
+        if (! $homeTenantId) {
             return Tenant::query()->whereRaw('1 = 0')->get();
         }
 
-        return Tenant::query()->where('id', $user->tenant_id)->get();
+        return Tenant::query()->where('id', $homeTenantId)->get();
     }
 
     public function canManageTenants(User $user): bool
     {
-        return (bool) $user->is_super_admin;
+        return $user->isSuperAdmin();
     }
 }
