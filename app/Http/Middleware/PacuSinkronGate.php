@@ -27,8 +27,8 @@ class PacuSinkronGate
             return $response;
         }
 
-        // Hindari memicu schedule/queue pada aset non-aplikasi atau XHR ringan polling notif.
-        if ($request->is('up', 'notifications/*', 'broadcasting/*')) {
+        // Hindari memicu schedule/queue pada endpoint auth/aset atau XHR polling notif.
+        if ($request->is('up', 'login', 'logout', 'saml/*', 'auth/sso/*', 'notifications/*', 'broadcasting/*')) {
             return $response;
         }
 
