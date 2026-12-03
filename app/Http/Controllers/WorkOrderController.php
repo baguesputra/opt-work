@@ -359,15 +359,20 @@ class WorkOrderController extends Controller
         };
     }
 
-    public function create(): Response
+    public function create(Request $request): Response
     {
+        $requesterDepartment = $this->requestService->requesterDepartment($request->user());
 
         return Inertia::render('work-orders/create', [
             'departments' => Department::query()
                 ->where('is_active', true)
                 ->orderBy('nama_department')
-                ->get(['id', 'nama_department']),
+                ->get(['id', 'kode_department', 'nama_department']),
             'categories' => WorkOrderCategory::options(),
+            'requesterDepartment' => $requesterDepartment ? [
+                'id' => $requesterDepartment->getKey(),
+                'nama_department' => $requesterDepartment->nama_department,
+            ] : null,
         ]);
     }
 
