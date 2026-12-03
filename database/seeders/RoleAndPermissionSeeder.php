@@ -191,6 +191,10 @@ class RoleAndPermissionSeeder extends Seeder
             'whatsapp.read', 'whatsapp.update',
         ];
 
+        $gatePermissions = [
+            'gate.read', 'gate.update',
+        ];
+
         return [
             ...$masterDataPermissions,
             ...$workOrderPermissions,
@@ -199,6 +203,7 @@ class RoleAndPermissionSeeder extends Seeder
             ...$dailyWorkPermissions,
             ...$akunPermissions,
             ...$whatsappPermissions,
+            ...$gatePermissions,
             'dashboard.read',
             'reports.read',
             ...$hakAksesPermissions,
@@ -253,6 +258,10 @@ class RoleAndPermissionSeeder extends Seeder
             'whatsapp.read', 'whatsapp.update',
         ];
 
+        $gatePermissions = [
+            'gate.read', 'gate.update',
+        ];
+
         $readMasterData = fn (array $permissions) => array_map(
             fn (string $p) => str_replace(['.create', '.update', '.delete'], '.read', $p),
             $permissions,
@@ -274,6 +283,7 @@ class RoleAndPermissionSeeder extends Seeder
                 ...$masterDataPermissions,
                 ...$akunPermissions,
                 ...$whatsappPermissions,
+                ...$gatePermissions,
                 ...$workOrderPermissions,
                 'work-order.approve-request',
                 ...$workPlanningPermissions,

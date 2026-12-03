@@ -1,4 +1,4 @@
-import { MessageCircle, Palette, Shield, User } from 'lucide-react';
+import { MessageCircle, Palette, RefreshCw, Shield, User } from 'lucide-react';
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
 import type { PropsWithChildren } from 'react';
@@ -34,20 +34,24 @@ const navIconMap: Record<
     Keamanan: Shield,
     Tampilan: Palette,
     WhatsApp: MessageCircle,
+    'OptiGate & Sync': RefreshCw,
 };
 
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
 
-    // Gateway WhatsApp (ADR-0009): hanya untuk yang pegang whatsapp.read —
-    // flag Gate, otomatis lolos untuk super admin (bypass ADR-0004).
+    // Gateway WhatsApp (ADR-0009) & Sinkronisasi OptiGate.
     const { auth } = usePage<InertiaConfig['sharedPageProps']>().props;
     const canSeeWhatsApp = Boolean(auth?.can?.['whatsapp.read']);
+    const canSeeGate = Boolean(auth?.can?.['gate.read']);
 
     const navItems: NavItem[] = [
         ...sidebarNavItems,
         ...(canSeeWhatsApp
             ? [{ title: 'WhatsApp', href: indexWhatsapp() }]
+            : []),
+        ...(canSeeGate
+            ? [{ title: 'OptiGate & Sync', href: '/settings/gate' }]
             : []),
     ];
 

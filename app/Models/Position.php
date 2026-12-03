@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $parent_position_id
  * @property bool $is_direct
  * @property bool $is_vacant
+ * @property bool $is_active
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -37,11 +38,19 @@ use Illuminate\Support\Carbon;
     'parent_position_id',
     'is_direct',
     'is_vacant',
+    'is_active',
 ])]
 class Position extends Model
 {
     /** @use HasFactory<PositionFactory> */
     use BelongsToTenant, HasFactory, HasUuids;
+
+    protected $casts = [
+        'level' => 'integer',
+        'is_direct' => 'boolean',
+        'is_vacant' => 'boolean',
+        'is_active' => 'boolean',
+    ];
 
     /**
      * @return BelongsTo<Department, $this>

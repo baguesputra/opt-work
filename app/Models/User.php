@@ -18,6 +18,9 @@ use Spatie\Permission\Traits\HasRoles;
  * @property int $id
  * @property string $name
  * @property string $email
+ * @property string|null $sso_id
+ * @property string|null $optigate_user_id
+ * @property string $auth_provider
  * @property Carbon|null $email_verified_at
  * @property string $password
  * @property string|null $phone
@@ -25,6 +28,8 @@ use Spatie\Permission\Traits\HasRoles;
  * @property string|null $tenant_id
  * @property bool $is_super_admin
  * @property bool $is_hod
+ * @property bool $is_active
+ * @property Carbon|null $gate_synced_at
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -39,7 +44,7 @@ use Spatie\Permission\Traits\HasRoles;
  * answered by Spatie permissions (see ADR-0004). The super admin bypass has a
  * single source of truth: {@see isSuperAdmin()}.
  */
-#[Fillable(['name', 'email', 'password', 'phone', 'employee_id', 'tenant_id', 'is_super_admin', 'is_hod'])]
+#[Fillable(['name', 'email', 'sso_id', 'optigate_user_id', 'auth_provider', 'password', 'phone', 'employee_id', 'tenant_id', 'is_super_admin', 'is_hod', 'is_active', 'gate_synced_at'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -58,6 +63,8 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_super_admin' => 'boolean',
             'is_hod' => 'boolean',
+            'is_active' => 'boolean',
+            'gate_synced_at' => 'datetime',
         ];
     }
 

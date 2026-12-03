@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Settings\GateSyncController;
 use App\Http\Controllers\Settings\PermissionController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
@@ -44,4 +45,13 @@ Route::middleware(['auth'])->prefix('settings/whatsapp')->name('whatsapp.')->gro
     Route::post('/start', [WhatsAppController::class, 'start'])->name('start');
     Route::post('/stop', [WhatsAppController::class, 'stop'])->name('stop');
     Route::get('/qr', [WhatsAppController::class, 'qr'])->name('qr');
+});
+
+// Sinkronisasi OptiGate & konfigurasi jadwal (terkontrol gate.read / gate.update).
+Route::middleware(['auth'])->prefix('settings/gate')->name('gate.')->group(function (): void {
+    Route::get('/', [GateSyncController::class, 'index'])->name('index');
+    Route::post('/sync', [GateSyncController::class, 'syncAll'])->name('sync');
+    Route::post('/sync-master', [GateSyncController::class, 'syncMaster'])->name('sync-master');
+    Route::post('/sync-employees', [GateSyncController::class, 'syncEmployees'])->name('sync-employees');
+    Route::post('/schedule', [GateSyncController::class, 'updateSchedule'])->name('schedule');
 });

@@ -28,6 +28,7 @@ class Tenant extends SpatieTenant
         'last_department_synced_at',
         'last_division_synced_at',
         'last_position_synced_at',
+        'last_employee_synced_at',
     ];
 
     protected $casts = [
@@ -38,6 +39,7 @@ class Tenant extends SpatieTenant
         'last_department_synced_at' => 'datetime',
         'last_division_synced_at' => 'datetime',
         'last_position_synced_at' => 'datetime',
+        'last_employee_synced_at' => 'datetime',
     ];
 
     public function getTenantKey(): string

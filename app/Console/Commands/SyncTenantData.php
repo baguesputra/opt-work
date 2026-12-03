@@ -2,8 +2,9 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Gate\GateEmployeeSyncService;
+use App\Services\Gate\GateMasterSyncService;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -14,28 +15,10 @@ use Spatie\Permission\Models\Role;
 #[Description('Sinkronisasi data tenant: departments, divisions, positions, employees, lalu resolusi HOD.')]
 class SyncTenantData extends Command
 {
-    /**
-     * Child commands are ordered by dependency. Departments run twice: the
-     * first pass creates the rows employees need, the final pass resolves HOD
-     * after employees exist.
-     */
-    protected const SYNC_STEPS = [
-        ['app:sync-departments', 'departments (create/update)'],
-        ['app:sync-divisions', 'divisions'],
-        ['app:sync-positions', 'positions'],
-        ['app:sync-employees', 'employees'],
-        ['app:sync-departments', 'departments (HOD resolution)'],
-    ];
-
-    public function handle(): int
+    public function handle(GateMasterSyncService $masterSync, GateEmployeeSyncService $employeeSync): int
     {
-        $tenantKey = $this->option('tenant');
-
-        $tenants = Tenant::query()
-            ->when($tenantKey, fn ($query, $key) => $query->where(
-                fn ($nested) => $nested->where('id', $key)->orWhere('code', $key)
-            ))
-            ->get();
+        $tenantKey = $this->option('tenant') ? (string) $this->option('tenant') : null;
+        $tenants = $masterSync->resolveTenants($tenantKey);
 
         if ($tenants->isEmpty()) {
             $this->warn('Tidak ada tenant ditemukan.');
@@ -48,13 +31,10 @@ class SyncTenantData extends Command
         foreach ($tenants as $tenant) {
             $this->info("Memproses tenant {$tenant->code} ({$tenant->name})");
 
-            foreach (self::SYNC_STEPS as [$command, $label]) {
-                $exitCode = Artisan::call($command, ['--tenant' => $tenant->id]);
+            $master = $masterSync->syncMaster($tenant->id, false, false);
+            $karyawan = $employeeSync->sync($tenant->id);
 
-                if ($exitCode !== Command::SUCCESS) {
-                    $errors[] = "{$label} gagal untuk tenant {$tenant->code} (exit {$exitCode}).";
-                }
-            }
+            $errors = array_merge($errors, $master['gagal'], $karyawan['gagal']);
         }
 
         if (class_exists('Database\\Seeders\\RoleAndPermissionSeeder')) {
@@ -62,17 +42,19 @@ class SyncTenantData extends Command
         }
 
         $email = config('auth.super_admin_email');
-        $user = User::whereRaw('LOWER(email)=LOWER(?)', [$email])->first();
+        if ($email) {
+            $user = User::whereRaw('LOWER(email)=LOWER(?)', [$email])->first();
 
-        if ($user) {
-            $role = Role::where('name', 'super_admin')->first();
+            if ($user) {
+                $role = Role::where('name', 'super_admin')->first();
 
-            if ($role) {
-                $user->syncRoles([$role]);
-                $this->info("Menetapkan role super_admin untuk {$email}");
+                if ($role) {
+                    $user->syncRoles([$role]);
+                    $this->info("Menetapkan role super_admin untuk {$email}");
+                }
+            } else {
+                $this->warn("User superadmin dengan email {$email} tidak ditemukan.");
             }
-        } else {
-            $this->warn("User superadmin dengan email {$email} tidak ditemukan.");
         }
 
         if ($errors !== []) {

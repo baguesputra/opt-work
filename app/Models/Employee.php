@@ -26,11 +26,14 @@ use Illuminate\Support\Carbon;
  * @property string|null $division_id
  * @property string|null $last_login_ip
  * @property Carbon|null $banned_at
+ * @property bool $is_active
+ * @property Carbon|null $gate_synced_at
+ * @property int $gate_miss_count
  * @property string|null $optigate_user_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['nik_employee', 'nama_employee', 'email', 'number', 'photo_url', 'department_id', 'position_id', 'division_id', 'last_login_ip', 'banned_at', 'optigate_user_id'])]
+#[Fillable(['nik_employee', 'nama_employee', 'email', 'number', 'photo_url', 'department_id', 'position_id', 'division_id', 'last_login_ip', 'banned_at', 'is_active', 'gate_synced_at', 'gate_miss_count', 'optigate_user_id'])]
 class Employee extends Model
 {
     /** @use HasFactory<EmployeeFactory> */
@@ -38,6 +41,9 @@ class Employee extends Model
 
     protected $casts = [
         'banned_at' => 'datetime',
+        'is_active' => 'boolean',
+        'gate_synced_at' => 'datetime',
+        'gate_miss_count' => 'integer',
     ];
 
     /**
