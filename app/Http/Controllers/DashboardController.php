@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\ExtendRequestStatus;
 use App\Models\DailyWork;
 use App\Models\DailyWorkTemplate;
 use App\Models\Department;
 use App\Models\Employee;
+use App\Models\ExtendRequest;
 use App\Models\User;
 use App\Models\WorkData;
 use App\Models\WorkOrder;
@@ -49,25 +51,21 @@ class DashboardController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
-            'tab' => ['nullable', 'in:all,urgent,in_progress,pending,completed'],
-            'search' => ['nullable', 'string', 'max:255'],
-            'department_id' => ['nullable', 'string', 'max:64'],
-            'category' => ['nullable', 'in:accident,owner,normal'],
+            'month' => ['nullable', 'regex:/^\d{4}-\d{2}$/'],
+            'trend_days' => ['nullable', 'integer', 'in:7,14,30'],
         ]);
 
-        $tab = $validated['tab'] ?? 'all';
-        $search = trim((string) ($validated['search'] ?? ''));
-        $departmentFilter = trim((string) ($validated['department_id'] ?? ''));
-        $categoryFilter = trim((string) ($validated['category'] ?? ''));
+        $trendDays = (int) ($validated['trend_days'] ?? 7);
 
-        $now = CarbonImmutable::now(config('app.timezone', 'Asia/Makassar'));
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $now = CarbonImmutable::now($tz);
         $today = $now->startOfDay();
         $yesterday = $today->subDay();
 
         $reviewableDepartmentIds = $this->reviewableDepartmentIds($user);
         $hasBranchOversight = $this->hasBranchOversight($user);
 
-        // Base visibility query reused across KPIs, queue, charts, and feed.
+        // Base visibility query reused across KPIs, calendar, department summary, and trend.
         $baseQuery = fn (): Builder => $this->scopedWorkOrderQuery(
             $user,
             $reviewableDepartmentIds,
@@ -166,244 +164,68 @@ class DashboardController extends Controller
                 || ($wo->deadline_date !== null && $wo->deadline_date->lt($today));
         })->count();
 
-        // ── 5. Queue Counts & Paginated Work Orders ──────────────────────────
-        $pendingStatuses = [
-            WorkOrderStatus::Draft->value,
-            WorkOrderStatus::PendingDeptApproval->value,
-            WorkOrderStatus::RejectedByDept->value,
-            WorkOrderStatus::WaitingHod->value,
-            WorkOrderStatus::HodApproved->value,
-            WorkOrderStatus::Scheduled->value,
-            WorkOrderStatus::PendingVerify->value,
-            WorkOrderStatus::Revision->value,
-        ];
-        $inProgressStatuses = [
-            WorkOrderStatus::Assigned->value,
-            WorkOrderStatus::InProgress->value,
-        ];
-
-        $queueCounts = [
-            'all' => $activeTotal,
-            'urgent' => $activeAccident + $activeOwner,
-            'in_progress' => $activeOrders->whereIn('status', [WorkOrderStatus::Assigned, WorkOrderStatus::InProgress])->count(),
-            'pending' => $activeOrders->filter(fn (WorkOrder $wo) => in_array($wo->status->value, $pendingStatuses, true))->count(),
-            'completed' => $baseQuery()->where('status', WorkOrderStatus::Closed->value)->count(),
-        ];
-
-        $queueQuery = $baseQuery()
-            ->with(['requester:id,name', 'targetDepartment:id,nama_department,kode_department'])
-            ->when($tab === 'all', fn (Builder $q) => $q->whereNotIn('status', self::TERMINAL_STATUSES))
-            ->when($tab === 'urgent', fn (Builder $q) => $q
-                ->whereNotIn('status', self::TERMINAL_STATUSES)
-                ->whereIn('category', [WorkOrderCategory::Accident->value, WorkOrderCategory::Owner->value]))
-            ->when($tab === 'in_progress', fn (Builder $q) => $q->whereIn('status', $inProgressStatuses))
-            ->when($tab === 'pending', fn (Builder $q) => $q->whereIn('status', $pendingStatuses))
-            ->when($tab === 'completed', fn (Builder $q) => $q->where('status', WorkOrderStatus::Closed->value))
-            ->when($search !== '', fn (Builder $q) => $q->where(function (Builder $term) use ($search): void {
-                $term->where('nomor_wo', 'like', "%{$search}%")
-                    ->orWhere('title', 'like', "%{$search}%")
-                    ->orWhere('location', 'like', "%{$search}%");
-            }))
-            ->when($departmentFilter !== '', fn (Builder $q) => $q->where('target_department_id', $departmentFilter))
-            ->when($categoryFilter !== '', fn (Builder $q) => $q->where('category', $categoryFilter))
-            ->orderByRaw("CASE category WHEN 'accident' THEN 1 WHEN 'owner' THEN 2 ELSE 3 END")
-            ->orderByRaw('CASE WHEN deadline_date IS NULL THEN 1 ELSE 0 END')
-            ->orderBy('deadline_date')
-            ->orderByDesc('created_at');
-
-        $paginator = $queueQuery->paginate(6)->withQueryString();
-
-        // Batch resolve assigned employee names (zero N+1).
-        $pageEmployeeIds = $paginator->getCollection()
-            ->flatMap(fn (WorkOrder $wo) => is_array($wo->assigned_employees) ? $wo->assigned_employees : [])
-            ->filter()
-            ->unique()
-            ->values();
-
-        $employeeNamesMap = $pageEmployeeIds->isNotEmpty()
-            ? Employee::query()
-                ->whereIn('id', $pageEmployeeIds)
-                ->pluck('nama_employee', 'id')
-            : collect();
-
-        $canReview = $user->can('work-order.review');
-        $canAssign = $user->can('work-order.assign');
-        $canVerify = $user->can('work-order.verify');
-        $canSubmit = $user->can('work-order.submit');
-
-        $queueItems = $paginator->through(function (WorkOrder $wo) use (
-            $employeeNamesMap,
+        // ── 5. Kalender Operasional Work Order (Pending, Dikerjakan, Selesai) ──
+        $calendar = $this->buildCalendarPayload(
+            $baseQuery,
+            $validated['month'] ?? null,
             $today,
+            $tz,
             $user,
             $reviewableDepartmentIds,
             $hasBranchOversight,
-            $canReview,
-            $canAssign,
-            $canVerify,
-            $canSubmit,
-        ): array {
-            [$slaState, $slaLabel] = $this->resolveSla($wo, $today);
+        );
 
-            $ids = is_array($wo->assigned_employees) ? array_values(array_filter($wo->assigned_employees)) : [];
-            $names = collect($ids)
-                ->map(fn ($id) => $employeeNamesMap->get((string) $id))
-                ->filter()
-                ->values()
-                ->all();
-
-            $isTargetDeptReviewer = $hasBranchOversight
-                || $reviewableDepartmentIds->contains($wo->target_department_id);
-            $isAssignee = $user->employee_id !== null
-                && in_array((string) $user->employee_id, array_map('strval', $ids), true);
-
-            return [
-                'id' => $wo->getKey(),
-                'nomor_wo' => $wo->nomor_wo,
-                'title' => $wo->title,
-                'location' => $wo->location,
-                'category' => $wo->category->value,
-                'category_label' => $wo->category->label(),
-                'status' => $wo->status->value,
-                'status_label' => $wo->status->label(),
-                'progress' => $this->statusProgress($wo->status),
-                'department' => $wo->targetDepartment ? [
-                    'id' => $wo->targetDepartment->getKey(),
-                    'name' => $wo->targetDepartment->nama_department ?? $wo->targetDepartment->kode_department,
-                ] : null,
-                'assignees' => [
-                    'names' => $names,
-                    'count' => count($ids),
-                ],
-                'deadline_date' => $wo->deadline_date?->toDateString(),
-                'scheduled_date' => $wo->scheduled_date?->toDateString(),
-                'sla_state' => $slaState,
-                'sla_label' => $slaLabel,
-                'can_review' => $canReview && $isTargetDeptReviewer && $wo->status === WorkOrderStatus::WaitingHod,
-                'can_assign' => $canAssign && $isTargetDeptReviewer && in_array($wo->status, [
-                    WorkOrderStatus::HodApproved,
-                    WorkOrderStatus::Scheduled,
-                    WorkOrderStatus::Assigned,
-                ], true),
-                'can_verify' => $canVerify && $isTargetDeptReviewer && $wo->status === WorkOrderStatus::PendingVerify,
-                'can_submit' => $canSubmit && $isAssignee && in_array($wo->status, [
-                    WorkOrderStatus::Assigned,
-                    WorkOrderStatus::InProgress,
-                    WorkOrderStatus::Revision,
-                ], true),
-            ];
-        });
-
-        // ── 6. Live Feed (WorkOrderEvent) ────────────────────────────────────
-        $visibleWoIds = $baseQuery()->pluck('id');
-        $liveFeed = $visibleWoIds->isNotEmpty()
-            ? WorkOrderEvent::query()
-                ->with(['workOrder:id,nomor_wo,title', 'user:id,name'])
-                ->whereIn('work_order_id', $visibleWoIds)
-                ->latest('created_at')
-                ->limit(6)
-                ->get()
-                ->map(fn (WorkOrderEvent $event): array => $this->formatFeedEvent($event, $now))
-                ->values()
-                ->all()
-            : [];
-
-        // ── 7. Department Load & Availability Board ──────────────────────────
+        // ── 6. Unified Department Summary (Distribusi + Kesiapan) & Komposisi ──
         $departments = Department::query()
             ->where('is_active', true)
             ->withCount(['employees' => fn (Builder $q) => $q->whereNull('banned_at')])
             ->orderBy('nama_department')
             ->get(['id', 'kode_department', 'nama_department']);
 
-        $activeByDept = $activeOrders->groupBy('target_department_id');
-
-        $departmentLoad = $departments
-            ->map(function (Department $dept) use ($activeByDept): array {
-                /** @var Collection<int, WorkOrder> $deptWos */
-                $deptWos = $activeByDept->get($dept->getKey(), collect());
-                $activeWo = $deptWos->count();
-                $urgentWo = $deptWos->filter(fn (WorkOrder $wo) => $wo->category->isUrgent())->count();
-                $assignedCount = $deptWos
-                    ->flatMap(fn (WorkOrder $wo) => is_array($wo->assigned_employees) ? $wo->assigned_employees : [])
-                    ->filter()
-                    ->unique()
-                    ->count();
-                $totalEmp = (int) $dept->employees_count;
-                $availableEmp = max(0, $totalEmp - $assignedCount);
-
-                $status = match (true) {
-                    $urgentWo > 0 || ($totalEmp > 0 && $availableEmp === 0) => 'busy',
-                    $activeWo === 0 || ($totalEmp > 0 && $availableEmp >= max(1, (int) ceil($totalEmp * 0.4))) => 'available',
-                    default => 'normal',
-                };
-
-                $availabilityLabel = match ($status) {
-                    'busy' => $urgentWo > 0 ? "{$urgentWo} Urgent" : 'Sibuk',
-                    'available' => $totalEmp > 0 ? "{$availableEmp} Tersedia" : 'Tersedia',
-                    default => "{$activeWo} WO Aktif",
-                };
-
-                return [
-                    'id' => $dept->getKey(),
-                    'name' => $dept->nama_department ?? $dept->kode_department,
-                    'code' => $dept->kode_department,
-                    'active_wo' => $activeWo,
-                    'urgent_wo' => $urgentWo,
-                    'assigned_count' => $assignedCount,
-                    'total_employees' => $totalEmp,
-                    'availability_label' => $availabilityLabel,
-                    'status' => $status,
-                ];
-            })
-            ->sortByDesc('active_wo')
-            ->take(5)
-            ->values()
-            ->all();
-
-        // ── 8. Weekly Operational Trend (7 days) ─────────────────────────────
-        $weeklyTrend = $this->computeWeeklyTrend($baseQuery, $visibleWoIds, $today);
-
-        // ── 9. Distribution by Department & Category ─────────────────────────
         $allVisibleOrders = $baseQuery()
             ->where('status', '!=', WorkOrderStatus::Cancelled->value)
-            ->get(['target_department_id', 'category', 'status']);
+            ->get([
+                'target_department_id',
+                'category',
+                'status',
+                'assigned_employees',
+                'deadline_date',
+                'is_escalated',
+            ]);
 
-        $totalDistOrders = max(1, $allVisibleOrders->count());
-        $deptNamesById = $departments->pluck('nama_department', 'id');
+        $departmentSummary = $this->buildDepartmentSummary($departments, $allVisibleOrders);
+        $composition = $this->buildComposition($allVisibleOrders, $today);
 
-        $departmentDistribution = $allVisibleOrders
-            ->groupBy('target_department_id')
-            ->map(function (Collection $group, $deptId) use ($deptNamesById, $totalDistOrders): array {
-                $count = $group->count();
-                $active = $group->where('status', '!=', WorkOrderStatus::Closed)->count();
+        // ── 7. Actionable Exception Strip ("Perlu Tindakan") ─────────────────
+        $canVerify = $user->can('work-order.verify');
+        $canDecideExtends = $user->can('work-order.extend-approve')
+            || $user->isSuperAdmin()
+            || $user->hasAnyRole(['general_manager', 'deputy_general_manager']);
 
-                return [
-                    'id' => (string) $deptId,
-                    'name' => (string) ($deptNamesById->get($deptId) ?: 'Lainnya'),
-                    'count' => $count,
-                    'active_count' => $active,
-                    'percentage' => (int) round(($count / $totalDistOrders) * 100),
-                ];
-            })
-            ->sortByDesc('count')
-            ->take(5)
-            ->values()
-            ->all();
+        $actionAlerts = [
+            'escalatedOrOverdue' => $escalatedCount,
+            'pendingApprovals' => $user->can('work-order.approve-request')
+                ? WorkOrder::query()
+                    ->where('status', WorkOrderStatus::PendingDeptApproval->value)
+                    ->count()
+                : 0,
+            'pendingVerify' => $canVerify
+                ? $activeOrders->filter(fn (WorkOrder $wo) => $wo->status === WorkOrderStatus::PendingVerify
+                    && ($hasBranchOversight || $reviewableDepartmentIds->contains($wo->target_department_id)))->count()
+                : 0,
+            'pendingExtends' => $canDecideExtends
+                ? ExtendRequest::query()
+                    ->whereIn('status', array_map(
+                        fn (ExtendRequestStatus $s) => $s->value,
+                        ExtendRequestStatus::pendingStates(),
+                    ))
+                    ->count()
+                : 0,
+        ];
 
-        $categoryDistribution = collect(WorkOrderCategory::cases())
-            ->map(function (WorkOrderCategory $cat) use ($allVisibleOrders, $totalDistOrders): array {
-                $group = $allVisibleOrders->where('category', $cat);
-                $count = $group->count();
-
-                return [
-                    'id' => $cat->value,
-                    'name' => $cat->label(),
-                    'count' => $count,
-                    'active_count' => $group->where('status', '!=', WorkOrderStatus::Closed)->count(),
-                    'percentage' => (int) round(($count / $totalDistOrders) * 100),
-                ];
-            })
-            ->values()
-            ->all();
+        // ── 8. Operational Trend (7 / 14 / 30 hari, default 7) ───────────────
+        $visibleWoIds = $baseQuery()->pluck('id');
+        $operationalTrend = $this->computeOperationalTrend($baseQuery, $visibleWoIds, $today, $trendDays);
 
         return Inertia::render('dashboard', [
             'meta' => [
@@ -435,28 +257,439 @@ class DashboardController extends Controller
                     'escalatedCount' => $escalatedCount,
                 ],
             ],
-            'queue' => [
-                'filters' => [
-                    'tab' => $tab,
-                    'search' => $search,
-                    'department_id' => $departmentFilter,
-                    'category' => $categoryFilter,
-                ],
-                'counts' => $queueCounts,
-                'items' => $queueItems,
-                'departments' => $departments->map(fn (Department $d) => [
-                    'id' => $d->getKey(),
-                    'name' => $d->nama_department ?? $d->kode_department,
-                ])->values()->all(),
-            ],
-            'liveFeed' => $liveFeed,
-            'departmentLoad' => $departmentLoad,
-            'weeklyTrend' => $weeklyTrend,
-            'distribution' => [
-                'byDepartment' => $departmentDistribution,
-                'byCategory' => $categoryDistribution,
-            ],
+            'calendar' => $calendar,
+            'departmentSummary' => $departmentSummary,
+            'composition' => $composition,
+            'actionAlerts' => $actionAlerts,
+            'operationalTrend' => $operationalTrend,
         ]);
+    }
+
+    /**
+     * Build month-scoped calendar events for completed, in-progress, and pending WOs.
+     *
+     * @param  callable(): Builder  $baseQuery
+     * @param  Collection<int, string>  $reviewableDepartmentIds
+     * @return array{
+     *     month: string,
+     *     today: string,
+     *     events: list<array<string, mixed>>,
+     *     counts: array{all: int, pending: int, in_progress: int, completed: int, urgent: int}
+     * }
+     */
+    private function buildCalendarPayload(
+        callable $baseQuery,
+        ?string $requestedMonth,
+        CarbonImmutable $today,
+        string $tz,
+        User $user,
+        Collection $reviewableDepartmentIds,
+        bool $hasBranchOversight,
+    ): array {
+        try {
+            $monthStart = $requestedMonth !== null
+                ? CarbonImmutable::createFromFormat('Y-m', $requestedMonth, $tz)->startOfMonth()
+                : $today->startOfMonth();
+        } catch (\Throwable) {
+            $monthStart = $today->startOfMonth();
+        }
+
+        $gridStart = $monthStart->startOfWeek(CarbonImmutable::MONDAY);
+        $gridEnd = $monthStart->endOfMonth()->endOfWeek(CarbonImmutable::SUNDAY)->endOfDay();
+
+        $gridStartDate = $gridStart->toDateString();
+        $gridEndDate = $gridEnd->toDateString();
+
+        $candidates = $baseQuery()
+            ->where('status', '!=', WorkOrderStatus::Cancelled->value)
+            ->with([
+                'planning:id,work_order_id,tgl_jadwal,jam_mulai,jam_selesai',
+                'targetDepartment:id,nama_department,kode_department',
+            ])
+            ->where(function (Builder $q) use ($gridStart, $gridEnd, $gridStartDate, $gridEndDate): void {
+                $q->whereBetween('scheduled_date', [$gridStartDate, $gridEndDate])
+                    ->orWhereBetween('deadline_date', [$gridStartDate, $gridEndDate])
+                    ->orWhereBetween('created_at', [$gridStart, $gridEnd])
+                    ->orWhere(function (Builder $closedQ) use ($gridStart, $gridEnd): void {
+                        $closedQ->where('status', WorkOrderStatus::Closed->value)
+                            ->whereBetween('updated_at', [$gridStart, $gridEnd]);
+                    })
+                    ->orWhereHas('planning', function (Builder $planQ) use ($gridStartDate, $gridEndDate): void {
+                        $planQ->whereBetween('tgl_jadwal', [$gridStartDate, $gridEndDate]);
+                    });
+            })
+            ->get([
+                'id',
+                'nomor_wo',
+                'title',
+                'location',
+                'category',
+                'status',
+                'target_department_id',
+                'assigned_employees',
+                'scheduled_date',
+                'deadline_date',
+                'is_escalated',
+                'created_at',
+                'updated_at',
+            ]);
+
+        $closedWoIds = $candidates
+            ->where('status', WorkOrderStatus::Closed)
+            ->pluck('id')
+            ->values();
+
+        $closedDateByWoId = collect();
+        if ($closedWoIds->isNotEmpty()) {
+            $closedDateByWoId = WorkOrderEvent::query()
+                ->whereIn('work_order_id', $closedWoIds)
+                ->where(function (Builder $q): void {
+                    $q->whereIn('action', ['verified', 'closed'])
+                        ->orWhere('to_status', WorkOrderStatus::Closed->value);
+                })
+                ->orderByDesc('created_at')
+                ->get(['work_order_id', 'created_at'])
+                ->unique('work_order_id')
+                ->mapWithKeys(fn (WorkOrderEvent $ev) => [
+                    (string) $ev->work_order_id => $ev->created_at?->timezone($tz)->toDateString(),
+                ]);
+        }
+
+        $allAssignedIds = $candidates
+            ->flatMap(fn (WorkOrder $wo) => is_array($wo->assigned_employees) ? $wo->assigned_employees : [])
+            ->filter()
+            ->unique()
+            ->values();
+
+        $employeeNamesMap = $allAssignedIds->isNotEmpty()
+            ? Employee::query()->whereIn('id', $allAssignedIds)->pluck('nama_employee', 'id')
+            : collect();
+
+        $canReview = $user->can('work-order.review');
+        $canAssign = $user->can('work-order.assign');
+        $canVerify = $user->can('work-order.verify');
+        $canSubmit = $user->can('work-order.submit');
+
+        $bucketOrder = [
+            'in_progress' => 1,
+            'pending' => 2,
+            'completed' => 3,
+        ];
+
+        $events = $candidates
+            ->map(function (WorkOrder $wo) use (
+                $closedDateByWoId,
+                $employeeNamesMap,
+                $today,
+                $tz,
+                $user,
+                $reviewableDepartmentIds,
+                $hasBranchOversight,
+                $canReview,
+                $canAssign,
+                $canVerify,
+                $canSubmit,
+            ): ?array {
+                if ($wo->status === WorkOrderStatus::Closed) {
+                    $calendarDate = $closedDateByWoId->get((string) $wo->getKey())
+                        ?? $wo->updated_at?->timezone($tz)->toDateString()
+                        ?? $wo->created_at?->timezone($tz)->toDateString();
+                } elseif ($wo->planning?->tgl_jadwal !== null) {
+                    $calendarDate = $wo->planning->tgl_jadwal->toDateString();
+                } elseif ($wo->scheduled_date !== null) {
+                    $calendarDate = $wo->scheduled_date->toDateString();
+                } elseif ($wo->deadline_date !== null) {
+                    $calendarDate = $wo->deadline_date->toDateString();
+                } else {
+                    $calendarDate = $wo->created_at?->timezone($tz)->toDateString();
+                }
+
+                if ($calendarDate === null) {
+                    return null;
+                }
+
+                [$slaState, $slaLabel] = $this->resolveSla($wo, $today);
+
+                $bucket = match ($wo->status) {
+                    WorkOrderStatus::Closed => 'completed',
+                    WorkOrderStatus::Assigned,
+                    WorkOrderStatus::InProgress,
+                    WorkOrderStatus::Revision => 'in_progress',
+                    default => 'pending',
+                };
+
+                $isUrgent = $wo->category->isUrgent()
+                    || in_array($slaState, ['overdue', 'escalated'], true);
+
+                $ids = is_array($wo->assigned_employees) ? array_values(array_filter($wo->assigned_employees)) : [];
+                $names = collect($ids)
+                    ->map(fn ($id) => $employeeNamesMap->get((string) $id))
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                $isTargetDeptReviewer = $hasBranchOversight
+                    || $reviewableDepartmentIds->contains($wo->target_department_id);
+                $isAssignee = $user->employee_id !== null
+                    && in_array((string) $user->employee_id, array_map('strval', $ids), true);
+
+                $scheduledTime = null;
+                if ($wo->planning?->jam_mulai) {
+                    $startHm = substr((string) $wo->planning->jam_mulai, 0, 5);
+                    $endHm = $wo->planning->jam_selesai ? substr((string) $wo->planning->jam_selesai, 0, 5) : null;
+                    $scheduledTime = $endHm ? "{$startHm}–{$endHm}" : $startHm;
+                }
+
+                return [
+                    'id' => $wo->getKey(),
+                    'nomor_wo' => $wo->nomor_wo,
+                    'title' => $wo->title,
+                    'location' => $wo->location,
+                    'category' => $wo->category->value,
+                    'category_label' => $wo->category->label(),
+                    'status' => $wo->status->value,
+                    'status_label' => $wo->status->label(),
+                    'bucket' => $bucket,
+                    'is_urgent' => $isUrgent,
+                    'calendar_date' => $calendarDate,
+                    'scheduled_date' => $wo->scheduled_date?->toDateString(),
+                    'deadline_date' => $wo->deadline_date?->toDateString(),
+                    'scheduled_time' => $scheduledTime,
+                    'department' => $wo->targetDepartment ? [
+                        'id' => $wo->targetDepartment->getKey(),
+                        'name' => $wo->targetDepartment->nama_department ?? $wo->targetDepartment->kode_department,
+                        'code' => $wo->targetDepartment->kode_department,
+                    ] : null,
+                    'assignees' => [
+                        'names' => $names,
+                        'count' => count($ids),
+                    ],
+                    'sla_state' => $slaState,
+                    'sla_label' => $slaLabel,
+                    'can_review' => $canReview && $isTargetDeptReviewer && $wo->status === WorkOrderStatus::WaitingHod,
+                    'can_assign' => $canAssign && $isTargetDeptReviewer && in_array($wo->status, [
+                        WorkOrderStatus::HodApproved,
+                        WorkOrderStatus::Scheduled,
+                        WorkOrderStatus::Assigned,
+                    ], true),
+                    'can_verify' => $canVerify && $isTargetDeptReviewer && $wo->status === WorkOrderStatus::PendingVerify,
+                    'can_submit' => $canSubmit && $isAssignee && in_array($wo->status, [
+                        WorkOrderStatus::Assigned,
+                        WorkOrderStatus::InProgress,
+                        WorkOrderStatus::Revision,
+                    ], true),
+                ];
+            })
+            ->filter(fn (?array $ev) => $ev !== null
+                && $ev['calendar_date'] >= $gridStartDate
+                && $ev['calendar_date'] <= $gridEndDate)
+            ->sort(function (array $a, array $b) use ($bucketOrder): int {
+                $urgentCmp = ($b['is_urgent'] ? 1 : 0) <=> ($a['is_urgent'] ? 1 : 0);
+                if ($urgentCmp !== 0) {
+                    return $urgentCmp;
+                }
+                $bucketCmp = ($bucketOrder[$a['bucket']] ?? 9) <=> ($bucketOrder[$b['bucket']] ?? 9);
+                if ($bucketCmp !== 0) {
+                    return $bucketCmp;
+                }
+
+                return strcmp((string) $a['nomor_wo'], (string) $b['nomor_wo']);
+            })
+            ->values();
+
+        return [
+            'month' => $monthStart->format('Y-m'),
+            'today' => $today->toDateString(),
+            'events' => $events->all(),
+            'counts' => [
+                'all' => $events->count(),
+                'pending' => $events->where('bucket', 'pending')->count(),
+                'in_progress' => $events->where('bucket', 'in_progress')->count(),
+                'completed' => $events->where('bucket', 'completed')->count(),
+                'urgent' => $events->where('is_urgent', true)->count(),
+            ],
+        ];
+    }
+
+    /**
+     * Unified department distribution + team readiness rows.
+     *
+     * @param  Collection<int, Department>  $departments
+     * @param  Collection<int, WorkOrder>  $allVisibleOrders
+     * @return list<array<string, mixed>>
+     */
+    private function buildDepartmentSummary(Collection $departments, Collection $allVisibleOrders): array
+    {
+        $totalOrders = max(1, $allVisibleOrders->count());
+        $byDept = $allVisibleOrders->groupBy('target_department_id');
+
+        return $departments
+            ->map(function (Department $dept) use ($byDept, $totalOrders): array {
+                /** @var Collection<int, WorkOrder> $deptWos */
+                $deptWos = $byDept->get($dept->getKey(), collect());
+                $closedWos = $deptWos->where('status', WorkOrderStatus::Closed);
+                $activeWos = $deptWos->where('status', '!=', WorkOrderStatus::Closed);
+
+                $inProgressWo = $activeWos->whereIn('status', [
+                    WorkOrderStatus::Assigned,
+                    WorkOrderStatus::InProgress,
+                    WorkOrderStatus::Revision,
+                ])->count();
+                $activeWo = $activeWos->count();
+                $pendingWo = max(0, $activeWo - $inProgressWo);
+                $closedWo = $closedWos->count();
+                $totalWo = $deptWos->count();
+                $urgentWo = $activeWos->filter(fn (WorkOrder $wo) => $wo->category->isUrgent())->count();
+
+                $assignedCount = $activeWos
+                    ->flatMap(fn (WorkOrder $wo) => is_array($wo->assigned_employees) ? $wo->assigned_employees : [])
+                    ->filter()
+                    ->unique()
+                    ->count();
+                $totalEmp = (int) $dept->employees_count;
+                $availableEmp = max(0, $totalEmp - $assignedCount);
+
+                $status = match (true) {
+                    $urgentWo > 0 || ($totalEmp > 0 && $availableEmp === 0) => 'busy',
+                    $activeWo === 0 || ($totalEmp > 0 && $availableEmp >= max(1, (int) ceil($totalEmp * 0.4))) => 'available',
+                    default => 'normal',
+                };
+
+                $availabilityLabel = match ($status) {
+                    'busy' => $urgentWo > 0 ? "{$urgentWo} Urgent" : 'Sibuk',
+                    'available' => $totalEmp > 0 ? "{$availableEmp} Tersedia" : 'Tersedia',
+                    default => "{$activeWo} WO Aktif",
+                };
+
+                return [
+                    'id' => $dept->getKey(),
+                    'name' => $dept->nama_department ?? $dept->kode_department,
+                    'code' => $dept->kode_department,
+                    'active_wo' => $activeWo,
+                    'pending_wo' => $pendingWo,
+                    'in_progress_wo' => $inProgressWo,
+                    'closed_wo' => $closedWo,
+                    'total_wo' => $totalWo,
+                    'urgent_wo' => $urgentWo,
+                    'assigned_count' => $assignedCount,
+                    'total_employees' => $totalEmp,
+                    'availability_label' => $availabilityLabel,
+                    'status' => $status,
+                    'share_pct' => (int) round(($totalWo / $totalOrders) * 100),
+                ];
+            })
+            ->sort(function (array $a, array $b): int {
+                $activeCmp = $b['active_wo'] <=> $a['active_wo'];
+                if ($activeCmp !== 0) {
+                    return $activeCmp;
+                }
+                $totalCmp = $b['total_wo'] <=> $a['total_wo'];
+                if ($totalCmp !== 0) {
+                    return $totalCmp;
+                }
+
+                return strcmp((string) $a['name'], (string) $b['name']);
+            })
+            ->take(8)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Mutually exclusive composition slices for the executive Donut chart.
+     *
+     * @param  Collection<int, WorkOrder>  $allVisibleOrders
+     * @return array{
+     *     total: int,
+     *     byStatus: list<array{key: string, label: string, count: int, percentage: int}>,
+     *     byCategory: list<array{key: string, label: string, count: int, percentage: int}>
+     * }
+     */
+    private function buildComposition(Collection $allVisibleOrders, CarbonImmutable $today): array
+    {
+        $total = $allVisibleOrders->count();
+        $denom = max(1, $total);
+
+        $completedCount = 0;
+        $overdueCount = 0;
+        $inProgressCount = 0;
+        $pendingCount = 0;
+
+        foreach ($allVisibleOrders as $wo) {
+            if ($wo->status === WorkOrderStatus::Closed) {
+                $completedCount++;
+
+                continue;
+            }
+
+            $isOverdue = $wo->is_escalated
+                || ($wo->deadline_date !== null && $wo->deadline_date->lt($today));
+
+            if ($isOverdue) {
+                $overdueCount++;
+
+                continue;
+            }
+
+            if (in_array($wo->status, [
+                WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::Revision,
+            ], true)) {
+                $inProgressCount++;
+
+                continue;
+            }
+
+            $pendingCount++;
+        }
+
+        $byStatus = [
+            [
+                'key' => 'completed',
+                'label' => 'Selesai',
+                'count' => $completedCount,
+                'percentage' => (int) round(($completedCount / $denom) * 100),
+            ],
+            [
+                'key' => 'in_progress',
+                'label' => 'Dikerjakan',
+                'count' => $inProgressCount,
+                'percentage' => (int) round(($inProgressCount / $denom) * 100),
+            ],
+            [
+                'key' => 'pending',
+                'label' => 'Pending',
+                'count' => $pendingCount,
+                'percentage' => (int) round(($pendingCount / $denom) * 100),
+            ],
+            [
+                'key' => 'overdue',
+                'label' => 'Telat / Eskalasi',
+                'count' => $overdueCount,
+                'percentage' => (int) round(($overdueCount / $denom) * 100),
+            ],
+        ];
+
+        $byCategory = collect(WorkOrderCategory::cases())
+            ->map(function (WorkOrderCategory $cat) use ($allVisibleOrders, $denom): array {
+                $count = $allVisibleOrders->where('category', $cat)->count();
+
+                return [
+                    'key' => $cat->value,
+                    'label' => $cat->label(),
+                    'count' => $count,
+                    'percentage' => (int) round(($count / $denom) * 100),
+                ];
+            })
+            ->values()
+            ->all();
+
+        return [
+            'total' => $total,
+            'byStatus' => $byStatus,
+            'byCategory' => $byCategory,
+        ];
     }
 
     private function hasBranchOversight(User $user): bool
@@ -547,7 +780,6 @@ class DashboardController extends Controller
             ];
         }
 
-        // Materialize-on-view fallback: count active templates scheduled for today's weekday.
         $weekday = $today->dayOfWeek;
         $templateQuery = DailyWorkTemplate::query()->where('is_active', true);
 
@@ -606,27 +838,6 @@ class DashboardController extends Controller
     }
 
     /**
-     * Deterministic stage progress percentage derived from WorkOrderStatus.
-     */
-    private function statusProgress(WorkOrderStatus $status): int
-    {
-        return match ($status) {
-            WorkOrderStatus::Draft => 5,
-            WorkOrderStatus::PendingDeptApproval => 12,
-            WorkOrderStatus::RejectedByDept => 10,
-            WorkOrderStatus::WaitingHod => 22,
-            WorkOrderStatus::HodApproved => 35,
-            WorkOrderStatus::Scheduled => 40,
-            WorkOrderStatus::Assigned => 55,
-            WorkOrderStatus::InProgress => 75,
-            WorkOrderStatus::Revision => 65,
-            WorkOrderStatus::PendingVerify => 90,
-            WorkOrderStatus::Closed => 100,
-            WorkOrderStatus::Cancelled => 0,
-        };
-    }
-
-    /**
      * @return array{0: string, 1: string}
      */
     private function resolveSla(WorkOrder $wo, CarbonImmutable $today): array
@@ -674,64 +885,25 @@ class DashboardController extends Controller
     }
 
     /**
-     * @return array<string, mixed>
-     */
-    private function formatFeedEvent(WorkOrderEvent $event, CarbonImmutable $now): array
-    {
-        $woNumber = $event->workOrder?->nomor_wo ?? 'WO';
-        $actor = $event->user?->name ?? 'Sistem';
-        $created = $event->created_at?->timezone($now->getTimezone()) ?? $now;
-
-        [$verb, $tone] = match ($event->action) {
-            'created' => ['membuat work order baru', 'info'],
-            'request_approved', 'approved_request' => ['menyetujui permintaan lintas departemen', 'success'],
-            'request_rejected', 'rejected_request' => ['menolak permintaan lintas departemen', 'danger'],
-            'reviewed', 'hod_approved' => ['menyetujui review HOD', 'info'],
-            'scheduled' => ['menjadwalkan pelaksanaan', 'info'],
-            'assigned' => ['menugaskan pelaksana', 'info'],
-            'started', 'in_progress' => ['memulai pengerjaan', 'warning'],
-            'submitted' => ['mengirim hasil pengerjaan untuk verifikasi', 'warning'],
-            'verified', 'closed' => ['memverifikasi dan menutup WO', 'success'],
-            'revision', 'rejected' => ['meminta revisi pengerjaan', 'danger'],
-            'escalated' => ['memicu eskalasi SLA', 'danger'],
-            'extended', 'extend_approved' => ['memperpanjang tenggat SLA', 'warning'],
-            'cancelled' => ['membatalkan work order', 'neutral'],
-            default => [str_replace('_', ' ', $event->action), 'neutral'],
-        };
-
-        $toStatusLabel = $event->to_status
-            ? (WorkOrderStatus::tryFrom($event->to_status)?->label() ?? $event->to_status)
-            : null;
-
-        $summary = $toStatusLabel
-            ? "{$actor} {$verb} ({$toStatusLabel})"
-            : "{$actor} {$verb}";
-
-        return [
-            'id' => $event->getKey(),
-            'time' => $created->format('H:i'),
-            'date' => $created->isSameDay($now)
-                ? 'Hari ini'
-                : $created->locale('id')->translatedFormat('j M'),
-            'nomor_wo' => $woNumber,
-            'work_order_id' => $event->work_order_id,
-            'actor' => $actor,
-            'summary' => $summary,
-            'tone' => $tone,
-        ];
-    }
-
-    /**
      * @param  callable(): Builder  $baseQuery
      * @param  Collection<int, string>  $visibleWoIds
-     * @return list<array{date: string, label: string, fullLabel: string, opened: int, resolved: int}>
+     * @return array{
+     *     days: int,
+     *     series: list<array{date: string, label: string, fullLabel: string, opened: int, resolved: int, net: int}>,
+     *     summary: array{totalOpened: int, totalResolved: int, resolutionRate: int, netBacklog: int, avgOpenedPerDay: float}
+     * }
      */
-    private function computeWeeklyTrend(callable $baseQuery, Collection $visibleWoIds, CarbonImmutable $today): array
-    {
-        $start = $today->subDays(6)->startOfDay();
+    private function computeOperationalTrend(
+        callable $baseQuery,
+        Collection $visibleWoIds,
+        CarbonImmutable $today,
+        int $trendDays,
+    ): array {
+        $start = $today->subDays($trendDays - 1)->startOfDay();
         $end = $today->endOfDay();
 
         $openedCounts = $baseQuery()
+            ->where('status', '!=', WorkOrderStatus::Cancelled->value)
             ->whereBetween('created_at', [$start, $end])
             ->get(['created_at'])
             ->groupBy(fn (WorkOrder $wo) => $wo->created_at?->timezone($today->getTimezone())->toDateString())
@@ -751,20 +923,45 @@ class DashboardController extends Controller
                 ->map->count()
             : collect();
 
-        $days = [];
-        for ($i = 6; $i >= 0; $i--) {
+        $series = [];
+        $totalOpened = 0;
+        $totalResolved = 0;
+
+        for ($i = $trendDays - 1; $i >= 0; $i--) {
             $day = $today->subDays($i);
             $key = $day->toDateString();
+            $opened = (int) $openedCounts->get($key, 0);
+            $resolved = (int) $resolvedCounts->get($key, 0);
 
-            $days[] = [
+            $totalOpened += $opened;
+            $totalResolved += $resolved;
+
+            $series[] = [
                 'date' => $key,
-                'label' => $day->locale('id')->translatedFormat('D, j'),
+                'label' => $trendDays === 7
+                    ? $day->locale('id')->translatedFormat('D, j')
+                    : $day->locale('id')->translatedFormat('j M'),
                 'fullLabel' => $day->locale('id')->translatedFormat('l, j M Y'),
-                'opened' => (int) ($openedCounts->get($key, 0)),
-                'resolved' => (int) ($resolvedCounts->get($key, 0)),
+                'opened' => $opened,
+                'resolved' => $resolved,
+                'net' => $opened - $resolved,
             ];
         }
 
-        return $days;
+        $resolutionRate = $totalOpened > 0
+            ? (int) round(($totalResolved / $totalOpened) * 100)
+            : ($totalResolved > 0 ? 100 : 0);
+
+        return [
+            'days' => $trendDays,
+            'series' => $series,
+            'summary' => [
+                'totalOpened' => $totalOpened,
+                'totalResolved' => $totalResolved,
+                'resolutionRate' => $resolutionRate,
+                'netBacklog' => $totalOpened - $totalResolved,
+                'avgOpenedPerDay' => round($totalOpened / max(1, $trendDays), 1),
+            ],
+        ];
     }
 }
