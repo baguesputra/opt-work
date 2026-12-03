@@ -537,7 +537,7 @@ class WorkOrderController extends Controller
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'Hasil WO '.$workOrder->nomor_wo.' diserahkan ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â menunggu verifikasi HOD.');
+            ->with('success', 'Hasil WO '.$workOrder->nomor_wo.' diserahkan — menunggu verifikasi HOD.');
     }
 
     public function verify(Request $request): RedirectResponse
@@ -598,7 +598,7 @@ class WorkOrderController extends Controller
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'Permintaan WO '.$workOrder->nomor_wo.' disetujui ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â diteruskan ke department tujuan.');
+            ->with('success', 'Permintaan WO '.$workOrder->nomor_wo.' disetujui — diteruskan ke department tujuan.');
     }
 
     /**
@@ -635,7 +635,7 @@ class WorkOrderController extends Controller
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'Revisi WO '.$workOrder->nomor_wo.' tersimpan ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â silakan ajukan ulang.');
+            ->with('success', 'Revisi WO '.$workOrder->nomor_wo.' tersimpan — silakan ajukan ulang.');
     }
 
     /**
@@ -841,7 +841,14 @@ class WorkOrderController extends Controller
 
         Gate::authorize('work-order.view', $workOrderModel);
 
-        $workOrderModel->load(['requester', 'targetDepartment']);
+        $workOrderModel->load([
+            'requester',
+            'targetDepartment:id,kode_department,nama_department',
+        ]);
+
+        $requesterDepartmentName = $workOrderModel->requester
+            ? $this->requestService->requesterDepartment($workOrderModel->requester)?->nama_department
+            : null;
 
         // The assign dialog lists karyawan pelaksana of the target department
         // only for users who may assign; assignee names hydrate for everyone
@@ -852,14 +859,14 @@ class WorkOrderController extends Controller
             ? Employee::query()
                 ->where('department_id', $workOrderModel->target_department_id)
                 ->orderBy('nama_employee')
-                ->get(['id', 'nama_employee'])
+                ->get(['id', 'nama_employee', 'nik_employee', 'photo_url'])
             : collect();
 
         $assignees = $workOrderModel->assigned_employees !== null
             ? Employee::query()
                 ->whereIn('id', $workOrderModel->assigned_employees)
                 ->orderBy('nama_employee')
-                ->get(['id', 'nama_employee'])
+                ->get(['id', 'nama_employee', 'nik_employee', 'photo_url'])
             : collect();
 
         // FR-1.9: full audit trail of the WO, newest first ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â every recorded
@@ -1011,6 +1018,7 @@ class WorkOrderController extends Controller
 
         return Inertia::render('work-orders/show', [
             'workOrder' => $workOrderModel,
+            'requester_department_name' => $requesterDepartmentName,
             'employees' => $employees,
             'assignees' => $assignees,
             'events' => $events,

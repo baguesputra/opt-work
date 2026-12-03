@@ -1,43 +1,40 @@
-import { Head, usePage, useForm, router } from '@inertiajs/react';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
+    AlertCircle,
+    ArrowLeft,
     Ban,
+    Calendar,
     CalendarClock,
     CalendarRange,
+    CheckCircle2,
+    ChevronDown,
+    ChevronUp,
     CircleCheck,
     ClipboardCheck,
+    Clock,
+    ExternalLink,
     Eye,
+    FileText,
     History,
     Hourglass,
+    ImageIcon,
+    MapPin,
     RotateCcw,
+    Search,
     Send,
     ShieldCheck,
     TriangleAlert,
     UserCheck,
+    Users,
+    Wrench,
+    Zap,
 } from 'lucide-react';
-import { show as showAttachment } from '@/routes/work-orders/attachments';
-import { assignSubmit, reject, review, submit, verifySubmit } from '@/routes/work-orders';
-import {
-    approve as approveRequestAction,
-    cancel as cancelRequestAction,
-    reject as rejectRequestAction,
-    resubmit as resubmitRequestAction,
-    update as updateRequestAction,
-} from '@/routes/work-orders/request';
-import workTime from '@/routes/work-orders/work-time';
-import { LiveTimer } from '@/components/live-timer';
-import {
-    approve as approveScheduleExtend,
-    reject as rejectScheduleExtend,
-    update as updatePlanningDetails,
-} from '@/routes/work-planning';
-import {
-    approve as approveExtendRequest,
-    reject as rejectExtendRequest,
-    store as storeExtendRequest,
-} from '@/routes/work-orders/extend-requests';
 import { CategoryBadge } from '@/components/category-badge';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import { EmployeeAvatar } from '@/components/employees/employee-display';
+import { LiveTimer } from '@/components/live-timer';
 import {
     StatusBadge,
     statusLabel,
@@ -45,11 +42,6 @@ import {
 } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
-import { Textarea } from '@/components/ui/textarea';
-import { ConfirmDialog } from '@/components/confirm-dialog';
 import {
     Dialog,
     DialogContent,
@@ -58,7 +50,39 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Separator } from '@/components/ui/separator';
+import { Textarea } from '@/components/ui/textarea';
 import { useRequiredTenant } from '@/lib/tenant';
+import { cn } from '@/lib/utils';
+import {
+    assignSubmit,
+    index as workOrdersIndex,
+    reject,
+    review,
+    submit,
+    verifySubmit,
+} from '@/routes/work-orders';
+import { show as showAttachment } from '@/routes/work-orders/attachments';
+import {
+    approve as approveExtendRequest,
+    reject as rejectExtendRequest,
+    store as storeExtendRequest,
+} from '@/routes/work-orders/extend-requests';
+import {
+    approve as approveRequestAction,
+    cancel as cancelRequestAction,
+    reject as rejectRequestAction,
+    resubmit as resubmitRequestAction,
+    update as updateRequestAction,
+} from '@/routes/work-orders/request';
+import workTime from '@/routes/work-orders/work-time';
+import {
+    approve as approveScheduleExtend,
+    reject as rejectScheduleExtend,
+    update as updatePlanningDetails,
+} from '@/routes/work-planning';
 
 type DeadlineState = 'on_track' | 'due_soon' | 'overdue' | 'escalated';
 
@@ -69,6 +93,9 @@ type WorkOrder = {
     description: string;
     category: 'normal' | 'accident' | 'owner';
     status: WoStatus;
+    priority?: 'low' | 'medium' | 'high' | string | null;
+    damage_type?: string | null;
+    personnel_count?: number | null;
     requested_schedule_date: string | null;
     location: string | null;
     target_department_id: string;
@@ -89,11 +116,19 @@ type WorkOrder = {
     result_notes: string | null;
     result_attachments: string[] | null;
     requester: { name: string } | null;
-    target_department: { nama_department: string | null } | null;
+    target_department: {
+        kode_department?: string | null;
+        nama_department: string | null;
+    } | null;
     created_at: string;
 };
 
-type EmployeeOption = { id: string; nama_employee: string };
+type EmployeeOption = {
+    id: string;
+    nama_employee: string;
+    nik_employee?: string | null;
+    photo_url?: string | null;
+};
 
 /** One row of the WO audit trail (FR-1.9), newest first. */
 type WoEvent = {
@@ -116,8 +151,29 @@ type ExtendRequestView = {
     created_at: string;
 };
 
+/** FR-2.4: Work Planning — jadwal detail + status extend schedule. */
+type PlanningView = {
+    id: string;
+    tgl_jadwal: string | null;
+    original_tgl_jadwal: string | null;
+    proposed_tgl_jadwal: string | null;
+    jam_mulai: string | null;
+    jam_selesai: string | null;
+    jenis_pekerjaan: string | null;
+    lama_pekerjaan_hari: number | null;
+    budget: number | null;
+    status_jadwal: 'planned' | 'pending_extend_approval' | 'rescheduled';
+    catatan: string | null;
+    extend_count: number;
+    extend_reason: string | null;
+    requester_name: string | null;
+    pending: boolean;
+};
+
 type PageProps = InertiaConfig['sharedPageProps'] & {
+    flash?: { success?: string | null; error?: string | null };
     workOrder: WorkOrder;
+    requester_department_name?: string | null;
     employees: EmployeeOption[];
     assignees: EmployeeOption[];
     events: WoEvent[];
@@ -164,39 +220,44 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_resume_time: boolean;
 };
 
-/** FR-2.4: Work Planning — jadwal detail + status extend schedule. */
-type PlanningView = {
-    id: string;
-    tgl_jadwal: string | null;
-    original_tgl_jadwal: string | null;
-    proposed_tgl_jadwal: string | null;
-    jam_mulai: string | null;
-    jam_selesai: string | null;
-    jenis_pekerjaan: string | null;
-    lama_pekerjaan_hari: number | null;
-    budget: number | null;
-    status_jadwal: 'planned' | 'pending_extend_approval' | 'rescheduled';
-    catatan: string | null;
-    extend_count: number;
-    extend_reason: string | null;
-    requester_name: string | null;
-    pending: boolean;
-};
-
 /** Statuses where the HOD review decision is still open. */
 const REVIEWABLE: WoStatus[] = ['waiting_hod', 'hod_approved', 'scheduled'];
 
 /** Statuses where personnel can be (re-)assigned. */
 const ASSIGNABLE: WoStatus[] = ['hod_approved', 'scheduled', 'assigned'];
 
-/** Statuses where the pelaksana may submit execution results (FR-1.7).
- *  in_progress masuk lewat timer durasi kerja (ADR-0011, R17). */
+/** Statuses where the pelaksana may submit execution results (FR-1.7). */
 const SUBMITTABLE: WoStatus[] = ['assigned', 'in_progress', 'revision'];
 
 /** Statuses where the HOD may verify the submitted result (FR-1.8). */
 const VERIFYABLE: WoStatus[] = ['pending_verify'];
 
-/** Human wording per recorded WorkOrderEvent action (FR-1.9). */
+const DAMAGE_LABELS: Record<string, string> = {
+    perabotan: 'Perabotan',
+    elektris: 'Elektris',
+    bangunan: 'Bangunan',
+    transportasi: 'Transportasi',
+    it_jaringan: 'IT / Jaringan',
+};
+
+const PRIORITY_SPEC: Record<string, { label: string; dot: string; tone: string }> = {
+    low: {
+        label: 'Low',
+        dot: 'bg-slate-400',
+        tone: 'border-border bg-surface-raised text-ink-muted',
+    },
+    medium: {
+        label: 'Medium',
+        dot: 'bg-amber-500',
+        tone: 'border-amber-200 bg-warning-subtle text-warning-ink dark:border-amber-500/30',
+    },
+    high: {
+        label: 'High',
+        dot: 'bg-red-500',
+        tone: 'border-red-200 bg-danger-subtle text-danger dark:border-red-500/30',
+    },
+};
+
 const actionLabel: Record<string, string> = {
     created: 'Work Order dibuat',
     request_approved: 'Persetujuan department pengaju — WO dirilis',
@@ -225,7 +286,7 @@ const actionLabel: Record<string, string> = {
 const formatDate = (value: string): string =>
     new Date(value).toLocaleDateString('id-ID', {
         day: '2-digit',
-        month: 'long',
+        month: 'short',
         year: 'numeric',
     });
 
@@ -238,39 +299,350 @@ const formatDateTime = (value: string): string =>
         minute: '2-digit',
     });
 
+const formatCurrency = (amount: number): string =>
+    new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        maximumFractionDigits: 0,
+    }).format(amount);
+
+function formatDamageType(raw?: string | null): string {
+    if (!raw) return '—';
+    return DAMAGE_LABELS[raw] ?? raw;
+}
+
 function DeadlineChip({ state, label }: { state: DeadlineState; label: string }) {
     const colors: Record<DeadlineState, string> = {
-        on_track: 'bg-success-subtle text-success',
-        due_soon: 'bg-warning-subtle text-warning-ink',
-        overdue: 'bg-danger-subtle text-danger',
-        escalated: 'bg-escalation-subtle text-escalation',
+        on_track: 'border-emerald-200 bg-success-subtle text-success dark:border-emerald-500/30',
+        due_soon: 'border-amber-200 bg-warning-subtle text-warning-ink dark:border-amber-500/30',
+        overdue: 'border-red-200 bg-danger-subtle text-danger dark:border-red-500/30',
+        escalated: 'border-red-300 bg-escalation-subtle text-escalation dark:border-red-500/40',
     };
 
     return (
-        <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${colors[state]}`}>
+        <span
+            className={cn(
+                'inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-semibold whitespace-nowrap',
+                colors[state],
+            )}
+        >
+            <Clock className="size-3" aria-hidden="true" />
             {label}
         </span>
     );
 }
 
+function PriorityBadge({ priority }: { priority?: string | null }) {
+    if (!priority) return null;
+    const spec = PRIORITY_SPEC[priority] ?? {
+        label: priority,
+        dot: 'bg-slate-400',
+        tone: 'border-border bg-surface-raised text-ink-muted',
+    };
+
+    return (
+        <span
+            className={cn(
+                'inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-semibold whitespace-nowrap',
+                spec.tone,
+            )}
+        >
+            <span className={cn('size-1.5 rounded-full', spec.dot)} aria-hidden="true" />
+            Prioritas {spec.label}
+        </span>
+    );
+}
+
 /**
- * Detail Work Order (FR-1.x). Execution actions live in the HOD panel:
- * the review decision (immediate vs scheduled — Urgent by Accident has no
- * schedule option) and personnel assignment, both hidden without the
- * matching hak-akses verb. The server remains authoritative.
+ * Single-row horizontal progress stepper shown for every viewer so anyone
+ * inspecting the WO immediately knows its stage in the lifecycle.
+ */
+function WorkflowStepper({
+    status,
+    events,
+}: {
+    status: WoStatus;
+    events: WoEvent[];
+}) {
+    const hasCrossDeptStep =
+        status === 'pending_dept_approval' ||
+        status === 'rejected_by_dept' ||
+        events.some((event) =>
+            ['request_approved', 'request_rejected'].includes(event.action),
+        );
+
+    const isCancelled = status === 'cancelled';
+    const isRejectedDept = status === 'rejected_by_dept';
+    const isClosed = status === 'closed';
+
+    const steps = [
+        {
+            key: 'submitted',
+            label: 'Diajukan',
+            state: 'done' as const,
+        },
+        ...(hasCrossDeptStep
+            ? [
+                  {
+                      key: 'approval',
+                      label: isRejectedDept ? 'Ditolak Dept' : 'Persetujuan Dept',
+                      state: isRejectedDept
+                          ? ('danger' as const)
+                          : status === 'pending_dept_approval'
+                            ? ('current' as const)
+                            : isCancelled
+                              ? ('pending' as const)
+                              : ('done' as const),
+                  },
+              ]
+            : []),
+        {
+            key: 'review',
+            label: 'Review HOD',
+            state: ['waiting_hod', 'hod_approved', 'scheduled'].includes(status)
+                ? ('current' as const)
+                : [
+                        'assigned',
+                        'in_progress',
+                        'revision',
+                        'pending_verify',
+                        'closed',
+                        'overdue',
+                        'escalated',
+                    ].includes(status)
+                  ? ('done' as const)
+                  : ('pending' as const),
+        },
+        {
+            key: 'work',
+            label: status === 'revision' ? 'Revisi Pelaksana' : 'Dikerjakan',
+            state:
+                status === 'revision'
+                    ? ('warning' as const)
+                    : ['assigned', 'in_progress', 'overdue', 'escalated'].includes(status)
+                      ? ('current' as const)
+                      : ['pending_verify', 'closed'].includes(status)
+                        ? ('done' as const)
+                        : ('pending' as const),
+        },
+        {
+            key: 'verify',
+            label: 'Verifikasi',
+            state:
+                status === 'pending_verify'
+                    ? ('current' as const)
+                    : isClosed
+                      ? ('done' as const)
+                      : ('pending' as const),
+        },
+        {
+            key: 'done',
+            label: isCancelled ? 'Dibatalkan' : 'Selesai',
+            state: isCancelled
+                ? ('muted' as const)
+                : isClosed
+                  ? ('done' as const)
+                  : ('pending' as const),
+        },
+    ];
+
+    const pillStyles = {
+        done: 'text-success',
+        current: 'rounded-full bg-info/10 px-2 py-0.5 text-info font-semibold',
+        warning: 'rounded-full bg-warning-subtle px-2 py-0.5 text-warning-ink font-semibold',
+        danger: 'rounded-full bg-danger-subtle px-2 py-0.5 text-danger font-semibold',
+        muted: 'rounded-full bg-surface-sunken px-2 py-0.5 text-ink-muted font-semibold',
+        pending: 'text-ink-subtle',
+    } as const;
+
+    const dotStyles = {
+        done: 'bg-success',
+        current: 'bg-info ring-2 ring-info/25',
+        warning: 'bg-warning ring-2 ring-warning/25',
+        danger: 'bg-danger ring-2 ring-danger/25',
+        muted: 'bg-slate-400',
+        pending: 'bg-border',
+    } as const;
+
+    return (
+        <ol
+            aria-label="Tahapan Work Order"
+            className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-border bg-card px-4 py-2.5 shadow-card"
+        >
+            {steps.map((step, index) => (
+                <li key={step.key} className="flex items-center gap-2">
+                    {index > 0 && (
+                        <span
+                            aria-hidden="true"
+                            className={cn(
+                                'h-px w-4 sm:w-6',
+                                step.state === 'done' || step.state === 'current'
+                                    ? 'bg-success/50'
+                                    : 'bg-border',
+                            )}
+                        />
+                    )}
+                    <span
+                        className={cn(
+                            'inline-flex items-center gap-1.5 text-xs font-medium',
+                            pillStyles[step.state],
+                        )}
+                        aria-current={step.state === 'current' ? 'step' : undefined}
+                    >
+                        <span
+                            aria-hidden="true"
+                            className={cn('inline-block size-2 rounded-full', dotStyles[step.state])}
+                        />
+                        {step.label}
+                    </span>
+                </li>
+            ))}
+        </ol>
+    );
+}
+
+function StatusFallbackCard({
+    workOrder,
+    assignees,
+}: {
+    workOrder: WorkOrder;
+    assignees: EmployeeOption[];
+}) {
+    const guidance = (() => {
+        switch (workOrder.status) {
+            case 'pending_dept_approval':
+                return {
+                    title: 'Menunggu Persetujuan Departemen Pengaju',
+                    body: 'Permintaan lintas departemen ini sedang menunggu persetujuan dari approver departemen pemohon sebelum diteruskan ke departemen tujuan.',
+                    tone: 'border-amber-200 bg-warning-subtle/60 text-warning-ink',
+                };
+            case 'rejected_by_dept':
+                return {
+                    title: 'Ditolak Departemen Pengaju',
+                    body: 'Permintaan dikembalikan oleh departemen pengaju. Pemohon dapat merevisi dan mengajukan ulang atau membatalkan WO ini.',
+                    tone: 'border-red-200 bg-danger-subtle/60 text-danger',
+                };
+            case 'waiting_hod':
+                return {
+                    title: 'Menunggu Keputusan HOD Tujuan',
+                    body: `Menunggu HOD ${workOrder.target_department?.nama_department ?? 'departemen tujuan'} menentukan eksekusi langsung atau penjadwalan.`,
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info',
+                };
+            case 'hod_approved':
+            case 'scheduled':
+                return {
+                    title:
+                        workOrder.status === 'scheduled'
+                            ? 'Work Order Terjadwal'
+                            : 'Disetujui HOD — Menunggu Penugasan',
+                    body: 'HOD departemen tujuan akan menugaskan pelaksana untuk mengerjakan Work Order ini.',
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info',
+                };
+            case 'assigned':
+            case 'in_progress':
+            case 'revision':
+                return {
+                    title:
+                        workOrder.status === 'revision'
+                            ? 'Sedang Dalam Revisi Pelaksana'
+                            : 'Sedang Ditangani Pelaksana',
+                    body:
+                        assignees.length > 0
+                            ? `Pelaksana aktif: ${assignees.map((a) => a.nama_employee).join(', ')}.`
+                            : 'Pelaksana sedang mengerjakan permintaan ini.',
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info',
+                };
+            case 'pending_verify':
+                return {
+                    title: 'Menunggu Verifikasi HOD',
+                    body: 'Hasil pekerjaan sudah diserahkan oleh pelaksana dan sedang menunggu verifikasi penutupan dari HOD.',
+                    tone: 'border-amber-200 bg-warning-subtle/60 text-warning-ink',
+                };
+            case 'closed':
+                return {
+                    title: 'Work Order Selesai & Ditutup',
+                    body: 'Seluruh pekerjaan telah diverifikasi dan diarsipkan.',
+                    tone: 'border-emerald-200 bg-success-subtle/60 text-success',
+                };
+            case 'cancelled':
+                return {
+                    title: 'Work Order Dibatalkan',
+                    body: 'Permintaan ini sudah dihentikan dan tidak diproses lebih lanjut.',
+                    tone: 'border-border bg-surface-raised text-ink-muted',
+                };
+            default:
+                return {
+                    title: statusLabel(workOrder.status),
+                    body: 'Pantau perkembangan status dan riwayat aktivitas di panel sebelah kiri.',
+                    tone: 'border-border bg-surface-raised text-ink-muted',
+                };
+        }
+    })();
+
+    return (
+        <section className="rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <h2 className="text-xs font-semibold tracking-wider text-ink-subtle uppercase">
+                Status &amp; Kontrol SLA
+            </h2>
+
+            <div className={cn('mt-3 rounded-lg border p-3.5', guidance.tone)}>
+                <p className="text-sm font-semibold">{guidance.title}</p>
+                <p className="mt-1 text-xs leading-relaxed opacity-90">
+                    {guidance.body}
+                </p>
+            </div>
+
+            <dl className="mt-4 divide-y divide-border/70 border-t border-border/70 text-xs">
+                <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-ink-muted">Status Tiket</dt>
+                    <dd className="font-medium text-ink">
+                        <StatusBadge status={workOrder.status} compact />
+                    </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-ink-muted">Target Deadline</dt>
+                    <dd className="font-medium text-ink tabular-nums">
+                        {workOrder.deadline_date
+                            ? formatDate(workOrder.deadline_date)
+                            : 'Belum ditetapkan'}
+                    </dd>
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2">
+                    <dt className="text-ink-muted">Kondisi SLA</dt>
+                    <dd>
+                        <DeadlineChip
+                            state={workOrder.deadline_state}
+                            label={workOrder.deadline_label}
+                        />
+                    </dd>
+                </div>
+            </dl>
+        </section>
+    );
+}
+
+/**
+ * Detail Work Order (FR-1.x) — Single-Page Enterprise Cockpit (7/5 Split).
+ * Left column holds full request specs, attachments, HOD decision, execution/results,
+ * and activity history. Right sticky rail prioritizes role-based actions.
  */
 export default function ShowWorkOrder(props: PageProps) {
-    const { workOrder, employees, assignees, events } = props;
+    const { workOrder, employees, assignees, events, flash } = props;
     const { auth } = usePage<PageProps>().props;
     const tenant = useRequiredTenant('work-orders.show');
+
+    const [showAllEvents, setShowAllEvents] = useState(false);
+    const [reviewCollapsed, setReviewCollapsed] = useState(true);
+    const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(
+        null,
+    );
 
     const canReview = auth.can?.['work-order.review'] ?? false;
     const canAssign = auth.can?.['work-order.assign'] ?? false;
     const canSubmit = auth.can?.['work-order.submit'] ?? false;
     const canVerify = auth.can?.['work-order.verify'] ?? false;
     const canExtend = auth.can?.['work-order.extend'] ?? false;
-    const canExtendApprove =
-        auth.can?.['work-order.extend-approve'] ?? false;
+    const canExtendApprove = auth.can?.['work-order.extend-approve'] ?? false;
     const canRequestExtend = props.can_request_extend;
     const canDecideExtend = props.can_decide_extend;
     const isAccident = workOrder.category === 'accident';
@@ -278,648 +650,903 @@ export default function ShowWorkOrder(props: PageProps) {
     const assignable = ASSIGNABLE.includes(workOrder.status);
     const submittable = SUBMITTABLE.includes(workOrder.status);
     const verifyable = VERIFYABLE.includes(workOrder.status);
-    const isRequester = props.is_requester;
 
-    /** Status groups for format-per-status emphasis panels. */
-    const hodDecisionStatus = ['waiting_hod', 'hod_approved', 'scheduled'].includes(workOrder.status);
-    const executionStatus = ['assigned', 'in_progress'].includes(workOrder.status);
-
-    // FR-2.3: visibilitas panel extend dihitung server-side (jendela telat
-    // ATAU mendekati telat ≤2 hari kerja, ceiling 3×, blokir pending
-    // duplikat) — browser tidak menduplikasi aturan tersebut.
     const pendingExtend = props.extend_requests.find(
         (request) =>
             request.status === 'pending_team_leader' ||
             request.status === 'pending_hod',
     );
 
+    const showReviewPanel = canReview && reviewable;
+    const showAssignPanel = canAssign && assignable;
+    const collapseReviewIntoSecondary = showReviewPanel && showAssignPanel;
+
+    const hasPrimaryAction = Boolean(
+        props.is_assignee ||
+            (canSubmit && submittable) ||
+            props.can_decide_request ||
+            props.can_edit_request ||
+            showAssignPanel ||
+            showReviewPanel ||
+            (canVerify && verifyable) ||
+            canRequestExtend ||
+            (pendingExtend && (canExtend || canExtendApprove)) ||
+            (props.planning !== null &&
+                (props.can_update_planning || props.can_decide_schedule)),
+    );
+
+    const hasSecondaryAction = Boolean(
+        props.can_cancel_duplicate || props.can_cancel_request,
+    );
+
+    const hasExecutionSummary = Boolean(
+        workOrder.hod_action !== null ||
+            workOrder.assigned_at !== null ||
+            assignees.length > 0 ||
+            workOrder.hod_notes ||
+            workOrder.assignment_notes ||
+            workOrder.extend_count > 0 ||
+            props.planning !== null ||
+            workOrder.result_notes !== null ||
+            (workOrder.result_attachments?.length ?? 0) > 0,
+    );
+
+    const visibleEvents = useMemo(
+        () => (showAllEvents ? events : events.slice(0, 5)),
+        [events, showAllEvents],
+    );
+
+    const specItems = [
+        {
+            label: 'Departemen Tujuan',
+            value: workOrder.target_department?.nama_department ?? '—',
+            sub: workOrder.target_department?.kode_department ?? null,
+        },
+        {
+            label: 'Lokasi',
+            value: workOrder.location?.trim() || '—',
+            icon: MapPin,
+        },
+        {
+            label: 'Jenis Kerusakan',
+            value: formatDamageType(workOrder.damage_type),
+            icon: Wrench,
+        },
+        {
+            label: 'Estimasi Personel',
+            value: workOrder.personnel_count
+                ? `${workOrder.personnel_count} orang`
+                : '—',
+            icon: Users,
+        },
+        {
+            label: 'Jadwal Diminta',
+            value: workOrder.requested_schedule_date
+                ? formatDate(workOrder.requested_schedule_date)
+                : 'Sesegera mungkin',
+            icon: Calendar,
+        },
+        {
+            label: 'Target Deadline',
+            value: workOrder.deadline_date
+                ? formatDate(workOrder.deadline_date)
+                : 'Belum ditetapkan',
+            sub:
+                workOrder.extend_count > 0
+                    ? `Diperpanjang ${workOrder.extend_count}×`
+                    : null,
+            icon: CalendarClock,
+        },
+    ];
+
     return (
         <>
-            <Head title={workOrder.nomor_wo} />
+            <Head title={`${workOrder.nomor_wo} — ${workOrder.title}`} />
 
-            <div className="mx-auto w-full max-w-3xl space-y-6">
-                {/* Hero header — WO number, status, urgent tag, deadline chip */}
-                <section className="rounded-lg border bg-card p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-4 md:gap-6">
-                        <div className="space-y-1">
-                            <h1 className="text-2xl font-bold tracking-tight font-mono">
+            <div className="mx-auto w-full max-w-[1360px] space-y-4">
+                {/* LEVEL 1: Command Header Strip */}
+                <header className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center rounded-sm border border-border bg-surface-raised px-2 py-0.5 font-mono text-xs font-semibold text-ink">
                                 {workOrder.nomor_wo}
-                            </h1>
-                            <p className="text-sm text-ink-muted">
-                                {workOrder.title}
-                            </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
+                            </span>
                             <CategoryBadge category={workOrder.category} />
+                            <PriorityBadge priority={workOrder.priority} />
                             <StatusBadge status={workOrder.status} />
-                            {isAccident && (
-                                <span className="inline-flex items-center rounded-full border border-danger bg-danger/10 px-2.5 py-0.5 text-xs font-medium text-danger">
-                                    Urgent by Accident
-                                </span>
-                            )}
                             <DeadlineChip
                                 state={workOrder.deadline_state}
                                 label={workOrder.deadline_label}
                             />
                         </div>
-                    </div>
-                </section>
 
-                {isRequester && (
-                    <RequestTracker status={workOrder.status} />
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs"
+                        >
+                            <Link href={workOrdersIndex({ tenant })}>
+                                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                                Daftar Work Order
+                            </Link>
+                        </Button>
+                    </div>
+
+                    <div>
+                        <h1 className="text-lg leading-snug font-bold tracking-[-0.015em] text-ink sm:text-xl">
+                            {workOrder.title}
+                        </h1>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted">
+                            <span>
+                                Pemohon:{' '}
+                                <strong className="font-medium text-ink">
+                                    {workOrder.requester?.name ?? '—'}
+                                </strong>
+                                {props.requester_department_name
+                                    ? ` (${props.requester_department_name})`
+                                    : ''}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                                Tujuan:{' '}
+                                <strong className="font-medium text-ink">
+                                    {workOrder.target_department?.nama_department ??
+                                        '—'}
+                                </strong>
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">
+                                Dibuat {formatDateTime(workOrder.created_at)}
+                            </span>
+                        </p>
+                    </div>
+                </header>
+
+                {/* Thin Workflow Progress Stepper */}
+                <WorkflowStepper status={workOrder.status} events={events} />
+
+                {/* Flash Banners */}
+                {flash?.success && (
+                    <div
+                        role="status"
+                        className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-success-subtle px-4 py-2.5 text-xs font-medium text-success"
+                    >
+                        <CheckCircle2
+                            className="mt-0.5 size-4 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <span>{flash.success}</span>
+                    </div>
                 )}
 
-                {isRequester &&
-                    workOrder.request_rejection_reason !== null && (
-                        <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3">
-                            <TriangleAlert
-                                aria-hidden
-                                className="mt-0.5 size-4 shrink-0 text-danger"
-                            />
-                            <div className="text-sm">
-                                <p className="font-semibold text-danger">
-                                    Ditolak department pengaju
-                                </p>
-                                <p className="text-ink-muted">
-                                    {workOrder.request_rejection_reason}
-                                </p>
+                {flash?.error && (
+                    <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-danger-subtle px-4 py-2.5 text-xs font-medium text-danger"
+                    >
+                        <AlertCircle
+                            className="mt-0.5 size-4 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <span>{flash.error}</span>
+                    </div>
+                )}
+
+                {/* Rejection Banner (rendered at most once) */}
+                {workOrder.request_rejection_reason !== null && (
+                    <div
+                        role="alert"
+                        className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-danger-subtle px-4 py-3 text-xs"
+                    >
+                        <TriangleAlert
+                            aria-hidden="true"
+                            className="mt-0.5 size-4 shrink-0 text-danger"
+                        />
+                        <div>
+                            <p className="font-semibold text-danger">
+                                Permintaan ditolak oleh departemen pengaju
+                            </p>
+                            <p className="mt-0.5 text-ink-muted">
+                                {workOrder.request_rejection_reason}
+                            </p>
+                        </div>
+                    </div>
+                )}
+
+                {/* LEVEL 2: Single-Page 7/5 Enterprise Cockpit */}
+                <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
+                    {/* LEFT COLUMN (7/12): Specs, Request Details, Execution/Result & Audit Trail */}
+                    <div className="min-w-0 space-y-4 lg:col-span-7">
+                        {/* Card 1: Spec Strip + Description + Request Attachments */}
+                        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+                            <dl className="grid grid-cols-2 border-b border-border bg-surface-raised/60 sm:grid-cols-3">
+                                {specItems.map((item, idx) => (
+                                    <div
+                                        key={item.label}
+                                        className={cn(
+                                            'border-border/70 px-4 py-3',
+                                            idx >= 2 && 'border-t',
+                                            idx >= 2 && idx < 3 && 'sm:border-t-0',
+                                            idx % 2 === 1 && 'border-l sm:border-l-0',
+                                            idx % 3 !== 0 && 'sm:border-l',
+                                        )}
+                                    >
+                                        <dt className="text-[11px] font-medium text-ink-muted">
+                                            {item.label}
+                                        </dt>
+                                        <dd className="mt-0.5 truncate text-xs font-semibold text-ink tabular-nums sm:text-[13px]">
+                                            {item.value}
+                                        </dd>
+                                        {item.sub && (
+                                            <dd className="mt-0.5 truncate font-mono text-[10px] text-ink-subtle uppercase">
+                                                {item.sub}
+                                            </dd>
+                                        )}
+                                    </div>
+                                ))}
+                            </dl>
+
+                            <div className="space-y-4 p-4 sm:p-5">
+                                <div>
+                                    <h2 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                        <FileText
+                                            className="size-3.5"
+                                            aria-hidden="true"
+                                        />
+                                        Deskripsi Pekerjaan
+                                    </h2>
+                                    <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-ink">
+                                        {workOrder.description}
+                                    </p>
+                                </div>
+
+                                {workOrder.attachments &&
+                                    workOrder.attachments.length > 0 && (
+                                        <div className="border-t border-border pt-4">
+                                            <h3 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                                <ImageIcon
+                                                    className="size-3.5"
+                                                    aria-hidden="true"
+                                                />
+                                                Lampiran Permintaan (
+                                                {workOrder.attachments.length})
+                                            </h3>
+                                            <ul className="mt-2.5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                                {workOrder.attachments.map(
+                                                    (path, index) => {
+                                                        const imgUrl =
+                                                            showAttachment.url({
+                                                                tenant,
+                                                                workOrder:
+                                                                    workOrder.id,
+                                                                index,
+                                                            });
+                                                        const alt = `Lampiran ${index + 1} ${workOrder.nomor_wo}`;
+                                                        return (
+                                                            <li key={path}>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setLightbox({
+                                                                            url: imgUrl,
+                                                                            alt,
+                                                                        })
+                                                                    }
+                                                                    className="group relative block w-full cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-raised focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none"
+                                                                >
+                                                                    <img
+                                                                        src={imgUrl}
+                                                                        alt={alt}
+                                                                        loading="lazy"
+                                                                        className="aspect-video w-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
+                                                                    />
+                                                                </button>
+                                                            </li>
+                                                        );
+                                                    },
+                                                )}
+                                            </ul>
+                                        </div>
+                                    )}
                             </div>
-                        </div>
-                    )}
+                        </section>
 
-                {/* Status-based format emphasis — highlights differ per status */}
-                {hodDecisionStatus && (
-                    <section className="space-y-2 rounded-lg border bg-info/5 border-info/20 p-4">
-                        <div className="flex items-center gap-2">
-                            <ClipboardCheck
-                                aria-hidden
-                                className="size-4 text-info"
-                            />
-                            <h3 className="text-base font-semibold tracking-tight text-info">
-                                Keputusan HOD dan Jadwal
-                            </h3>
-                        </div>
-                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                            <dt className="text-ink-muted">Status</dt>
-                            <dd className="text-ink font-medium">
-                                <StatusBadge status={workOrder.status} />
-                            </dd>
-                            {workOrder.hod_action !== null && (
-                                <>
-                                    <dt className="text-ink-muted">
-                                        Keputusan Eksekusi
-                                    </dt>
-                                    <dd className="text-ink font-medium">
-                                        {workOrder.hod_action === 'schedule'
-                                            ? 'Dijadwalkan'
-                                            : 'Eksekusi Langsung'}
-                                    </dd>
-                                </>
-                            )}
-                            {workOrder.scheduled_date && (
-                                <>
-                                    <dt className="text-ink-muted">
-                                        Tanggal Jadwal
-                                    </dt>
-                                    <dd className="text-ink tabular-nums">
-                                        {formatDate(workOrder.scheduled_date)}
-                                    </dd>
-                                </>
-                            )}
-                            {workOrder.deadline_date && (
-                                <>
-                                    <dt className="text-ink-muted">Deadline</dt>
-                                    <dd className="text-ink font-semibold tabular-nums">
-                                        {formatDate(workOrder.deadline_date)}
-                                    </dd>
-                                </>
-                            )}
-                            {workOrder.extend_count > 0 && (
-                                <>
-                                    <dt className="text-ink-muted">
-                                        Extend Deadline
-                                    </dt>
-                                    <dd className="text-ink text-sm">
-                                        {workOrder.extend_count}×
-                                    </dd>
-                                </>
-                            )}
-                            {assignees.length > 0 && (
-                                <>
-                                    <dt className="text-ink-muted">
-                                        Karyawan Pelaksana
-                                    </dt>
-                                    <dd className="text-ink text-sm">
-                                        {assignees
-                                            .map((a) => a.nama_employee)
-                                            .join(', ')}
-                                    </dd>
-                                </>
-                            )}
-                        </dl>
-                    </section>
-                )}
+                        {/* Card 2: Consolidated Execution, Assignment, Planning & Result */}
+                        {hasExecutionSummary && (
+                            <section className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                                    <div className="flex items-center gap-2">
+                                        <ClipboardCheck
+                                            aria-hidden="true"
+                                            className="size-4 text-info"
+                                        />
+                                        <h2 className="text-sm font-semibold text-ink">
+                                            Eksekusi, Penugasan &amp; Hasil Kerja
+                                        </h2>
+                                    </div>
+                                    {workOrder.hod_action !== null && (
+                                        <span className="inline-flex items-center gap-1 rounded-sm border border-blue-200 bg-info-subtle px-2 py-0.5 text-[11px] font-semibold text-info dark:border-blue-500/30">
+                                            {workOrder.hod_action === 'schedule' ? (
+                                                <>
+                                                    <CalendarRange
+                                                        className="size-3"
+                                                        aria-hidden="true"
+                                                    />
+                                                    Dijadwalkan
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <Zap
+                                                        className="size-3"
+                                                        aria-hidden="true"
+                                                    />
+                                                    Eksekusi Langsung
+                                                </>
+                                            )}
+                                        </span>
+                                    )}
+                                </div>
 
-                {executionStatus && (
-                    <section className="space-y-2 rounded-lg border bg-info/5 border-info/20 p-4">
-                        <div className="flex items-center gap-2">
-                            <Hourglass
-                                aria-hidden
-                                className="size-4 text-info"
-                            />
-                            <h3 className="text-base font-semibold tracking-tight text-info">
-                                Eksekusi dan Deadline
-                            </h3>
-                        </div>
-                        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
-                            <dt className="text-ink-muted">Status</dt>
-                            <dd className="text-ink font-medium">
-                                <StatusBadge status={workOrder.status} />
-                            </dd>
-                            {workOrder.deadline_date && (
-                                <>
-                                    <dt className="text-ink-muted">Deadline</dt>
-                                    <dd className="text-ink font-semibold tabular-nums">
-                                        {formatDate(workOrder.deadline_date)}
-                                    </dd>
-                                </>
-                            )}
-                            <dt className="text-ink-muted">
-                                Deadline State
-                            </dt>
-                            <dd className="text-ink font-medium">
-                                {workOrder.deadline_label}
-                            </dd>
-                            {workOrder.assignment_notes && (
-                                <>
-                                    <dt className="text-ink-muted">
-                                        Catatan Penugasan
-                                    </dt>
-                                    <dd className="text-ink text-sm">
-                                        {workOrder.assignment_notes}
-                                    </dd>
-                                </>
-                            )}
-                        </dl>
-                        <p className="text-xs text-ink-muted">
-                            Gunakan timer di panel{' '}
-                            <b>Tugasan Saya</b> dan serahkan hasil melalui{' '}
-                            <b>Serahkan Hasil Pekerjaan</b> di bawah halaman ini.
-                        </p>
-                    </section>
-                )}
+                                {/* Meta timestamps & extend info */}
+                                {(workOrder.scheduled_date ||
+                                    workOrder.assigned_at ||
+                                    workOrder.extend_count > 0) && (
+                                    <dl className="grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+                                        {workOrder.scheduled_date && (
+                                            <div className="rounded-lg border border-border/70 bg-surface-raised/60 px-3 py-2">
+                                                <dt className="text-[11px] text-ink-muted">
+                                                    Tanggal Jadwal
+                                                </dt>
+                                                <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                                                    {formatDate(
+                                                        workOrder.scheduled_date,
+                                                    )}
+                                                </dd>
+                                            </div>
+                                        )}
+                                        {workOrder.assigned_at && (
+                                            <div className="rounded-lg border border-border/70 bg-surface-raised/60 px-3 py-2">
+                                                <dt className="text-[11px] text-ink-muted">
+                                                    Tanggal Penugasan
+                                                </dt>
+                                                <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                                                    {formatDate(
+                                                        workOrder.assigned_at,
+                                                    )}
+                                                </dd>
+                                            </div>
+                                        )}
+                                        {workOrder.extend_count > 0 && (
+                                            <div className="rounded-lg border border-border/70 bg-surface-raised/60 px-3 py-2">
+                                                <dt className="text-[11px] text-ink-muted">
+                                                    Extend Deadline
+                                                </dt>
+                                                <dd className="mt-0.5 font-semibold text-ink">
+                                                    {workOrder.extend_count}×
+                                                    {workOrder.extend_reason
+                                                        ? ` — ${workOrder.extend_reason}`
+                                                        : ''}
+                                                </dd>
+                                            </div>
+                                        )}
+                                    </dl>
+                                )}
 
-                {workOrder.status === 'pending_verify' && (
-                    <section className="space-y-2 rounded-lg border bg-warning/5 border-warning/20 p-4">
-                        <div className="flex items-center gap-2">
-                            <Eye aria-hidden className="size-4 text-warning" />
-                            <h3 className="text-base font-semibold tracking-tight text-warning">
-                                Verifikasi Hasil
-                            </h3>
-                        </div>
-                        <p className="text-sm text-ink-muted">
-                            Hasil pekerjaan telah diserahkan. Verifikasi untuk
-                            menyetujui (menutup WO) atau menolak untuk revisi.
-                        </p>
-                    </section>
-                )}
+                                {/* Assignees with EmployeeAvatar */}
+                                {assignees.length > 0 && (
+                                    <div>
+                                        <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                            Tim Pelaksana ({assignees.length})
+                                        </p>
+                                        <div className="mt-2 flex flex-wrap gap-2">
+                                            {assignees.map((assignee) => (
+                                                <div
+                                                    key={assignee.id}
+                                                    className="inline-flex items-center gap-2 rounded-full border border-border bg-surface-raised py-1 pr-3 pl-1 text-xs font-medium text-ink"
+                                                >
+                                                    <EmployeeAvatar
+                                                        src={assignee.photo_url}
+                                                        name={
+                                                            assignee.nama_employee
+                                                        }
+                                                        size="size-6"
+                                                        textClass="text-[10px]"
+                                                    />
+                                                    <span>
+                                                        {assignee.nama_employee}
+                                                    </span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
 
-                {workOrder.status === 'closed' && (
-                    <section className="space-y-2 rounded-lg border bg-success/5 border-success/20 p-4">
-                        <div className="flex items-center gap-2">
-                            <CircleCheck
-                                aria-hidden
-                                className="size-4 text-success"
-                            />
-                            <h3 className="text-base font-semibold tracking-tight text-success">
-                                Selesai
-                            </h3>
-                        </div>
-                        <p className="text-sm text-ink-muted">
-                            Work Order telah diverifikasi dan ditutup. Lihat hasil
-                            pekerjaan di panel di bawah ini.
-                        </p>
-                    </section>
-                )}
+                                {/* HOD & Assignment notes */}
+                                {(workOrder.hod_notes ||
+                                    workOrder.assignment_notes) && (
+                                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                        {workOrder.hod_notes && (
+                                            <div className="rounded-lg border border-border/80 bg-surface-raised/50 p-3 text-xs">
+                                                <p className="font-semibold text-ink-muted">
+                                                    Catatan HOD
+                                                </p>
+                                                <p className="mt-1 whitespace-pre-line text-ink">
+                                                    {workOrder.hod_notes}
+                                                </p>
+                                            </div>
+                                        )}
+                                        {workOrder.assignment_notes && (
+                                            <div className="rounded-lg border border-border/80 bg-surface-raised/50 p-3 text-xs">
+                                                <p className="font-semibold text-ink-muted">
+                                                    Catatan Penugasan
+                                                </p>
+                                                <p className="mt-1 whitespace-pre-line text-ink">
+                                                    {workOrder.assignment_notes}
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
 
-                {workOrder.status === 'revision' && (
-                    <section className="space-y-2 rounded-lg border bg-warning/5 border-warning/20 p-4">
-                        <div className="flex items-center gap-2">
-                            <RotateCcw
-                                aria-hidden
-                                className="size-4 text-warning"
-                            />
-                            <h3 className="text-base font-semibold tracking-tight text-warning">
-                                Perlu Revisi
-                            </h3>
-                        </div>
-                        <p className="text-sm text-ink-muted">
-                            Hasil pekerjaan dikembalikan untuk dikerjakan ulang.
-                            Perbaiki dan serahkan hasil kembali melalui panel di
-                            bawah ini.
-                        </p>
-                    </section>
-                )}
+                                {/* Read-only Planning summary */}
+                                {props.planning && (
+                                    <div className="rounded-lg border border-border/80 bg-surface-raised/40 p-3.5 text-xs">
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <span className="font-semibold text-ink">
+                                                Rincian Jadwal Terencana
+                                            </span>
+                                            {props.planning.pending && (
+                                                <span className="rounded-sm bg-warning-subtle px-2 py-0.5 text-[11px] font-semibold text-warning-ink">
+                                                    Menunggu Persetujuan Extend Jadwal
+                                                </span>
+                                            )}
+                                        </div>
+                                        <dl className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+                                            <div>
+                                                <dt className="text-[11px] text-ink-muted">
+                                                    Tanggal
+                                                </dt>
+                                                <dd className="font-medium text-ink tabular-nums">
+                                                    {props.planning.tgl_jadwal
+                                                        ? formatDate(
+                                                              props.planning
+                                                                  .tgl_jadwal,
+                                                          )
+                                                        : '—'}
+                                                </dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-[11px] text-ink-muted">
+                                                    Jam Kerja
+                                                </dt>
+                                                <dd className="font-medium text-ink tabular-nums">
+                                                    {props.planning.jam_mulai &&
+                                                    props.planning.jam_selesai
+                                                        ? `${props.planning.jam_mulai} – ${props.planning.jam_selesai}`
+                                                        : '—'}
+                                                </dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-[11px] text-ink-muted">
+                                                    Durasi
+                                                </dt>
+                                                <dd className="font-medium text-ink tabular-nums">
+                                                    {props.planning
+                                                        .lama_pekerjaan_hari
+                                                        ? `${props.planning.lama_pekerjaan_hari} hari`
+                                                        : '—'}
+                                                </dd>
+                                            </div>
+                                            <div>
+                                                <dt className="text-[11px] text-ink-muted">
+                                                    Anggaran
+                                                </dt>
+                                                <dd className="font-medium text-ink tabular-nums">
+                                                    {props.planning.budget !== null
+                                                        ? formatCurrency(
+                                                              props.planning
+                                                                  .budget,
+                                                          )
+                                                        : '—'}
+                                                </dd>
+                                            </div>
+                                        </dl>
+                                    </div>
+                                )}
 
-                {isRequester && (
-                    <RequestTracker status={workOrder.status} />
-                )}
+                                {/* Execution Results */}
+                                {(workOrder.result_notes !== null ||
+                                    (workOrder.result_attachments?.length ?? 0) >
+                                        0) && (
+                                    <div className="border-t border-border pt-4">
+                                        <h3 className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                            Hasil Pekerjaan
+                                        </h3>
+                                        {workOrder.result_notes !== null && (
+                                            <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-ink">
+                                                {workOrder.result_notes}
+                                            </p>
+                                        )}
+                                        {(workOrder.result_attachments?.length ??
+                                            0) > 0 && (
+                                            <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                                {workOrder.result_attachments?.map(
+                                                    (path, index) => {
+                                                        const imgUrl =
+                                                            showAttachment.url({
+                                                                tenant,
+                                                                workOrder:
+                                                                    workOrder.id,
+                                                                index,
+                                                                type: 'result',
+                                                            });
+                                                        const alt = `Foto hasil ${index + 1} ${workOrder.nomor_wo}`;
+                                                        return (
+                                                            <li key={path}>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() =>
+                                                                        setLightbox({
+                                                                            url: imgUrl,
+                                                                            alt,
+                                                                        })
+                                                                    }
+                                                                    className="group block w-full cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-raised focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none"
+                                                                >
+                                                                    <img
+                                                                        src={imgUrl}
+                                                                        alt={alt}
+                                                                        loading="lazy"
+                                                                        className="aspect-video w-full object-cover transition-transform duration-150 group-hover:scale-[1.02]"
+                                                                    />
+                                                                </button>
+                                                            </li>
+                                                        );
+                                                    },
+                                                )}
+                                            </ul>
+                                        )}
+                                    </div>
+                                )}
+                            </section>
+                        )}
 
-                {isRequester &&
-                    workOrder.request_rejection_reason !== null && (
-                        <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3">
-                            <TriangleAlert
-                                aria-hidden
-                                className="mt-0.5 size-4 shrink-0 text-danger"
-                            />
-                            <div className="text-sm">
-                                <p className="font-semibold text-danger">
-                                    Ditolak department pengaju
-                                </p>
-                                <p className="text-ink-muted">
-                                    {workOrder.request_rejection_reason}
-                                </p>
+                        {/* Card 3: Compact Activity Audit Trail */}
+                        <section className="rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+                            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+                                <div className="flex items-center gap-2">
+                                    <History
+                                        aria-hidden="true"
+                                        className="size-4 text-ink-muted"
+                                    />
+                                    <h2 className="text-sm font-semibold text-ink">
+                                        Riwayat Aktivitas
+                                    </h2>
+                                    <span className="rounded-full bg-surface-sunken px-2 py-0.5 font-mono text-[11px] font-medium text-ink-muted tabular-nums">
+                                        {events.length || 1}
+                                    </span>
+                                </div>
+
+                                {events.length > 5 && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 px-2 text-xs text-ink-muted"
+                                        onClick={() =>
+                                            setShowAllEvents((prev) => !prev)
+                                        }
+                                    >
+                                        {showAllEvents
+                                            ? 'Ringkas'
+                                            : `Tampilkan semua (${events.length})`}
+                                    </Button>
+                                )}
                             </div>
-                        </div>
-                    )}
 
-                <dl className="overflow-hidden rounded-lg border bg-card">
-                    <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                        <dt className="text-sm text-muted-foreground">
-                            Nomor Work Order
-                        </dt>
-                        <dd className="font-mono text-sm">
-                            {workOrder.nomor_wo}
-                        </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                        <dt className="text-sm text-muted-foreground">
-                            Department Tujuan
-                        </dt>
-                        <dd className="text-sm font-semibold">
-                            {workOrder.target_department?.nama_department ??
-                                '—'}
-                        </dd>
-                    </div>
-                    {workOrder.location !== null && (
-                        <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                            <dt className="text-sm text-muted-foreground">
-                                Lokasi
-                            </dt>
-                            <dd className="text-sm font-semibold">
-                                {workOrder.location}
-                            </dd>
-                        </div>
-                    )}
-                    <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                        <dt className="text-sm text-muted-foreground">
-                            Jadwal Diminta
-                        </dt>
-                        <dd className="text-sm tabular-nums">
-                            {workOrder.requested_schedule_date
-                                ? formatDate(workOrder.requested_schedule_date)
-                                : '—'}
-                        </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-4 px-4 py-3">
-                        <dt className="text-sm text-muted-foreground">
-                            Dibuat
-                        </dt>
-                        <dd className="text-sm tabular-nums">
-                            {formatDate(workOrder.created_at)}
-                        </dd>
-                    </div>
-                </dl>
+                            <ol className="relative mt-4 ml-1.5 space-y-3.5 border-l border-border pl-4">
+                                {events.length === 0 ? (
+                                    <li className="relative flex items-start justify-between gap-4">
+                                        <span
+                                            aria-hidden="true"
+                                            className="absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-card bg-brand"
+                                        />
+                                        <div>
+                                            <p className="text-xs font-semibold text-ink">
+                                                Work Order dibuat
+                                            </p>
+                                            <p className="mt-0.5 text-xs text-ink-muted">
+                                                {workOrder.requester?.name ??
+                                                    'Sistem'}
+                                            </p>
+                                        </div>
+                                        <time className="text-[11px] whitespace-nowrap text-ink-subtle tabular-nums">
+                                            {formatDateTime(workOrder.created_at)}
+                                        </time>
+                                    </li>
+                                ) : (
+                                    visibleEvents.map((event) => {
+                                        const dotColor = [
+                                            'verified',
+                                            'request_approved',
+                                            'extend_approved',
+                                            'schedule_extended',
+                                        ].includes(event.action)
+                                            ? 'bg-success'
+                                            : [
+                                                    'rejected',
+                                                    'request_rejected',
+                                                    'extend_rejected',
+                                                    'schedule_extend_rejected',
+                                                    'cancelled',
+                                                ].includes(event.action)
+                                              ? 'bg-danger'
+                                              : 'bg-brand';
 
-                <section className="space-y-2">
-                    <h3 className="text-base font-semibold tracking-tight">
-                        Detail Permintaan
-                    </h3>
-                    <Separator />
-                    <p className="text-sm leading-relaxed whitespace-pre-line text-ink-muted">
-                        {workOrder.description}
-                    </p>
-                </section>
+                                        return (
+                                            <li
+                                                key={event.id}
+                                                className="relative flex items-start justify-between gap-4"
+                                            >
+                                                <span
+                                                    aria-hidden="true"
+                                                    className={cn(
+                                                        'absolute top-1.5 -left-[21px] size-2.5 rounded-full border-2 border-card',
+                                                        dotColor,
+                                                    )}
+                                                />
+                                                <div className="min-w-0 space-y-0.5">
+                                                    <p className="text-xs font-semibold text-ink">
+                                                        {actionLabel[
+                                                            event.action
+                                                        ] ?? event.action}
+                                                    </p>
+                                                    <p className="text-xs text-ink-muted">
+                                                        {event.user_name ??
+                                                            'Sistem'}
+                                                        {event.from_status !==
+                                                            null &&
+                                                            event.to_status !==
+                                                                null && (
+                                                                <>
+                                                                    {' · '}
+                                                                    {statusLabel(
+                                                                        event.from_status as WoStatus,
+                                                                    )}
+                                                                    {' → '}
+                                                                    {statusLabel(
+                                                                        event.to_status as WoStatus,
+                                                                    )}
+                                                                </>
+                                                            )}
+                                                        {typeof event.meta
+                                                            ?.notes ===
+                                                            'string' && (
+                                                            <>
+                                                                {' — '}
+                                                                {
+                                                                    event.meta
+                                                                        .notes as string
+                                                                }
+                                                            </>
+                                                        )}
+                                                        {typeof event.meta
+                                                            ?.reason ===
+                                                            'string' && (
+                                                            <>
+                                                                {' — '}
+                                                                {
+                                                                    event.meta
+                                                                        .reason as string
+                                                                }
+                                                            </>
+                                                        )}
+                                                    </p>
+                                                </div>
+                                                <time className="shrink-0 text-[11px] whitespace-nowrap text-ink-subtle tabular-nums">
+                                                    {formatDateTime(
+                                                        event.created_at,
+                                                    )}
+                                                </time>
+                                            </li>
+                                        );
+                                    })
+                                )}
+                            </ol>
+                        </section>
+                    </div>
 
-                {workOrder.attachments && workOrder.attachments.length > 0 && (
-                    <section className="space-y-2">
-                        <h3 className="text-base font-semibold tracking-tight">
-                            Lampiran ({workOrder.attachments.length})
-                        </h3>
-                        <Separator />
-                        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                            {workOrder.attachments.map((path, index) => (
-                                <li key={path}>
+                    {/* RIGHT STICKY RAIL (5/12): Role-based Action Panels & SLA Control */}
+                    <aside className="min-w-0 space-y-4 lg:sticky lg:top-28 lg:col-span-5">
+                        {props.is_assignee && (
+                            <MyAssignmentPanel
+                                workOrderId={workOrder.id}
+                                myTimeLog={props.my_time_log}
+                                canAccept={props.can_accept_time}
+                                canStart={props.can_start_time}
+                                canPause={props.can_pause_time}
+                                canResume={props.can_resume_time}
+                                deadlineDate={workOrder.deadline_date}
+                            />
+                        )}
+
+                        {canSubmit && submittable && (
+                            <SubmitPanel workOrderId={workOrder.id} />
+                        )}
+
+                        {props.can_decide_request && (
+                            <RequestApprovalPanel
+                                workOrderId={workOrder.id}
+                                duplicateCandidates={props.duplicate_candidates}
+                            />
+                        )}
+
+                        {props.can_edit_request && (
+                            <ReviseRequestPanel
+                                workOrder={workOrder}
+                                departments={props.departments}
+                                canResubmit={props.can_resubmit_request}
+                            />
+                        )}
+
+                        {showAssignPanel && (
+                            <AssignPanel
+                                workOrderId={workOrder.id}
+                                employees={employees}
+                                initialSelectedIds={
+                                    workOrder.assigned_employees ?? []
+                                }
+                                isRevision={workOrder.status === 'assigned'}
+                            />
+                        )}
+
+                        {showReviewPanel &&
+                            (collapseReviewIntoSecondary ? (
+                                <div className="rounded-xl border border-border bg-card shadow-card">
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            setReviewCollapsed((prev) => !prev)
+                                        }
+                                        className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left text-xs font-semibold text-ink hover:bg-accent/60"
+                                    >
+                                        <span className="inline-flex items-center gap-2">
+                                            <ClipboardCheck
+                                                className="size-4 text-info"
+                                                aria-hidden="true"
+                                            />
+                                            Ubah Keputusan Review HOD
+                                        </span>
+                                        {reviewCollapsed ? (
+                                            <ChevronDown
+                                                className="size-4 text-ink-muted"
+                                                aria-hidden="true"
+                                            />
+                                        ) : (
+                                            <ChevronUp
+                                                className="size-4 text-ink-muted"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                    </button>
+                                    {!reviewCollapsed && (
+                                        <div className="border-t border-border p-4">
+                                            <ReviewPanel
+                                                workOrderId={workOrder.id}
+                                                isAccident={isAccident}
+                                                embedded
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            ) : (
+                                <ReviewPanel
+                                    workOrderId={workOrder.id}
+                                    isAccident={isAccident}
+                                />
+                            ))}
+
+                        {canVerify && verifyable && (
+                            <VerifyPanel workOrderId={workOrder.id} />
+                        )}
+
+                        {pendingExtend && (canExtend || canExtendApprove) && (
+                            <ExtendStatusPanel
+                                workOrderId={workOrder.id}
+                                pendingRequest={pendingExtend}
+                                canDecide={canExtendApprove && canDecideExtend}
+                            />
+                        )}
+
+                        {canRequestExtend && (
+                            <ExtendRequestPanel workOrderId={workOrder.id} />
+                        )}
+
+                        {props.planning !== null &&
+                            (props.can_update_planning ||
+                                props.can_decide_schedule) && (
+                                <PlanningPanel
+                                    planning={props.planning}
+                                    workOrderId={workOrder.id}
+                                    canUpdate={props.can_update_planning}
+                                    canDecide={props.can_decide_schedule}
+                                />
+                            )}
+
+                        {!hasPrimaryAction && (
+                            <StatusFallbackCard
+                                workOrder={workOrder}
+                                assignees={assignees}
+                            />
+                        )}
+
+                        {hasSecondaryAction && (
+                            <div className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+                                <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                    Tindakan Lainnya
+                                </p>
+                                {props.can_cancel_duplicate && (
+                                    <CancelDuplicatePanel
+                                        workOrderId={workOrder.id}
+                                        duplicateCandidates={
+                                            props.duplicate_candidates
+                                        }
+                                    />
+                                )}
+                                {props.can_cancel_request && (
+                                    <CancelRequestPanel workOrder={workOrder} />
+                                )}
+                            </div>
+                        )}
+                    </aside>
+                </div>
+            </div>
+
+            {/* Image Lightbox Modal */}
+            <Dialog
+                open={lightbox !== null}
+                onOpenChange={(open) => {
+                    if (!open) setLightbox(null);
+                }}
+            >
+                <DialogContent className="sm:max-w-3xl">
+                    <DialogHeader>
+                        <DialogTitle className="text-sm font-semibold">
+                            {lightbox?.alt ?? 'Pratinjau Lampiran'}
+                        </DialogTitle>
+                        <DialogDescription className="sr-only">
+                            Pratinjau gambar lampiran Work Order ukuran penuh.
+                        </DialogDescription>
+                    </DialogHeader>
+                    {lightbox && (
+                        <div className="space-y-3">
+                            <div className="overflow-hidden rounded-lg border border-border bg-surface-sunken">
+                                <img
+                                    src={lightbox.url}
+                                    alt={lightbox.alt}
+                                    className="max-h-[70vh] w-full object-contain"
+                                />
+                            </div>
+                            <div className="flex justify-end">
+                                <Button asChild variant="outline" size="sm">
                                     <a
-                                        href={showAttachment.url({
-                                            tenant,
-                                            workOrder: workOrder.id,
-                                            index,
-                                        })}
+                                        href={lightbox.url}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="block"
                                     >
-                                        <img
-                                            src={showAttachment.url({
-                                                tenant,
-                                                workOrder: workOrder.id,
-                                                index,
-                                            })}
-                                            alt={`Lampiran ${index + 1} Work Order ${workOrder.nomor_wo}`}
-                                            loading="lazy"
-                                            className="aspect-video w-full rounded-lg border bg-surface-raised object-cover"
+                                        Buka di tab baru
+                                        <ExternalLink
+                                            className="size-3.5"
+                                            aria-hidden="true"
                                         />
                                     </a>
-                                </li>
-                            ))}
-                        </ul>
-                    </section>
-                )}
-
-                {(workOrder.hod_action !== null ||
-                    workOrder.assigned_at !== null) && (
-                    <section className="space-y-2">
-                        <h3 className="text-base font-semibold tracking-tight">
-                            Keputusan HOD
-                        </h3>
-                        <Separator />
-                        <dl className="overflow-hidden rounded-lg border bg-card">
-                            <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                                <dt className="text-sm text-muted-foreground">
-                                    Keputusan Eksekusi
-                                </dt>
-                                <dd className="text-sm font-semibold">
-                                    {workOrder.hod_action === 'schedule'
-                                        ? 'Dijadwalkan'
-                                        : 'Eksekusi Langsung'}
-                                </dd>
+                                </Button>
                             </div>
-                            {workOrder.scheduled_date && (
-                                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                                    <dt className="text-sm text-muted-foreground">
-                                        Tanggal Jadwal
-                                    </dt>
-                                    <dd className="text-sm tabular-nums">
-                                        {formatDate(workOrder.scheduled_date)}
-                                    </dd>
-                                </div>
-                            )}
-                            {workOrder.assigned_at && (
-                                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                                    <dt className="text-sm text-muted-foreground">
-                                        Tanggal Assign
-                                    </dt>
-                                    <dd className="text-sm tabular-nums">
-                                        {formatDate(workOrder.assigned_at)}
-                                    </dd>
-                                </div>
-                            )}
-                            {workOrder.deadline_date && (
-                                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                                    <dt className="text-sm text-muted-foreground">
-                                        Deadline
-                                    </dt>
-                                    <dd className="text-sm font-semibold tabular-nums">
-                                        {formatDate(workOrder.deadline_date)}
-                                    </dd>
-                                </div>
-                            )}
-                            {workOrder.extend_count > 0 && (
-                                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                                    <dt className="text-sm text-muted-foreground">
-                                        Extend Deadline
-                                    </dt>
-                                    <dd className="text-sm">
-                                        {workOrder.extend_count}
-                                        {'×'}
-                                        {workOrder.extend_reason !== null && (
-                                            <span className="text-muted-foreground">
-                                                {' — '}
-                                                {workOrder.extend_reason}
-                                            </span>
-                                        )}
-                                    </dd>
-                                </div>
-                            )}
-                            {workOrder.assignment_notes && (
-                                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                                    <dt className="text-sm text-muted-foreground">
-                                        Catatan Penugasan
-                                    </dt>
-                                    <dd className="text-sm">
-                                        {workOrder.assignment_notes}
-                                    </dd>
-                                </div>
-                            )}
-                            {assignees.length > 0 && (
-                                <div className="flex items-center justify-between gap-4 px-4 py-3">
-                                    <dt className="text-sm text-muted-foreground">
-                                        Karyawan Pelaksana
-                                    </dt>
-                                    <dd className="text-sm">
-                                        {assignees
-                                            .map((a) => a.nama_employee)
-                                            .join(', ')}
-                                    </dd>
-                                </div>
-                            )}
-                        </dl>
-                    </section>
-                )}
-
-                {(workOrder.result_notes !== null ||
-                    (workOrder.result_attachments?.length ?? 0) > 0) && (
-                    <section className="space-y-2">
-                        <h3 className="text-base font-semibold tracking-tight">
-                            Hasil Pekerjaan
-                        </h3>
-                        <Separator />
-                        {workOrder.result_notes !== null && (
-                            <p className="text-sm leading-relaxed whitespace-pre-line text-ink-muted">
-                                {workOrder.result_notes}
-                            </p>
-                        )}
-                        {(workOrder.result_attachments?.length ?? 0) > 0 && (
-                            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                                {workOrder.result_attachments?.map(
-                                    (path, index) => (
-                                        <li key={path}>
-                                            <a
-                                                href={showAttachment.url({
-                                                    tenant,
-                                                    workOrder: workOrder.id,
-                                                    index,
-                                                    type: 'result',
-                                                })}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="block"
-                                            >
-                                                <img
-                                                    src={showAttachment.url({
-                                                        tenant,
-                                                        workOrder: workOrder.id,
-                                                        index,
-                                                        type: 'result',
-                                                    })}
-                                                    alt={`Foto hasil ${index + 1} Work Order ${workOrder.nomor_wo}`}
-                                                    loading="lazy"
-                                                    className="aspect-video w-full rounded-lg border bg-surface-raised object-cover"
-                                                />
-                                            </a>
-                                        </li>
-                                    ),
-                                )}
-                            </ul>
-                        )}
-                    </section>
-                )}
-
-                {props.is_assignee && (
-                    <MyAssignmentPanel
-                        workOrderId={workOrder.id}
-                        myTimeLog={props.my_time_log}
-                        canAccept={props.can_accept_time}
-                        canStart={props.can_start_time}
-                        canPause={props.can_pause_time}
-                        canResume={props.can_resume_time}
-                        deadlineDate={workOrder.deadline_date}
-                    />
-                )}
-
-                {props.can_decide_request && (
-                    <RequestApprovalPanel
-                        workOrderId={workOrder.id}
-                        duplicateCandidates={props.duplicate_candidates}
-                    />
-                )}
-
-                {props.can_cancel_duplicate && (
-                    <CancelDuplicatePanel
-                        workOrderId={workOrder.id}
-                        duplicateCandidates={props.duplicate_candidates}
-                    />
-                )}
-
-                {props.can_edit_request && (
-                    <ReviseRequestPanel
-                        workOrder={workOrder}
-                        departments={props.departments}
-                        canResubmit={props.can_resubmit_request}
-                    />
-                )}
-
-                {props.can_cancel_request && (
-                    <CancelRequestPanel workOrder={workOrder} />
-                )}
-
-                {canReview && reviewable && (
-                    <ReviewPanel
-                        workOrderId={workOrder.id}
-                        isAccident={isAccident}
-                    />
-                )}
-
-                {canAssign && assignable && (
-                    <AssignPanel
-                        workOrderId={workOrder.id}
-                        employees={employees}
-                        isRevision={workOrder.status === 'assigned'}
-                    />
-                )}
-
-                {canSubmit && submittable && (
-                    <SubmitPanel workOrderId={workOrder.id} />
-                )}
-
-                {canVerify && verifyable && (
-                    <VerifyPanel workOrderId={workOrder.id} />
-                )}
-
-                {canRequestExtend && (
-                    <ExtendRequestPanel workOrderId={workOrder.id} />
-                )}
-
-                {pendingExtend && (canExtend || canExtendApprove) && (
-                    <ExtendStatusPanel
-                        workOrderId={workOrder.id}
-                        pendingRequest={pendingExtend}
-                        canDecide={canExtendApprove && canDecideExtend}
-                    />
-                )}
-
-                {props.planning !== null &&
-                    (props.can_update_planning || props.can_decide_schedule) && (
-                        <PlanningPanel
-                            planning={props.planning}
-                            workOrderId={workOrder.id}
-                            canUpdate={props.can_update_planning}
-                            canDecide={props.can_decide_schedule}
-                        />
-                    )}
-
-                {events.length > 0 && (
-                    <section className="space-y-2">
-                        <div className="flex items-center gap-2">
-                            <History aria-hidden className="size-4 text-ink-muted" />
-                            <h3 className="text-base font-semibold tracking-tight">
-                                Riwayat
-                            </h3>
                         </div>
-                        <Separator />
-                        <ol className="space-y-3">
-                            {events.map((event) => (
-                                <li
-                                    key={event.id}
-                                    className="flex items-start justify-between gap-4"
-                                >
-                                    <div className="space-y-0.5">
-                                        <p className="text-sm font-medium">
-                                            {actionLabel[event.action] ??
-                                                event.action}
-                                        </p>
-                                        <p className="text-xs text-muted-foreground">
-                                            {event.user_name ?? 'Sistem'}
-                                            {event.from_status !== null &&
-                                                event.to_status !== null && (
-                                                    <>
-                                                        {' — '}
-                                                        {statusLabel(
-                                                            event.from_status as WoStatus,
-                                                        )}
-                                                        {' → '}
-                                                        {statusLabel(
-                                                            event.to_status as WoStatus,
-                                                        )}
-                                                    </>
-                                                )}
-                                            {typeof event.meta?.notes ===
-                                                'string' && (
-                                                <>
-                                                    {' — '}
-                                                    {event.meta.notes as string}
-                                                </>
-                                            )}
-                                            {typeof event.meta?.reason ===
-                                                'string' && (
-                                                <>
-                                                    {' — '}
-                                                    {event.meta
-                                                        .reason as string}
-                                                </>
-                                            )}
-                                        </p>
-                                    </div>
-                                    <time className="text-xs tabular-nums whitespace-nowrap text-muted-foreground">
-                                        {formatDateTime(event.created_at)}
-                                    </time>
-                                </li>
-                            ))}
-                        </ol>
-                    </section>
-                )}
-            </div>
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
@@ -932,9 +1559,11 @@ export default function ShowWorkOrder(props: PageProps) {
 function ReviewPanel({
     workOrderId,
     isAccident,
+    embedded = false,
 }: {
     workOrderId: string;
     isAccident: boolean;
+    embedded?: boolean;
 }) {
     const tenant = useRequiredTenant('work-orders.review');
 
@@ -943,37 +1572,39 @@ function ReviewPanel({
         scheduled_date: string;
         hod_notes: string;
     }>({
-        action: isAccident ? 'execute_immediately' : 'execute_immediately',
+        action: 'execute_immediately',
         scheduled_date: '',
         hod_notes: '',
     });
 
     const showScheduleFields = form.data.action === 'schedule' && !isAccident;
 
-    return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <ClipboardCheck aria-hidden className="size-4 text-info" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Keputusan Review
-                </h3>
-            </div>
+    const formContent = (
+        <form
+            className="space-y-3.5"
+            onSubmit={(event) => {
+                event.preventDefault();
+                form.post(review({ tenant, workOrder: workOrderId }).url, {
+                    preserveScroll: true,
+                    onSuccess: () => form.reset(),
+                });
+            }}
+        >
+            <fieldset className="space-y-2">
+                <legend className="text-xs font-semibold text-ink">
+                    Pilih Mode Eksekusi
+                </legend>
 
-            <form
-                className="space-y-4"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.post(review({ tenant, workOrder: workOrderId }).url, {
-                        preserveScroll: true,
-                        onSuccess: () => form.reset(),
-                    });
-                }}
-            >
-                <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">
-                        Eksekusi pekerjaan
-                    </legend>
-                    <div className="flex items-center gap-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <label
+                        htmlFor="action-immediate"
+                        className={cn(
+                            'flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors',
+                            form.data.action === 'execute_immediately'
+                                ? 'border-brand bg-brand-soft/60'
+                                : 'border-border bg-card hover:bg-surface-raised',
+                        )}
+                    >
                         <input
                             type="radio"
                             id="action-immediate"
@@ -982,14 +1613,28 @@ function ReviewPanel({
                             onChange={() =>
                                 form.setData('action', 'execute_immediately')
                             }
-                            className="accent-primary"
+                            className="mt-0.5 accent-brand"
                         />
-                        <Label htmlFor="action-immediate">
-                            Eksekusi Langsung
-                        </Label>
-                    </div>
+                        <div className="min-w-0">
+                            <span className="block text-xs font-semibold text-ink">
+                                Eksekusi Langsung
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-ink-muted">
+                                Lanjut ke penugasan pelaksana
+                            </span>
+                        </div>
+                    </label>
+
                     {!isAccident && (
-                        <div className="flex items-center gap-2">
+                        <label
+                            htmlFor="action-schedule"
+                            className={cn(
+                                'flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors',
+                                form.data.action === 'schedule'
+                                    ? 'border-brand bg-brand-soft/60'
+                                    : 'border-border bg-card hover:bg-surface-raised',
+                            )}
+                        >
                             <input
                                 type="radio"
                                 id="action-schedule"
@@ -998,173 +1643,272 @@ function ReviewPanel({
                                 onChange={() =>
                                     form.setData('action', 'schedule')
                                 }
-                                className="accent-primary"
+                                className="mt-0.5 accent-brand"
                             />
-                            <Label htmlFor="action-schedule">Dijadwalkan</Label>
-                        </div>
+                            <div className="min-w-0">
+                                <span className="block text-xs font-semibold text-ink">
+                                    Dijadwalkan
+                                </span>
+                                <span className="mt-0.5 block text-[11px] text-ink-muted">
+                                    Tetapkan tanggal rencana kerja
+                                </span>
+                            </div>
+                        </label>
                     )}
-                    {isAccident && (
-                        <p className="text-xs text-muted-foreground">
-                            Urgent by Accident wajib dieksekusi langsung — opsi
-                            jadwal tidak tersedia.
-                        </p>
-                    )}
-                    {form.errors.action && (
-                        <p className="text-xs text-danger">
-                            {form.errors.action}
-                        </p>
-                    )}
-                </fieldset>
-
-                {showScheduleFields && (
-                    <div className="space-y-1.5">
-                        <Label htmlFor="scheduled_date">Tanggal Jadwal</Label>
-                        <Input
-                            id="scheduled_date"
-                            type="date"
-                            min={(() => {
-                                const d = new Date();
-                                const y = d.getFullYear();
-                                const m = String(d.getMonth() + 1).padStart(2, '0');
-                                const day = String(d.getDate()).padStart(2, '0');
-                                return `${y}-${m}-${day}`;
-                            })()}
-                            value={form.data.scheduled_date}
-                            onChange={(event) =>
-                                form.setData(
-                                    'scheduled_date',
-                                    event.target.value,
-                                )
-                            }
-                            aria-invalid={Boolean(form.errors.scheduled_date)}
-                        />
-                        {form.errors.scheduled_date && (
-                            <p className="text-xs text-danger">
-                                {form.errors.scheduled_date}
-                            </p>
-                        )}
-                    </div>
-                )}
-
-                <div className="space-y-1.5">
-                    <Label htmlFor="hod_notes">Catatan (opsional)</Label>
-                    <Textarea
-                        id="hod_notes"
-                        rows={2}
-                        value={form.data.hod_notes}
-                        onChange={(event) =>
-                            form.setData('hod_notes', event.target.value)
-                        }
-                    />
                 </div>
 
-                <Button type="submit" disabled={form.processing}>
-                    Simpan Keputusan
-                </Button>
-            </form>
+                {isAccident && (
+                    <p className="rounded-md bg-danger-subtle px-2.5 py-1.5 text-[11px] text-danger">
+                        Urgent by Accident wajib dieksekusi langsung — opsi
+                        jadwal tidak tersedia.
+                    </p>
+                )}
+                {form.errors.action && (
+                    <p className="text-xs text-danger">{form.errors.action}</p>
+                )}
+            </fieldset>
+
+            {showScheduleFields && (
+                <div className="space-y-1.5">
+                    <Label htmlFor="scheduled_date" className="text-xs">
+                        Tanggal Jadwal
+                    </Label>
+                    <Input
+                        id="scheduled_date"
+                        type="date"
+                        min={(() => {
+                            const d = new Date();
+                            const y = d.getFullYear();
+                            const m = String(d.getMonth() + 1).padStart(2, '0');
+                            const day = String(d.getDate()).padStart(2, '0');
+                            return `${y}-${m}-${day}`;
+                        })()}
+                        value={form.data.scheduled_date}
+                        onChange={(event) =>
+                            form.setData('scheduled_date', event.target.value)
+                        }
+                        aria-invalid={Boolean(form.errors.scheduled_date)}
+                    />
+                    {form.errors.scheduled_date && (
+                        <p className="text-xs text-danger">
+                            {form.errors.scheduled_date}
+                        </p>
+                    )}
+                </div>
+            )}
+
+            <div className="space-y-1.5">
+                <Label htmlFor="hod_notes" className="text-xs">
+                    Catatan HOD (opsional)
+                </Label>
+                <Textarea
+                    id="hod_notes"
+                    rows={2}
+                    placeholder="Tambahkan arahan singkat bila perlu..."
+                    value={form.data.hod_notes}
+                    onChange={(event) =>
+                        form.setData('hod_notes', event.target.value)
+                    }
+                />
+            </div>
+
+            <Button type="submit" className="w-full" disabled={form.processing}>
+                {form.processing ? 'Menyimpan…' : 'Simpan Keputusan HOD'}
+            </Button>
+        </form>
+    );
+
+    if (embedded) {
+        return formContent;
+    }
+
+    return (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <ClipboardCheck aria-hidden="true" className="size-4 text-info" />
+                <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                        Keputusan Review HOD
+                    </h2>
+                    <p className="text-[11px] text-ink-muted">
+                        Tentukan apakah WO dikerjakan langsung atau dijadwalkan.
+                    </p>
+                </div>
+            </div>
+            {formContent}
         </section>
     );
 }
 
 /**
  * Personnel assignment (wo-slice-1 ticket 03): 1+ karyawan pelaksana from
- * the target department. Assigning sets the deadline clock exactly once —
- * on an assigned WO this form is a revision of the personnel list.
+ * the target department, searchable and avatar-backed.
  */
 function AssignPanel({
     workOrderId,
     employees,
+    initialSelectedIds,
     isRevision,
 }: {
     workOrderId: string;
     employees: EmployeeOption[];
+    initialSelectedIds: string[];
     isRevision: boolean;
 }) {
     const tenant = useRequiredTenant('work-orders.assign-submit');
+    const [searchQuery, setSearchQuery] = useState('');
 
     const form = useForm<{
         employees: string[];
         assignment_notes: string;
     }>({
-        employees: [],
+        employees: isRevision ? initialSelectedIds : [],
         assignment_notes: '',
     });
 
+    const filteredEmployees = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase();
+        if (!q) return employees;
+        return employees.filter(
+            (e) =>
+                e.nama_employee.toLowerCase().includes(q) ||
+                (e.nik_employee ?? '').toLowerCase().includes(q),
+        );
+    }, [employees, searchQuery]);
+
     const toggle = (id: string, checked: boolean): void => {
         const next = checked
-            ? [...form.data.employees, id]
+            ? Array.from(new Set([...form.data.employees, id]))
             : form.data.employees.filter((existing) => existing !== id);
 
         form.setData('employees', next);
     };
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <UserCheck aria-hidden className="size-4 text-info" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    {isRevision ? 'Revisi Penugasan' : 'Assign Karyawan'}
-                </h3>
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+                <div className="flex items-center gap-2">
+                    <UserCheck aria-hidden="true" className="size-4 text-info" />
+                    <div>
+                        <h2 className="text-sm font-semibold text-ink">
+                            {isRevision
+                                ? 'Revisi Penugasan Pelaksana'
+                                : 'Tugaskan Karyawan Pelaksana'}
+                        </h2>
+                        <p className="text-[11px] text-ink-muted">
+                            {isRevision
+                                ? 'Mengganti daftar pelaksana tanpa mengubah deadline.'
+                                : 'Pilih minimal 1 pelaksana dari departemen tujuan.'}
+                        </p>
+                    </div>
+                </div>
+                <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand tabular-nums">
+                    {form.data.employees.length} dipilih
+                </span>
             </div>
-            {isRevision && (
-                <p className="text-xs text-muted-foreground">
-                    Revisi mengganti daftar pelaksana — tanggal assign dan
-                    deadline tidak berubah.
-                </p>
-            )}
 
             <form
-                className="space-y-4"
+                className="space-y-3.5"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    form.post(assignSubmit({ tenant, workOrder: workOrderId }).url, {
-                        preserveScroll: true,
-                        onSuccess: () => form.reset(),
-                    });
+                    form.post(
+                        assignSubmit({ tenant, workOrder: workOrderId }).url,
+                        {
+                            preserveScroll: true,
+                            onSuccess: () => {
+                                if (!isRevision) form.reset();
+                            },
+                        },
+                    );
                 }}
             >
-                <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">
-                        Karyawan pelaksana
-                    </legend>
-                    {employees.length === 0 && (
-                        <p className="text-sm text-muted-foreground">
-                            Belum ada karyawan pada department ini.
-                        </p>
-                    )}
-                    {employees.map((employee) => (
-                        <div
-                            key={employee.id}
-                            className="flex items-center gap-2"
-                        >
-                            <Checkbox
-                                id={`employee-${employee.id}`}
-                                checked={form.data.employees.includes(
-                                    employee.id,
-                                )}
-                                onCheckedChange={(checked) =>
-                                    toggle(employee.id, checked === true)
-                                }
+                <div className="space-y-2">
+                    {employees.length > 5 && (
+                        <div className="relative">
+                            <Search
+                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                aria-hidden="true"
                             />
-                            <Label htmlFor={`employee-${employee.id}`}>
-                                {employee.nama_employee}
-                            </Label>
+                            <Input
+                                type="search"
+                                placeholder="Cari nama atau NIK karyawan..."
+                                value={searchQuery}
+                                onChange={(e) => setSearchQuery(e.target.value)}
+                                className="h-8 pl-8 text-xs"
+                            />
                         </div>
-                    ))}
+                    )}
+
+                    <div className="max-h-52 space-y-1 overflow-y-auto rounded-lg border border-border p-1.5">
+                        {employees.length === 0 ? (
+                            <p className="px-2 py-3 text-center text-xs text-ink-muted">
+                                Belum ada karyawan pada departemen tujuan.
+                            </p>
+                        ) : filteredEmployees.length === 0 ? (
+                            <p className="px-2 py-3 text-center text-xs text-ink-muted">
+                                Tidak ada karyawan yang cocok.
+                            </p>
+                        ) : (
+                            filteredEmployees.map((employee) => {
+                                const checked = form.data.employees.includes(
+                                    employee.id,
+                                );
+                                return (
+                                    <label
+                                        key={employee.id}
+                                        htmlFor={`employee-${employee.id}`}
+                                        className={cn(
+                                            'flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors',
+                                            checked
+                                                ? 'bg-brand-soft/60'
+                                                : 'hover:bg-surface-raised',
+                                        )}
+                                    >
+                                        <Checkbox
+                                            id={`employee-${employee.id}`}
+                                            checked={checked}
+                                            onCheckedChange={(value) =>
+                                                toggle(
+                                                    employee.id,
+                                                    value === true,
+                                                )
+                                            }
+                                        />
+                                        <EmployeeAvatar
+                                            src={employee.photo_url}
+                                            name={employee.nama_employee}
+                                            size="size-6"
+                                            textClass="text-[10px]"
+                                        />
+                                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
+                                            {employee.nama_employee}
+                                        </span>
+                                        {employee.nik_employee && (
+                                            <span className="font-mono text-[10px] text-ink-subtle">
+                                                {employee.nik_employee}
+                                            </span>
+                                        )}
+                                    </label>
+                                );
+                            })
+                        )}
+                    </div>
+
                     {form.errors.employees && (
                         <p className="text-xs text-danger">
                             {form.errors.employees}
                         </p>
                     )}
-                </fieldset>
+                </div>
 
                 <div className="space-y-1.5">
-                    <Label htmlFor="assignment_notes">
+                    <Label htmlFor="assignment_notes" className="text-xs">
                         Catatan penugasan (opsional)
                     </Label>
                     <Textarea
                         id="assignment_notes"
                         rows={2}
+                        placeholder="Instruksi kerja untuk pelaksana..."
                         value={form.data.assignment_notes}
                         onChange={(event) =>
                             form.setData('assignment_notes', event.target.value)
@@ -1174,28 +1918,25 @@ function AssignPanel({
 
                 <Button
                     type="submit"
+                    className="w-full"
                     disabled={
                         form.processing || form.data.employees.length === 0
                     }
                 >
-                    {isRevision ? 'Simpan Revisi' : 'Assign Karyawan'}
+                    {form.processing
+                        ? 'Menyimpan…'
+                        : isRevision
+                          ? 'Simpan Revisi Penugasan'
+                          : 'Tugaskan Pelaksana'}
                 </Button>
             </form>
         </section>
     );
 }
 
-ShowWorkOrder.layout = {
-    breadcrumbs: [{ title: 'Work Order' }],
-    title: (workOrder: WorkOrder) => workOrder.title,
-    description: (workOrder: WorkOrder) =>
-        `Dimohon oleh ${workOrder.requester?.name ?? '—'}`,
-};
-
 /**
  * FR-1.7: pelaksana menyerahkan hasil pekerjaan — catatan wajib, foto
- * bukti opsional (maks 3). The server guard (assigned/revision) is the
- * source of truth; this mirror hides the form elsewhere.
+ * bukti opsional (maks 3).
  */
 function SubmitPanel({ workOrderId }: { workOrderId: string }) {
     const tenant = useRequiredTenant('work-orders.submit');
@@ -1209,21 +1950,21 @@ function SubmitPanel({ workOrderId }: { workOrderId: string }) {
     });
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <Send aria-hidden className="size-4 text-info" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Serahkan Hasil Pekerjaan
-                </h3>
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <Send aria-hidden="true" className="size-4 text-info" />
+                <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                        Serahkan Hasil Pekerjaan
+                    </h2>
+                    <p className="text-[11px] text-ink-muted">
+                        Catatan wajib; foto bukti maks 3 file (maks 2MB/file).
+                    </p>
+                </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-                Catatan hasil wajib diisi; foto bukti maksimal 3 file
-                (jpg/jpeg/png/webp, masing-masing maks 2MB). WO akan
-                menunggu verifikasi HOD.
-            </p>
 
             <form
-                className="space-y-4"
+                className="space-y-3.5"
                 onSubmit={(event) => {
                     event.preventDefault();
                     form.post(
@@ -1237,10 +1978,13 @@ function SubmitPanel({ workOrderId }: { workOrderId: string }) {
                 }}
             >
                 <div className="space-y-1.5">
-                    <Label htmlFor="result_notes">Catatan Hasil</Label>
+                    <Label htmlFor="result_notes" className="text-xs">
+                        Catatan Hasil
+                    </Label>
                     <Textarea
                         id="result_notes"
                         rows={3}
+                        placeholder="Jelaskan tindakan perbaikan yang sudah dilakukan..."
                         value={form.data.result_notes}
                         onChange={(event) =>
                             form.setData('result_notes', event.target.value)
@@ -1255,7 +1999,7 @@ function SubmitPanel({ workOrderId }: { workOrderId: string }) {
                 </div>
 
                 <div className="space-y-1.5">
-                    <Label htmlFor="result_attachments">
+                    <Label htmlFor="result_attachments" className="text-xs">
                         Foto Bukti (opsional, maks 3)
                     </Label>
                     <input
@@ -1269,8 +2013,16 @@ function SubmitPanel({ workOrderId }: { workOrderId: string }) {
                                 Array.from(event.target.files ?? []),
                             )
                         }
-                        className="block w-full text-sm file:mr-3 file:rounded-sm file:border file:border-border file:bg-surface-raised file:px-3 file:py-1.5 file:text-sm file:font-medium"
+                        className="block w-full text-xs file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-surface-raised file:px-3 file:py-1.5 file:text-xs file:font-medium"
                     />
+                    {form.data.result_attachments.length > 0 && (
+                        <p className="text-[11px] text-ink-muted">
+                            {form.data.result_attachments.length} file dipilih:{' '}
+                            {form.data.result_attachments
+                                .map((f) => f.name)
+                                .join(', ')}
+                        </p>
+                    )}
                     {form.errors.result_attachments && (
                         <p className="text-xs text-danger">
                             {form.errors.result_attachments}
@@ -1278,8 +2030,8 @@ function SubmitPanel({ workOrderId }: { workOrderId: string }) {
                     )}
                 </div>
 
-                <Button type="submit" disabled={form.processing}>
-                    Serahkan Hasil
+                <Button type="submit" className="w-full" disabled={form.processing}>
+                    {form.processing ? 'Mengirim…' : 'Serahkan Hasil'}
                 </Button>
             </form>
         </section>
@@ -1288,9 +2040,7 @@ function SubmitPanel({ workOrderId }: { workOrderId: string }) {
 
 /**
  * FR-1.8: HOD memverifikasi hasil submit — approve closes the WO,
- * reject sends it back for revision with mandatory notes (deadline
- * stays untouched). The submitted result itself is rendered above as
- * the read-only "Hasil Pekerjaan" section.
+ * reject sends it back for revision with mandatory notes.
  */
 function VerifyPanel({ workOrderId }: { workOrderId: string }) {
     const tenant = useRequiredTenant('work-orders.verify-submit');
@@ -1302,17 +2052,18 @@ function VerifyPanel({ workOrderId }: { workOrderId: string }) {
     const [approveOpen, setApproveOpen] = React.useState(false);
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <ShieldCheck aria-hidden className="size-4 text-warning" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Verifikasi Hasil
-                </h3>
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <ShieldCheck aria-hidden="true" className="size-4 text-warning" />
+                <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                        Verifikasi Hasil Pekerjaan
+                    </h2>
+                    <p className="text-[11px] text-ink-muted">
+                        Setujui untuk menutup WO atau kembalikan untuk revisi.
+                    </p>
+                </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-                Menyetujui menutup WO; menolak mengembalikannya ke pelaksana
-                untuk dikerjakan ulang.
-            </p>
 
             <ConfirmDialog
                 open={approveOpen}
@@ -1321,12 +2072,16 @@ function VerifyPanel({ workOrderId }: { workOrderId: string }) {
                 description="Tindakan ini akan menutup WO secara permanen dan tidak dapat dibatalkan."
                 confirmLabel="Ya, tutup WO"
                 cancelLabel="Batal"
-                onConfirm={() => approveForm.post(verifySubmit({ tenant, workOrder: workOrderId }).url, { preserveScroll: true })}
+                onConfirm={() =>
+                    approveForm.post(
+                        verifySubmit({ tenant, workOrder: workOrderId }).url,
+                        { preserveScroll: true },
+                    )
+                }
                 processing={approveForm.processing}
             >
-                <Button type="button" onClick={() => setApproveOpen(true)} disabled={approveForm.processing}>
-                    Setujui & Tutup WO
-                </Button>
+                <CircleCheck className="size-4" aria-hidden="true" />
+                Setujui &amp; Tutup WO
             </ConfirmDialog>
 
             <Separator />
@@ -1345,12 +2100,13 @@ function VerifyPanel({ workOrderId }: { workOrderId: string }) {
                 }}
             >
                 <div className="space-y-1.5">
-                    <Label htmlFor="revision_notes">
-                        Catatan Revisi (wajib untuk penolakan)
+                    <Label htmlFor="revision_notes" className="text-xs">
+                        Catatan Revisi (wajib bila menolak)
                     </Label>
                     <Textarea
                         id="revision_notes"
                         rows={2}
+                        placeholder="Jelaskan bagian yang perlu diperbaiki..."
                         value={rejectForm.data.revision_notes}
                         onChange={(event) =>
                             rejectForm.setData(
@@ -1369,9 +2125,11 @@ function VerifyPanel({ workOrderId }: { workOrderId: string }) {
                 <Button
                     type="submit"
                     variant="outline"
+                    className="w-full"
                     disabled={rejectForm.processing}
                 >
-                    Tolak & Kembalikan untuk Revisi
+                    <RotateCcw className="size-3.5" aria-hidden="true" />
+                    Tolak &amp; Kembalikan untuk Revisi
                 </Button>
             </form>
         </section>
@@ -1380,9 +2138,7 @@ function VerifyPanel({ workOrderId }: { workOrderId: string }) {
 
 /**
  * FR-2.3: pengajuan extend deadline WO telat — maks 3 hari per request,
- * maks 3 approved per WO. Approval berjenjang Team Leader (jika ada) →
- * HOD. The server guards (telat, batas, duplikat, rantai) are the source
- * of truth; this form is only the mirror for the requester.
+ * maks 3 approved per WO.
  */
 function ExtendRequestPanel({ workOrderId }: { workOrderId: string }) {
     const tenant = useRequiredTenant('work-orders.extend-requests.store');
@@ -1396,21 +2152,24 @@ function ExtendRequestPanel({ workOrderId }: { workOrderId: string }) {
     });
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <CalendarClock aria-hidden className="size-4 text-warning" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Ajukan Extend Deadline
-                </h3>
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <CalendarClock
+                    aria-hidden="true"
+                    className="size-4 text-warning"
+                />
+                <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                        Ajukan Extend Deadline
+                    </h2>
+                    <p className="text-[11px] text-ink-muted">
+                        Maksimal 3 hari per pengajuan (3× per WO).
+                    </p>
+                </div>
             </div>
-            <p className="text-xs text-muted-foreground">
-                WO sudah melewati deadline. Maksimal 3 hari per pengajuan dan
-                3 pengajuan disetujui per WO. Pengajuan diperiksa Team Leader
-                (bila ada) lalu HOD.
-            </p>
 
             <form
-                className="space-y-4"
+                className="space-y-3.5"
                 onSubmit={(event) => {
                     event.preventDefault();
                     form.post(
@@ -1425,44 +2184,39 @@ function ExtendRequestPanel({ workOrderId }: { workOrderId: string }) {
                     );
                 }}
             >
-                <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">
+                <fieldset className="space-y-1.5">
+                    <legend className="text-xs font-medium text-ink">
                         Tambahan hari kerja
                     </legend>
-                    <div className="flex flex-wrap items-center gap-4">
+                    <div className="grid grid-cols-3 gap-2">
                         {[1, 2, 3].map((value) => (
-                            <div
+                            <button
                                 key={value}
-                                className="flex items-center gap-2"
+                                type="button"
+                                onClick={() => form.setData('days', value)}
+                                className={cn(
+                                    'cursor-pointer rounded-lg border py-2 text-xs font-semibold transition-colors',
+                                    form.data.days === value
+                                        ? 'border-brand bg-brand-soft text-brand'
+                                        : 'border-border bg-card text-ink-muted hover:bg-surface-raised',
+                                )}
                             >
-                                <input
-                                    type="radio"
-                                    id={`extend-days-${value}`}
-                                    name="days"
-                                    checked={form.data.days === value}
-                                    onChange={() =>
-                                        form.setData('days', value)
-                                    }
-                                    className="accent-primary"
-                                />
-                                <Label htmlFor={`extend-days-${value}`}>
-                                    {value} hari
-                                </Label>
-                            </div>
+                                +{value} Hari
+                            </button>
                         ))}
                     </div>
                     {form.errors.days && (
-                        <p className="text-xs text-danger">
-                            {form.errors.days}
-                        </p>
+                        <p className="text-xs text-danger">{form.errors.days}</p>
                     )}
                 </fieldset>
 
                 <div className="space-y-1.5">
-                    <Label htmlFor="extend_reason">Alasan (wajib)</Label>
+                    <Label htmlFor="extend_reason" className="text-xs">
+                        Alasan (wajib)
+                    </Label>
                     <Textarea
                         id="extend_reason"
-                        rows={3}
+                        rows={2}
                         value={form.data.reason}
                         onChange={(event) =>
                             form.setData('reason', event.target.value)
@@ -1476,8 +2230,8 @@ function ExtendRequestPanel({ workOrderId }: { workOrderId: string }) {
                     )}
                 </div>
 
-                <Button type="submit" disabled={form.processing}>
-                    Ajukan Extend
+                <Button type="submit" className="w-full" disabled={form.processing}>
+                    {form.processing ? 'Mengajukan…' : 'Ajukan Extend'}
                 </Button>
             </form>
         </section>
@@ -1485,9 +2239,7 @@ function ExtendRequestPanel({ workOrderId }: { workOrderId: string }) {
 }
 
 /**
- * FR-2.3: status pengajuan extend yang masih berjalan — pengaju melihat
- * status, approver berizin memutuskan (Setujui / Tolak dengan alasan).
- * Posisi rantai (TL → HOD) ditegakkan server; tombol hanya cermin.
+ * FR-2.3: status pengajuan extend yang masih berjalan.
  */
 function ExtendStatusPanel({
     workOrderId,
@@ -1512,38 +2264,35 @@ function ExtendStatusPanel({
             : 'Menunggu persetujuan HOD';
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <Hourglass aria-hidden className="size-4 text-warning" />
-                <h3 className="text-base font-semibold tracking-tight">
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <Hourglass aria-hidden="true" className="size-4 text-warning" />
+                <h2 className="text-sm font-semibold text-ink">
                     Pengajuan Extend Deadline
-                </h3>
+                </h2>
             </div>
 
-            <dl className="overflow-hidden rounded-lg border">
-                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                    <dt className="text-sm text-muted-foreground">Status</dt>
-                    <dd className="text-sm font-semibold">{stageLabel}</dd>
+            <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border text-xs">
+                <div className="flex items-center justify-between gap-3 px-3 py-2">
+                    <dt className="text-ink-muted">Status</dt>
+                    <dd className="font-semibold text-ink">{stageLabel}</dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                    <dt className="text-sm text-muted-foreground">Diajukan</dt>
-                    <dd className="text-sm">
-                        {pendingRequest.requester_name ?? '—'}
-                        {' — '}
+                <div className="flex items-center justify-between gap-3 px-3 py-2">
+                    <dt className="text-ink-muted">Diajukan</dt>
+                    <dd className="text-right text-ink tabular-nums">
+                        {pendingRequest.requester_name ?? '—'} ·{' '}
                         {formatDateTime(pendingRequest.created_at)}
                     </dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
-                    <dt className="text-sm text-muted-foreground">
-                        Tambahan
-                    </dt>
-                    <dd className="text-sm font-semibold tabular-nums">
+                <div className="flex items-center justify-between gap-3 px-3 py-2">
+                    <dt className="text-ink-muted">Tambahan</dt>
+                    <dd className="font-semibold text-ink tabular-nums">
                         {pendingRequest.days} hari kerja
                     </dd>
                 </div>
-                <div className="flex items-center justify-between gap-4 px-4 py-3">
-                    <dt className="text-sm text-muted-foreground">Alasan</dt>
-                    <dd className="max-w-md text-right text-sm">
+                <div className="flex items-start justify-between gap-3 px-3 py-2">
+                    <dt className="text-ink-muted">Alasan</dt>
+                    <dd className="max-w-[220px] text-right text-ink">
                         {pendingRequest.reason}
                     </dd>
                 </div>
@@ -1558,22 +2307,25 @@ function ExtendStatusPanel({
                         description={`Ini akan menambah ${pendingRequest.days} hari kerja ke deadline WO.`}
                         confirmLabel="Ya, setujui"
                         cancelLabel="Batal"
-                        onConfirm={() => approveForm.post(approveExtendRequest({
-                            tenant,
-                            workOrder: workOrderId,
-                            extendRequest: pendingRequest.id,
-                        }).url, { preserveScroll: true })}
+                        onConfirm={() =>
+                            approveForm.post(
+                                approveExtendRequest({
+                                    tenant,
+                                    workOrder: workOrderId,
+                                    extendRequest: pendingRequest.id,
+                                }).url,
+                                { preserveScroll: true },
+                            )
+                        }
                         processing={approveForm.processing}
                     >
-                        <Button type="button" onClick={() => setApproveOpen(true)} disabled={approveForm.processing}>
-                            Setujui Extend
-                        </Button>
+                        Setujui Extend
                     </ConfirmDialog>
 
                     <Separator />
 
                     <form
-                        className="space-y-3"
+                        className="space-y-2.5"
                         onSubmit={(event) => {
                             event.preventDefault();
                             rejectForm.post(
@@ -1590,7 +2342,10 @@ function ExtendStatusPanel({
                         }}
                     >
                         <div className="space-y-1.5">
-                            <Label htmlFor="extend_reject_reason">
+                            <Label
+                                htmlFor="extend_reject_reason"
+                                className="text-xs"
+                            >
                                 Alasan Penolakan (wajib)
                             </Label>
                             <Textarea
@@ -1603,9 +2358,7 @@ function ExtendStatusPanel({
                                         event.target.value,
                                     )
                                 }
-                                aria-invalid={Boolean(
-                                    rejectForm.errors.reason,
-                                )}
+                                aria-invalid={Boolean(rejectForm.errors.reason)}
                             />
                             {rejectForm.errors.reason && (
                                 <p className="text-xs text-danger">
@@ -1616,6 +2369,7 @@ function ExtendStatusPanel({
                         <Button
                             type="submit"
                             variant="outline"
+                            className="w-full"
                             disabled={rejectForm.processing}
                         >
                             Tolak Extend
@@ -1629,11 +2383,9 @@ function ExtendStatusPanel({
 
 /**
  * FR-2.4: Work Planning — detail jadwal & status extend jadwal.
- * HOD boleh memperbarui detail; DGM/GM memutuskan extend jadwal.
  */
 function PlanningPanel({
     planning,
-    workOrderId,
     canUpdate,
     canDecide,
 }: {
@@ -1669,30 +2421,23 @@ function PlanningPanel({
     const [approveOpen, setApproveOpen] = React.useState(false);
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <CalendarRange aria-hidden className="size-4 text-info" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Detail Jadwal
-                </h3>
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <CalendarRange aria-hidden="true" className="size-4 text-info" />
+                <h2 className="text-sm font-semibold text-ink">Detail Jadwal</h2>
             </div>
 
             {planning.pending && canDecide && (
-                <>
-                    <p className="text-xs text-warning">
-                        Ada pengajuan extend jadwal menunggu keputusan DGM/GM.
-                    </p>
-                    <Separator />
-                </>
+                <p className="rounded-md border border-amber-200 bg-warning-subtle px-2.5 py-1.5 text-xs font-medium text-warning-ink">
+                    Ada pengajuan extend jadwal menunggu keputusan DGM/GM.
+                </p>
             )}
 
             <form
-                className="space-y-4"
+                className="space-y-3"
                 onSubmit={(event) => {
                     event.preventDefault();
                     if (canUpdate) {
-                        // PATCH route — form.post tanpa _method spoof akan
-                        // 405 (Laravel mendaftarkan hanya PATCH).
                         updateForm.patch(
                             updatePlanningDetails({
                                 tenant,
@@ -1704,55 +2449,77 @@ function PlanningPanel({
                 }}
             >
                 <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                        <Label htmlFor="tgl_jadwal">Tanggal Jadwal</Label>
+                    <div className="space-y-1">
+                        <Label htmlFor="tgl_jadwal" className="text-xs">
+                            Tanggal Jadwal
+                        </Label>
                         <Input
                             id="tgl_jadwal"
                             type="date"
                             value={updateForm.data.tgl_jadwal}
                             onChange={(event) =>
-                                updateForm.setData('tgl_jadwal', event.target.value)
+                                updateForm.setData(
+                                    'tgl_jadwal',
+                                    event.target.value,
+                                )
                             }
                             disabled={!canUpdate}
                         />
                     </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="jam_mulai">Jam Mulai</Label>
+                    <div className="space-y-1">
+                        <Label htmlFor="jenis_pekerjaan" className="text-xs">
+                            Jenis Pekerjaan
+                        </Label>
+                        <Input
+                            id="jenis_pekerjaan"
+                            value={updateForm.data.jenis_pekerjaan}
+                            onChange={(event) =>
+                                updateForm.setData(
+                                    'jenis_pekerjaan',
+                                    event.target.value,
+                                )
+                            }
+                            disabled={!canUpdate}
+                        />
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="jam_mulai" className="text-xs">
+                            Jam Mulai
+                        </Label>
                         <Input
                             id="jam_mulai"
                             type="time"
                             value={updateForm.data.jam_mulai}
                             onChange={(event) =>
-                                updateForm.setData('jam_mulai', event.target.value)
+                                updateForm.setData(
+                                    'jam_mulai',
+                                    event.target.value,
+                                )
                             }
                             disabled={!canUpdate}
                         />
                     </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="jam_selesai">Jam Selesai</Label>
+                    <div className="space-y-1">
+                        <Label htmlFor="jam_selesai" className="text-xs">
+                            Jam Selesai
+                        </Label>
                         <Input
                             id="jam_selesai"
                             type="time"
                             value={updateForm.data.jam_selesai}
                             onChange={(event) =>
-                                updateForm.setData('jam_selesai', event.target.value)
+                                updateForm.setData(
+                                    'jam_selesai',
+                                    event.target.value,
+                                )
                             }
                             disabled={!canUpdate}
                         />
                     </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="jenis_pekerjaan">Jenis Pekerjaan</Label>
-                        <Input
-                            id="jenis_pekerjaan"
-                            value={updateForm.data.jenis_pekerjaan}
-                            onChange={(event) =>
-                                updateForm.setData('jenis_pekerjaan', event.target.value)
-                            }
-                            disabled={!canUpdate}
-                        />
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="lama_pekerjaan_hari">Lama (hari)</Label>
+                    <div className="space-y-1">
+                        <Label htmlFor="lama_pekerjaan_hari" className="text-xs">
+                            Lama (hari)
+                        </Label>
                         <Input
                             id="lama_pekerjaan_hari"
                             type="number"
@@ -1767,8 +2534,10 @@ function PlanningPanel({
                             disabled={!canUpdate}
                         />
                     </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="budget">Anggaran</Label>
+                    <div className="space-y-1">
+                        <Label htmlFor="budget" className="text-xs">
+                            Anggaran
+                        </Label>
                         <Input
                             id="budget"
                             type="number"
@@ -1784,8 +2553,10 @@ function PlanningPanel({
                             disabled={!canUpdate}
                         />
                     </div>
-                    <div className="space-y-1.5 sm:col-span-2">
-                        <Label htmlFor="catatan">Catatan (opsional)</Label>
+                    <div className="space-y-1 sm:col-span-2">
+                        <Label htmlFor="catatan" className="text-xs">
+                            Catatan (opsional)
+                        </Label>
                         <Textarea
                             id="catatan"
                             rows={2}
@@ -1799,8 +2570,14 @@ function PlanningPanel({
                 </div>
 
                 {canUpdate && (
-                    <Button type="submit" disabled={updateForm.processing}>
-                        Simpan Perubahan
+                    <Button
+                        type="submit"
+                        className="w-full"
+                        disabled={updateForm.processing}
+                    >
+                        {updateForm.processing
+                            ? 'Menyimpan…'
+                            : 'Simpan Perubahan Jadwal'}
                     </Button>
                 )}
             </form>
@@ -1815,10 +2592,15 @@ function PlanningPanel({
                         cancelLabel="Batal"
                         open={approveOpen}
                         onOpenChange={setApproveOpen}
-                        onConfirm={() => approveForm.post(approveScheduleExtend({
-                            tenant,
-                            workPlanning: planning.id,
-                        }).url, { preserveScroll: true })}
+                        onConfirm={() =>
+                            approveForm.post(
+                                approveScheduleExtend({
+                                    tenant,
+                                    workPlanning: planning.id,
+                                }).url,
+                                { preserveScroll: true },
+                            )
+                        }
                         processing={approveForm.processing}
                     >
                         Setujui Extend Jadwal
@@ -1827,7 +2609,7 @@ function PlanningPanel({
                     <Separator />
 
                     <form
-                        className="space-y-3"
+                        className="space-y-2.5"
                         onSubmit={(event) => {
                             event.preventDefault();
                             rejectForm.post(
@@ -1842,8 +2624,11 @@ function PlanningPanel({
                             );
                         }}
                     >
-                        <div className="space-y-1.5">
-                            <Label htmlFor="schedule_reject_catatan">
+                        <div className="space-y-1">
+                            <Label
+                                htmlFor="schedule_reject_catatan"
+                                className="text-xs"
+                            >
                                 Alasan Penolakan (wajib)
                             </Label>
                             <Textarea
@@ -1851,9 +2636,14 @@ function PlanningPanel({
                                 rows={2}
                                 value={rejectForm.data.catatan}
                                 onChange={(event) =>
-                                    rejectForm.setData('catatan', event.target.value)
+                                    rejectForm.setData(
+                                        'catatan',
+                                        event.target.value,
+                                    )
                                 }
-                                aria-invalid={Boolean(rejectForm.errors.catatan)}
+                                aria-invalid={Boolean(
+                                    rejectForm.errors.catatan,
+                                )}
                             />
                             {rejectForm.errors.catatan && (
                                 <p className="text-xs text-danger">
@@ -1864,6 +2654,7 @@ function PlanningPanel({
                         <Button
                             type="submit"
                             variant="outline"
+                            className="w-full"
                             disabled={rejectForm.processing}
                         >
                             Tolak Extend Jadwal
@@ -1874,89 +2665,9 @@ function PlanningPanel({
         </section>
     );
 }
-/**
- * R19: tracker status untuk pemohon — enam tahap alur, termasuk gerbang
- * approval department pengaju (ADR-0011). Diposisikan server-side
- * (is_requester) supaya viewer lain tetap melihat StatusBadge saja.
- */
-function RequestTracker({ status }: { status: WoStatus }) {
-    const steps = [
-        { key: 'submitted', label: 'Diajukan', reached: true },
-        {
-            key: 'approval',
-            label: 'Persetujuan Dept',
-            reached:
-                status !== 'pending_dept_approval' && status !== 'cancelled',
-            current: status === 'pending_dept_approval',
-        },
-        {
-            key: 'review',
-            label: 'Review HOD',
-            reached: ['assigned', 'in_progress', 'pending_verify', 'closed', 'revision'].includes(status),
-            current: ['waiting_hod', 'hod_approved', 'scheduled'].includes(status),
-        },
-        {
-            key: 'work',
-            label: 'Dikerjakan',
-            reached: ['pending_verify', 'closed'].includes(status),
-            current: ['assigned', 'in_progress', 'revision'].includes(status),
-        },
-        {
-            key: 'verify',
-            label: 'Verifikasi',
-            reached: status === 'closed',
-            current: status === 'pending_verify',
-        },
-        {
-            key: 'done',
-            label: 'Selesai',
-            reached: status === 'closed',
-            current: false,
-        },
-    ];
-
-    return (
-        <ol className="flex flex-wrap items-center gap-x-2 gap-y-2 rounded-lg border bg-card px-4 py-3">
-            {steps.map((step, index) => (
-                <li key={step.key} className="flex items-center gap-2">
-                    {index > 0 && (
-                        <span
-                            aria-hidden
-                            className={`h-px w-4 ${step.reached ? 'bg-success' : 'bg-border'}`}
-                        />
-                    )}
-                    <span
-                        className={`inline-flex items-center gap-1.5 text-xs font-medium ${
-                            step.current
-                                ? 'rounded-full bg-info/10 px-2 py-0.5 text-info'
-                                : step.reached
-                                  ? 'text-success'
-                                  : 'text-ink-subtle'
-                        }`}
-                        aria-current={step.current ? 'step' : undefined}
-                    >
-                        <span
-                            aria-hidden
-                            className={`inline-block size-2 rounded-full ${
-                                step.current
-                                    ? 'bg-info'
-                                    : step.reached
-                                      ? 'bg-success'
-                                      : 'bg-border'
-                            }`}
-                        />
-                        {step.label}
-                    </span>
-                </li>
-            ))}
-        </ol>
-    );
-}
 
 /**
- * R2/R3: keputusan approver department pengaju — Setujui (rilis ke
- * department tujuan) atau Tolak (alasan wajib). Banner duplikat tampil
- * bila kandidat ada (OQ-4b); keputusan tetap dipaksa di service.
+ * R2/R3: keputusan approver department pengaju.
  */
 function RequestApprovalPanel({
     workOrderId,
@@ -1970,26 +2681,28 @@ function RequestApprovalPanel({
     const rejectForm = useForm<{ reason: string }>({ reason: '' });
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <ShieldCheck aria-hidden className="size-4 text-info" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Keputusan Department Pengaju
-                </h3>
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <ShieldCheck aria-hidden="true" className="size-4 text-info" />
+                <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                        Keputusan Departemen Pengaju
+                    </h2>
+                    <p className="text-[11px] text-ink-muted">
+                        Rilis permintaan ini ke departemen tujuan atau tolak.
+                    </p>
+                </div>
             </div>
 
-            <p className="text-sm text-muted-foreground">
-                Permintaan ini ditujukan ke department lain. Menyetujui akan
-                merilisnya ke department tujuan; menolak akan menghentikannya
-                sebelum sampai ke sana.
-            </p>
-
             {duplicateCandidates.length > 0 && (
-                <p className="flex items-start gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning-ink">
-                    <TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+                <p className="flex items-start gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-xs text-warning-ink">
+                    <TriangleAlert
+                        aria-hidden="true"
+                        className="mt-0.5 size-3.5 shrink-0"
+                    />
                     <span>
                         Kemungkinan duplikat:{' '}
-                        <span className="font-mono">
+                        <span className="font-mono font-semibold">
                             {duplicateCandidates
                                 .map((candidate) => candidate.nomor_wo)
                                 .join(', ')}
@@ -1999,18 +2712,20 @@ function RequestApprovalPanel({
                 </p>
             )}
 
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-2 gap-2">
                 <Button
                     onClick={() =>
                         router.post(
-                            approveRequestAction({ tenant, workOrder: workOrderId })
-                                .url,
+                            approveRequestAction({
+                                tenant,
+                                workOrder: workOrderId,
+                            }).url,
                             {},
                             { preserveScroll: true },
                         )
                     }
                 >
-                    Setujui & Rilis
+                    Setujui &amp; Rilis
                 </Button>
                 <Button
                     variant="destructive"
@@ -2034,8 +2749,10 @@ function RequestApprovalPanel({
                         onSubmit={(event) => {
                             event.preventDefault();
                             rejectForm.post(
-                                rejectRequestAction({ tenant, workOrder: workOrderId })
-                                    .url,
+                                rejectRequestAction({
+                                    tenant,
+                                    workOrder: workOrderId,
+                                }).url,
                                 {
                                     preserveScroll: true,
                                     onSuccess: () => {
@@ -2093,8 +2810,7 @@ function RequestApprovalPanel({
 }
 
 /**
- * R12: revisi permintaan yang ditolak — hanya pemohon; setelah tersimpan,
- * tombol ajukan ulang mengembalikan WO ke gerbang approval.
+ * R12: revisi permintaan yang ditolak — hanya pemohon.
  */
 function ReviseRequestPanel({
     workOrder,
@@ -2121,16 +2837,21 @@ function ReviseRequestPanel({
     });
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <History aria-hidden className="size-4 text-warning" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Perbaiki Permintaan
-                </h3>
+        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+                <History aria-hidden="true" className="size-4 text-warning" />
+                <div>
+                    <h2 className="text-sm font-semibold text-ink">
+                        Perbaiki Permintaan
+                    </h2>
+                    <p className="text-[11px] text-ink-muted">
+                        Simpan revisi lalu ajukan ulang ke approver departemen.
+                    </p>
+                </div>
             </div>
 
             <form
-                className="space-y-4"
+                className="space-y-3"
                 onSubmit={(event) => {
                     event.preventDefault();
                     form.patch(
@@ -2140,8 +2861,10 @@ function ReviseRequestPanel({
                     );
                 }}
             >
-                <div className="space-y-1.5">
-                    <Label htmlFor="request-title">Judul</Label>
+                <div className="space-y-1">
+                    <Label htmlFor="request-title" className="text-xs">
+                        Judul
+                    </Label>
                     <Input
                         id="request-title"
                         required
@@ -2158,8 +2881,10 @@ function ReviseRequestPanel({
                     )}
                 </div>
 
-                <div className="space-y-1.5">
-                    <Label htmlFor="request-description">Deskripsi</Label>
+                <div className="space-y-1">
+                    <Label htmlFor="request-description" className="text-xs">
+                        Deskripsi
+                    </Label>
                     <Textarea
                         id="request-description"
                         rows={3}
@@ -2177,8 +2902,8 @@ function ReviseRequestPanel({
                     )}
                 </div>
 
-                <div className="space-y-1.5">
-                    <Label htmlFor="request-location">
+                <div className="space-y-1">
+                    <Label htmlFor="request-location" className="text-xs">
                         Lokasi (opsional)
                     </Label>
                     <Input
@@ -2196,12 +2921,14 @@ function ReviseRequestPanel({
                     )}
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                        <Label htmlFor="request-category">Kategori</Label>
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                        <Label htmlFor="request-category" className="text-xs">
+                            Kategori
+                        </Label>
                         <select
                             id="request-category"
-                            className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm"
+                            className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs"
                             value={form.data.category}
                             onChange={(event) =>
                                 form.setData(
@@ -2217,13 +2944,13 @@ function ReviseRequestPanel({
                         </select>
                     </div>
 
-                    <div className="space-y-1.5">
-                        <Label htmlFor="request-department">
+                    <div className="space-y-1">
+                        <Label htmlFor="request-department" className="text-xs">
                             Department Tujuan
                         </Label>
                         <select
                             id="request-department"
-                            className="h-10 w-full rounded-lg border border-border bg-card px-3 text-sm"
+                            className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs"
                             value={form.data.target_department_id}
                             onChange={(event) =>
                                 form.setData(
@@ -2239,7 +2966,10 @@ function ReviseRequestPanel({
                                 Pilih department
                             </option>
                             {departments.map((department) => (
-                                <option key={department.id} value={department.id}>
+                                <option
+                                    key={department.id}
+                                    value={department.id}
+                                >
                                     {department.nama_department ?? '—'}
                                 </option>
                             ))}
@@ -2252,8 +2982,12 @@ function ReviseRequestPanel({
                     </div>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                    <Button type="submit" variant="secondary" disabled={form.processing}>
+                <div className="flex flex-wrap gap-2 pt-1">
+                    <Button
+                        type="submit"
+                        variant="secondary"
+                        disabled={form.processing}
+                    >
                         Simpan Revisi
                     </Button>
                     {canResubmit && (
@@ -2280,8 +3014,7 @@ function ReviseRequestPanel({
 }
 
 /**
- * R12: pembatalan oleh pemohon/approver department pengaju sebelum WO
- * dirilis — terminal, alasan opsional tetapi tercatat di histori.
+ * R12: pembatalan oleh pemohon/approver department pengaju sebelum WO dirilis.
  */
 function CancelRequestPanel({ workOrder }: { workOrder: PageProps['workOrder'] }) {
     const tenant = useRequiredTenant('work-orders.request.cancel');
@@ -2289,20 +3022,23 @@ function CancelRequestPanel({ workOrder }: { workOrder: PageProps['workOrder'] }
     const form = useForm<{ reason: string }>({ reason: '' });
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <Ban aria-hidden className="size-4 text-ink-muted" />
-                <h3 className="text-base font-semibold tracking-tight">
+        <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+                <p className="text-xs font-medium text-ink">
                     Batalkan Permintaan
-                </h3>
+                </p>
+                <p className="text-[11px] text-ink-muted">
+                    Menghentikan WO permanen sebelum dirilis ke tujuan.
+                </p>
             </div>
 
-            <p className="text-sm text-muted-foreground">
-                Work Order belum dirilis ke department tujuan. Membatalkan
-                bersifat permanen.
-            </p>
-
-            <Button variant="destructive" onClick={() => setOpen(true)}>
+            <Button
+                variant="outline"
+                size="sm"
+                className="shrink-0 border-danger/30 text-danger hover:bg-danger-subtle"
+                onClick={() => setOpen(true)}
+            >
+                <Ban className="size-3.5" aria-hidden="true" />
                 Batalkan
             </Button>
 
@@ -2371,13 +3107,12 @@ function CancelRequestPanel({ workOrder }: { workOrder: PageProps['workOrder'] }
                     </form>
                 </DialogContent>
             </Dialog>
-        </section>
+        </div>
     );
 }
 
 /**
- * OQ-4b: reviewer department tujuan membatalkan WO pada tahap review
- * sebagai DUPLIKAT — wajib menunjuk WO duplikatnya dari daftar kandidat.
+ * OQ-4b: reviewer department tujuan membatalkan WO sebagai DUPLIKAT.
  */
 function CancelDuplicatePanel({
     workOrderId,
@@ -2399,33 +3134,28 @@ function CancelDuplicatePanel({
     });
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <TriangleAlert aria-hidden className="size-4 text-warning" />
-                <h3 className="text-base font-semibold tracking-tight">
+        <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+                <p className="text-xs font-medium text-ink">
                     Batalkan sebagai Duplikat
-                </h3>
+                </p>
+                <p className="text-[11px] text-ink-muted">
+                    {duplicateCandidates.length > 0
+                        ? `Ditemukan ${duplicateCandidates.length} kandidat WO serupa (30 hari terakhir).`
+                        : 'Tidak ada kandidat WO serupa dalam 30 hari terakhir.'}
+                </p>
             </div>
 
-            <p className="text-sm text-muted-foreground">
-                Bila Work Order ini duplikat dari permintaan yang sama,
-                batalkan dengan menunjuk WO asalnya. Pemohon akan diberi tahu.
-            </p>
-
             <Button
-                variant="secondary"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
                 disabled={duplicateCandidates.length === 0}
                 onClick={() => setOpen(true)}
             >
-                Batalkan sebagai Duplikat
+                <TriangleAlert className="size-3.5" aria-hidden="true" />
+                Duplikat
             </Button>
-
-            {duplicateCandidates.length === 0 && (
-                <p className="text-xs text-muted-foreground">
-                    Tidak ditemukan WO lain dengan judul serupa dalam 30 hari
-                    terakhir.
-                </p>
-            )}
 
             <Dialog open={open} onOpenChange={setOpen}>
                 <DialogContent className="sm:max-w-md">
@@ -2530,15 +3260,12 @@ function CancelDuplicatePanel({
                     </form>
                 </DialogContent>
             </Dialog>
-        </section>
+        </div>
     );
 }
 
 /**
- * R15–R17: panel tugas untuk pelaksana — terima penugasan, mulai bekerja,
- * jeda/lanjut, dengan timer live berbasis timestamp server. Aksi
- * "Selesai" tetap lewat Submit Hasil (panel terpisah) yang otomatis
- * mengakhiri timer. Semua keputusan dipaksa ulang di server.
+ * R15–R17: panel tugas untuk pelaksana dengan timer live server-computed.
  */
 function MyAssignmentPanel({
     workOrderId,
@@ -2561,17 +3288,16 @@ function MyAssignmentPanel({
     const state = myTimeLog?.state ?? 'not_started';
     const elapsed = myTimeLog?.elapsed_seconds ?? 0;
 
-    const remainingDays = deadlineDate === null
-        ? null
-        : Math.round(
-              (new Date(deadlineDate).getTime() -
-                  new Date().setHours(0, 0, 0, 0)) /
-                  86_400_000,
-          );
+    const remainingDays =
+        deadlineDate === null
+            ? null
+            : Math.round(
+                  (new Date(deadlineDate).getTime() -
+                      new Date().setHours(0, 0, 0, 0)) /
+                      86_400_000,
+              );
 
-    const act = (
-        action: 'accept' | 'start' | 'pause' | 'resume',
-    ): void => {
+    const act = (action: 'accept' | 'start' | 'pause' | 'resume'): void => {
         router.post(
             workTime[action]({ tenant, workOrder: workOrderId }).url,
             {},
@@ -2580,74 +3306,87 @@ function MyAssignmentPanel({
     };
 
     return (
-        <section className="space-y-3 rounded-lg border bg-card p-4">
-            <div className="flex items-center gap-2">
-                <UserCheck aria-hidden className="size-4 text-info" />
-                <h3 className="text-base font-semibold tracking-tight">
-                    Tugasan Saya
-                </h3>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-                <LiveTimer elapsedSeconds={elapsed} state={state} />
+        <section className="space-y-3 rounded-xl border border-blue-200 bg-info-subtle/30 p-4 shadow-card dark:border-blue-500/30 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <UserCheck
+                        aria-hidden="true"
+                        className="size-4 text-info"
+                    />
+                    <h2 className="text-sm font-semibold text-ink">
+                        Tugasan Saya
+                    </h2>
+                </div>
                 {deadlineDate !== null && remainingDays !== null && (
                     <span
-                        className={`text-xs font-medium ${
+                        className={cn(
+                            'text-xs font-semibold tabular-nums',
                             remainingDays < 0
                                 ? 'text-danger'
                                 : remainingDays <= 1
                                   ? 'text-warning-ink'
-                                  : 'text-ink-muted'
-                        }`}
+                                  : 'text-ink-muted',
+                        )}
                     >
                         {remainingDays < 0
-                            ? `Lewat deadline ${Math.abs(remainingDays)} hari`
+                            ? `Lewat ${Math.abs(remainingDays)} hari`
                             : remainingDays === 0
                               ? 'Deadline hari ini'
-                              : `Sisa ${remainingDays} hari menuju deadline`}
+                              : `Sisa ${remainingDays} hari`}
                     </span>
                 )}
             </div>
 
+            <div className="flex flex-wrap items-center gap-2.5">
+                <LiveTimer elapsedSeconds={elapsed} state={state} />
+            </div>
+
             {state === 'not_started' && (
-                <p className="text-sm text-muted-foreground">
-                    Terima penugasan ini lalu mulai bekerja — durasi akan
-                    tercatat otomatis.
+                <p className="text-xs text-ink-muted">
+                    Terima penugasan lalu mulai bekerja agar durasi tercatat
+                    otomatis.
                 </p>
             )}
             {state === 'paused' && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-ink-muted">
                     Timer sedang dijeda. Lanjutkan saat siap bekerja kembali.
                 </p>
             )}
             {state === 'finished' && (
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-ink-muted">
                     Timer selesai — hasil telah diserahkan untuk verifikasi.
                 </p>
             )}
 
             <div className="flex flex-wrap gap-2">
                 {canAccept && (
-                    <Button onClick={() => act('accept')}>
+                    <Button className="flex-1" onClick={() => act('accept')}>
                         Terima Penugasan
                     </Button>
                 )}
                 {canStart && (
-                    <Button onClick={() => act('start')}>Mulai Bekerja</Button>
+                    <Button className="flex-1" onClick={() => act('start')}>
+                        Mulai Bekerja
+                    </Button>
                 )}
                 {canPause && (
-                    <Button variant="secondary" onClick={() => act('pause')}>
+                    <Button
+                        variant="outline"
+                        className="flex-1 bg-card"
+                        onClick={() => act('pause')}
+                    >
                         Jeda
                     </Button>
                 )}
                 {canResume && (
-                    <Button onClick={() => act('resume')}>Lanjutkan</Button>
+                    <Button className="flex-1" onClick={() => act('resume')}>
+                        Lanjutkan
+                    </Button>
                 )}
             </div>
 
-            <p className="text-xs text-muted-foreground">
-                Menyelesaikan pekerjaan = Serahkan Hasil di bagian bawah
-                halaman — timer ikut berakhir otomatis.
+            <p className="text-[11px] text-ink-muted">
+                Menyerahkan hasil pekerjaan otomatis mengakhiri timer kerja.
             </p>
         </section>
     );
