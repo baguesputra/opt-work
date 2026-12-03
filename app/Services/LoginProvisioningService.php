@@ -9,37 +9,21 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Role bootstrap at SSO login (ADR-0006).
- *
- * Two rules, in this order, both inside one transaction and both idempotent:
- *
- * 1. The platform account (config `auth.super_admin_email`, env-fed — never
- *    an email literal in code) is self-healed: the `super_admin` role, the
- *    `is_super_admin` flag (which backs the platform surfaces
- *    TenantAccess/EnsurePlatformTenantAccess, while the role backs
- *    Gate::before — ADR-0004) and the link to the karyawan carrying the same
- *    email when the account is unlinked. `tenant_id` is never touched.
- * 2. Any other account with no role at all and no linked karyawan (Akun)
- *    gets the zero-permission `guest` role exactly once. Until the super
- *    admin grants real roles through Hak Akses → Peran Akun, such an account
- *    can do nothing. The guard is state-based ("no role, no link"), not
- *    creation-based: it is fail-closed — an account whose roles were all
- *    wiped re-lands as guest rather than being denied at login.
- *
- * The platform check runs first: a brand-new platform account has neither
- * flag nor role yet, so a role-based check alone would leak `guest` onto it.
+ * Role bootstrap at SSO login (ADR-0006 + opsi 1A OptiGate auto-provisioning).
  */
 class LoginProvisioningService
 {
     private const SUPER_ADMIN_ROLE = 'super_admin';
 
+    private const EMPLOYEE_DEFAULT_ROLE = 'karyawan';
+
     private const GUEST_ROLE = 'guest';
 
-    public function provision(User $user): void
+    public function provision(User $user, bool $assignEmployeeDefaultRole = false): void
     {
-        DB::transaction(function () use ($user): void {
+        DB::transaction(function () use ($user, $assignEmployeeDefaultRole): void {
             $this->ensurePlatformSuperAdmin($user);
-            $this->ensureGuestRole($user);
+            $this->ensureDefaultRole($user, $assignEmployeeDefaultRole);
         });
 
         $user->refresh();
@@ -73,16 +57,26 @@ class LoginProvisioningService
         }
     }
 
-    private function ensureGuestRole(User $user): void
+    private function ensureDefaultRole(User $user, bool $assignEmployeeDefaultRole): void
     {
         if ($this->isPlatformAccount($user->email)) {
             return;
         }
 
-        if ($user->isSuperAdmin() || $user->employee_id !== null || $user->roles()->exists()) {
+        if ($user->isSuperAdmin() || $user->roles()->exists()) {
             return;
         }
 
+        // Opsi 1A: karyawan Gate aktif yang ter-link otomatis mendapat role `karyawan`.
+        if ($assignEmployeeDefaultRole && $user->employee_id !== null) {
+            if (Role::where('name', self::EMPLOYEE_DEFAULT_ROLE)->where('guard_name', 'web')->exists()) {
+                $user->assignRole(self::EMPLOYEE_DEFAULT_ROLE);
+
+                return;
+            }
+        }
+
+        // Akun tanpa link karyawan (atau bila role karyawan belum di-seed) tetap fail-closed ke `guest`.
         if (! Role::where('name', self::GUEST_ROLE)->where('guard_name', 'web')->exists()) {
             Log::critical('Login provisioning: the guest role is missing — run db:seed.', [
                 'user_id' => $user->getKey(),

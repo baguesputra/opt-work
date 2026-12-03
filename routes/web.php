@@ -23,8 +23,18 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     if (! auth()->check()) {
-        // SSO on: portal. Flag off (AUTH_SSO_ENABLED=false): local login screen.
-        return redirect()->route(config('auth.sso.enabled') ? 'saml.redirect' : 'login');
+        if (request()->query('local') === '1' && config('auth.allow_local_login', false)) {
+            return redirect()->route('login', ['local' => 1]);
+        }
+
+        $ssoConfigured = (bool) config('auth.sso.enabled', true)
+            && (filled(config('services.saml2.metadata')) || filled(config('services.saml2.acs')));
+
+        if ($ssoConfigured && (config('auth.mode', 'local') === 'sso' || ! config('auth.allow_local_login', true))) {
+            return redirect()->route('saml.redirect');
+        }
+
+        return redirect()->route('login');
     }
 
     $user = auth()->user();
@@ -91,15 +101,12 @@ Route::prefix('saml')->group(function () {
     Route::get('redirect', [SamlController::class, 'redirect'])->name('saml.redirect');
 
     // Assertion consumer service: receives SAML responses over both HTTP-POST
-    // and HTTP-Redirect bindings. CSRF validation is skipped on POST because
-    // signed SAML messages cannot carry our CSRF token; SP-initiated
-    // responses are protected by the relay state check, and IdP-initiated
-    // ones by the signature/issuer/timestamp validation of the SAML provider.
-    Route::match(['get', 'post'], 'acs', [SamlController::class, 'acs'])->name('saml.acs');
+    // and HTTP-Redirect bindings.
+    Route::match(['get', 'post'], 'acs', [SamlController::class, 'acs'])
+        ->middleware('throttle:sso-callback')
+        ->name('saml.acs');
 
-    // Post-login landing when the assertion's company cannot be matched to
-    // an active unit bisnis. The reason key is flashed by the ACS handler
-    // and mapped to fixed copy here; internals stay in the log.
+    // Post-login denial landing when assertion or account check fails.
     Route::get('denied', function () {
         $messages = [
             'no_company_data' => 'Login berhasil, tetapi akun Anda tidak membawa data perusahaan dari portal. Hubungi administrator.',
@@ -109,6 +116,11 @@ Route::prefix('saml')->group(function () {
             'no_role' => 'Akun Anda belum memiliki peran aktif. Minta administrator menetapkan peran Anda terlebih dahulu.',
             'no_tenant' => 'Akun Anda belum terhubung ke unit bisnis mana pun. Hubungi administrator.',
             'banned' => 'Akun Anda terkait dengan karyawan yang sedang diblokir. Hubungi administrator.',
+            'inactive_account' => 'Akun karyawan Anda dinonaktifkan di OptiGate/sistem. Hubungi administrator.',
+            'not_registered' => 'Akun SSO Anda belum terdaftar pada data karyawan OptiGate cabang mana pun. Hubungi administrator untuk sinkronisasi.',
+            'local_account_conflict' => 'Email ini terhubung dengan akun lokal atau identitas SSO berbeda. Hubungi administrator untuk penautan akun.',
+            'rate_limited' => 'Terlalu banyak percobaan login SSO. Tunggu sebentar lalu coba lagi.',
+            'sso_failed' => 'Autentikasi SSO OptiGate gagal diproses. Silakan coba lagi.',
             'guest_provisioning' => 'Akun Anda hanya memiliki peran tamu dan belum memiliki akses ke unit bisnis. Minta administrator menambahkan peran.',
         ];
 
@@ -116,27 +128,29 @@ Route::prefix('saml')->group(function () {
 
         return inertia('saml/denied', [
             'message' => $messages[$reason] ?? 'Anda tidak dapat mengakses sistem saat ini. Hubungi administrator.',
+            'authMode' => config('auth.mode', 'local'),
             'ssoEnabled' => (bool) config('auth.sso.enabled', true),
+            'allowLocalLogin' => (bool) config('auth.allow_local_login', true),
+            'gateBaseUrl' => rtrim((string) config('services.gate.base_url', 'https://gate.appdutamall.com'), '/'),
         ]);
     })->name('saml.denied');
 
-    // Single logout service: receives unsolicited logout requests from the
-    // identity provider. The portal registers this as 'saml/logout' so we
-    // expose that path as an alias alongside the canonical 'saml/sls'.
-    //
-    // Both bindings are accepted: OptiGate answers an SP-initiated logout with
-    // an auto-POST form carrying the LogoutResponse, while unsolicited
-    // LogoutRequests may arrive over HTTP-Redirect. Accepting both verbs also
-    // makes the generated SP metadata advertise both bindings for this route.
     Route::match(['get', 'post'], 'sls', [SamlController::class, 'sls'])->name('saml.sls');
     Route::match(['get', 'post'], 'logout', [SamlController::class, 'sls'])->name('saml.logout');
 
-    // SP-initiated single logout: ends the local session, then forwards a
-    // LogoutRequest to the identity provider's SLO endpoint.
     Route::post('slo', [SamlController::class, 'initiateLogout'])->name('saml.slo');
 
-    // Publishes this app's SAML metadata for identity provider configuration.
     Route::get('metadata', [SamlController::class, 'metadata'])->name('saml.metadata');
+});
+
+// Compatibility aliases matching D:\Project\tenancy SAML SSO route style.
+Route::prefix('auth/sso')->group(function () {
+    Route::get('redirect', [SamlController::class, 'redirect'])->name('sso.redirect');
+    Route::match(['get', 'post'], 'callback', [SamlController::class, 'acs'])
+        ->middleware('throttle:sso-callback')
+        ->name('sso.callback');
+    Route::match(['get', 'post'], 'slo', [SamlController::class, 'sls'])->name('sso.slo');
+    Route::get('metadata', [SamlController::class, 'metadata'])->name('sso.metadata');
 });
 
 Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function () {

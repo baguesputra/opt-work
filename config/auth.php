@@ -36,17 +36,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Single Sign-On (SAML) Switch
+    | Authentication Mode (local | sso)
     |--------------------------------------------------------------------------
     |
-    | Set false to park the SSO flow temporarily: guests are sent to the
-    | local Fortify login screen instead of the portal. Default true keeps
-    | today's behavior. Re-enable by flipping the env value only.
+    | - "local": guests land on /login (local email/password + optional SSO button).
+    | - "sso":   guests are sent straight to OptiGate SAML SSO; /login is blocked
+    |            unless ALLOW_LOCAL_LOGIN=true and ?local=1 break-glass is passed.
     |
     */
 
+    'mode' => env('AUTH_MODE', 'local'),
+    'allow_local_login' => filter_var(env('ALLOW_LOCAL_LOGIN', true), FILTER_VALIDATE_BOOLEAN),
+
     'sso' => [
-        'enabled' => env('AUTH_SSO_ENABLED', true),
+        'enabled' => filter_var(env('AUTH_SSO_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+        'allow_local_login' => filter_var(env('ALLOW_LOCAL_LOGIN', true), FILTER_VALIDATE_BOOLEAN),
     ],
 
     /*

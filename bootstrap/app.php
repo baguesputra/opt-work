@@ -1,11 +1,15 @@
 <?php
 
 use App\Http\Middleware\EnsureEmployeeNotBanned;
+use App\Http\Middleware\EnsureLocalLoginAllowed;
 use App\Http\Middleware\EnsurePlatformTenantAccess;
 use App\Http\Middleware\EnsureTenantAccess;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\IdentifyTenant;
+use App\Http\Middleware\PacuSinkronGate;
+use App\Models\GateSyncLog;
+use App\Models\GateSyncSetting;
 use App\Services\AccessDeniedAuditor;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Application;
@@ -26,9 +30,39 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withSchedule(function (Schedule $schedule): void {
-        // Companies change rarely; a nightly reconciliation keeps cabang data
-        // aligned with the Optigate portal without hammering the API.
-        $schedule->command('app:sync-tenants')->dailyAt('01:00');
+        // Master organisasi & cabang dari OptiGate (default harian 02:00 WITA).
+        $schedule->command('gate:sync-master --source=jadwal')
+            ->dailyAt(GateSyncSetting::current()->master_daily_at ?: '02:00')
+            ->when(fn () => (bool) GateSyncSetting::current()->schedule_enabled)
+            ->withoutOverlapping()
+            ->onOneServer();
+
+        // Karyawan dari OptiGate tiap N menit (default 15 menit).
+        $schedule->command('gate:sync-employees --source=jadwal')
+            ->everyMinute()
+            ->when(function () {
+                $setting = GateSyncSetting::current();
+                if (! $setting->schedule_enabled) {
+                    return false;
+                }
+
+                $interval = max(5, (int) ($setting->karyawan_interval_minutes ?? 15));
+
+                try {
+                    $last = GateSyncLog::query()
+                        ->whereIn('kind', ['karyawan', 'semua'])
+                        ->where('source', 'jadwal')
+                        ->where('is_dry_run', false)
+                        ->latest()
+                        ->value('created_at');
+
+                    return ! $last || $last->lt(now()->subMinutes($interval));
+                } catch (\Throwable) {
+                    return false;
+                }
+            })
+            ->withoutOverlapping()
+            ->onOneServer();
 
         // Check overdue work orders and send staged escalations (H+3/5/6).
         $schedule->command('app:check-deadline-escalation')->dailyAt('09:00');
@@ -45,16 +79,22 @@ return Application::configure(basePath: dirname(__DIR__))
             'role_or_permission' => RoleOrPermissionMiddleware::class,
             'tenant.access' => EnsureTenantAccess::class,
             'ensure.platform.tenant.access' => EnsurePlatformTenantAccess::class,
+            'sso.local-guard' => EnsureLocalLoginAllowed::class,
         ]);
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
-        // There is no local login page; guests are sent straight to the SSO portal.
-        // SSO parked (AUTH_SSO_ENABLED=false): guests land on the local Fortify
-        // login screen instead.
-        $middleware->redirectGuestsTo(fn () => route(
-            config('auth.sso.enabled', true) ? 'saml.redirect' : 'login'
-        ));
+        // Guests land on /login when local mode or fallback is active, or go
+        // straight to OptiGate SAML SSO when AUTH_MODE=sso is active.
+        $middleware->redirectGuestsTo(function () {
+            $ssoConfigured = (bool) config('auth.sso.enabled', true)
+                && (filled(config('services.saml2.metadata')) || filled(config('services.saml2.acs')));
+
+            $forceSso = $ssoConfigured
+                && (config('auth.mode', 'local') === 'sso' || ! config('auth.allow_local_login', true));
+
+            return route($forceSso ? 'saml.redirect' : 'login');
+        });
 
         // Authenticated users bouncing off guest-only routes (e.g. GET /login)
         // go to the role-aware root instead of the framework default — which
@@ -62,6 +102,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectUsersTo(fn () => route('home'));
 
         $middleware->web(append: [
+            EnsureLocalLoginAllowed::class,
             IdentifyTenant::class,
             // Q7: blokir per-request — menutup login baru DAN sesi aktif di
             // satu choke point (lihat docblock middleware).
@@ -69,19 +110,15 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            PacuSinkronGate::class,
         ]);
 
-        // The SAML assertion consumer service receives signed POST assertions
-        // from the identity provider, which cannot carry our CSRF token.
-        // Relay state and SAML signature validation protect this endpoint.
-        //
-        // The single logout service is exempt for the same reason: an
-        // identity provider answers an SP-initiated logout with an auto-POST
-        // form carrying the signed LogoutResponse.
         $middleware->validateCsrfTokens(except: [
             'saml/acs',
             'saml/sls',
             'saml/logout',
+            'auth/sso/callback',
+            'auth/sso/slo',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

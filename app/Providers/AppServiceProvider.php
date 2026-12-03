@@ -5,18 +5,21 @@ namespace App\Providers;
 use App\Console\Commands\SyncTenantData;
 use App\Http\Responses\LoginResponse;
 use App\Services\LoginLanding;
+use App\Services\Sso\OptiGateSamlProvider;
 use App\Services\WorkOrderRequestService;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Fortify\Contracts\LoginResponse as LoginResponseContract;
 use SocialiteProviders\Manager\SocialiteWasCalled;
-use SocialiteProviders\Saml2\Provider;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -77,7 +80,15 @@ class AppServiceProvider extends ServiceProvider
     protected function configureSaml2(): void
     {
         Event::listen(function (SocialiteWasCalled $event) {
-            $event->extendSocialite('saml2', Provider::class);
+            $event->extendSocialite('saml2', OptiGateSamlProvider::class);
+        });
+
+        RateLimiter::for('sso-callback', function (Request $request) {
+            return Limit::perMinute(10)->by($request->ip())->response(function () {
+                return redirect()
+                    ->route('saml.denied')
+                    ->with('saml.denial_reason', 'rate_limited');
+            });
         });
     }
 

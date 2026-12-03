@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Employee;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Facades\Log;
@@ -11,14 +12,14 @@ use SocialiteProviders\Saml2\User as Saml2User;
 /**
  * Resolves the unit bisnis (tenant) for a SAML-authenticated user.
  *
- * The Optigate assertion carries only the company NAME (verified against a
- * real assertion dump — no code or ID attribute), so the lookup is an exact,
- * trimmed, case-insensitive match on tenants.name. Tenants are never created
- * here; they come only from the Optigate API sync.
+ * Prioritizes immutable `company_id` SAML claim -> `tenants.optigate_company_id`,
+ * then trimmed case-insensitive `company` name -> `tenants.name`, then the
+ * linked/synced Employee's `tenant_id`.
  */
 class SamlTenantResolver
 {
-    /** The SAML attribute carrying the Optigate company name. */
+    protected const COMPANY_ID_ATTRIBUTE = 'company_id';
+
     protected const COMPANY_ATTRIBUTE = 'company';
 
     public const REASON_NO_COMPANY_DATA = 'no_company_data';
@@ -29,26 +30,57 @@ class SamlTenantResolver
 
     public const REASON_INACTIVE = 'inactive';
 
-    /**
-     * Platform-level bypass: this account may reach any unit bisnis without
-     * being tied to the company in the assertion. Single source of truth is
-     * User::isSuperAdmin() (flag or super_admin role) — the configured email
-     * only identifies which account the seeder provisions, never the check
-     * itself (Task 3 / ADR-0004 rule 7).
-     */
     public function canAccessAnyTenant(User $user): bool
     {
         return $user->isSuperAdmin();
     }
 
-    /**
-     * Resolve the tenant for a SAML assertion, or deny with a reason.
-     */
-    public function resolve(Saml2User $samlUser): SamlTenantResolution
+    public function resolve(Saml2User $samlUser, ?Employee $employee = null): SamlTenantResolution
     {
-        $companyName = $this->companyNameFrom($samlUser);
+        $companyId = $this->attributeFrom($samlUser, self::COMPANY_ID_ATTRIBUTE);
+        $companyName = $this->attributeFrom($samlUser, self::COMPANY_ATTRIBUTE);
 
-        if ($companyName === null) {
+        // Strategy 1: Match by immutable optigate_company_id when provided.
+        if ($companyId !== null) {
+            $tenant = Tenant::query()
+                ->where('optigate_company_id', $companyId)
+                ->first();
+
+            if ($tenant) {
+                return $this->checkTenantStatus($tenant, $samlUser, $companyId);
+            }
+        }
+
+        // Strategy 2: Match by company name (trimmed, case-insensitive).
+        if ($companyName !== null) {
+            $matches = Tenant::query()
+                ->whereRaw('LOWER(TRIM(name)) = LOWER(TRIM(?))', [$companyName])
+                ->get();
+
+            if ($matches->count() > 1) {
+                Log::error('SAML tenant resolution: multiple tenants match the company name.', [
+                    'name_id' => $samlUser->getId(),
+                    'company' => $companyName,
+                    'matched_tenant_ids' => $matches->pluck('id')->all(),
+                ]);
+
+                return SamlTenantResolution::denied(self::REASON_MULTIPLE_MATCHES);
+            }
+
+            if ($tenant = $matches->first()) {
+                return $this->checkTenantStatus($tenant, $samlUser, $companyName);
+            }
+        }
+
+        // Strategy 3: Fallback to the synced/linked employee's tenant_id.
+        if ($employee !== null && filled($employee->tenant_id)) {
+            $tenant = Tenant::query()->find($employee->tenant_id);
+            if ($tenant) {
+                return $this->checkTenantStatus($tenant, $samlUser, $employee->tenant_id);
+            }
+        }
+
+        if ($companyId === null && $companyName === null) {
             Log::warning('SAML tenant resolution: assertion carries no company data.', [
                 'name_id' => $samlUser->getId(),
             ]);
@@ -56,35 +88,21 @@ class SamlTenantResolver
             return SamlTenantResolution::denied(self::REASON_NO_COMPANY_DATA);
         }
 
-        $matches = Tenant::query()
-            ->whereRaw('LOWER(TRIM(name)) = LOWER(TRIM(?))', [$companyName])
-            ->get();
+        Log::warning('SAML tenant resolution: no tenant matches the company claim.', [
+            'name_id' => $samlUser->getId(),
+            'company_id' => $companyId,
+            'company' => $companyName,
+        ]);
 
-        if ($matches->count() > 1) {
-            Log::error('SAML tenant resolution: multiple tenants match the company name; refusing to pick one.', [
-                'name_id' => $samlUser->getId(),
-                'company' => $companyName,
-                'matched_tenant_ids' => $matches->pluck('id')->all(),
-            ]);
+        return SamlTenantResolution::denied(self::REASON_NO_MATCH);
+    }
 
-            return SamlTenantResolution::denied(self::REASON_MULTIPLE_MATCHES);
-        }
-
-        $tenant = $matches->first();
-
-        if (! $tenant) {
-            Log::warning('SAML tenant resolution: no tenant matches the company name.', [
-                'name_id' => $samlUser->getId(),
-                'company' => $companyName,
-            ]);
-
-            return SamlTenantResolution::denied(self::REASON_NO_MATCH);
-        }
-
+    protected function checkTenantStatus(Tenant $tenant, Saml2User $samlUser, string $identifier): SamlTenantResolution
+    {
         if (! $tenant->is_active || $tenant->deactivated_at !== null) {
             Log::warning('SAML tenant resolution: the matching tenant is inactive.', [
                 'name_id' => $samlUser->getId(),
-                'company' => $companyName,
+                'identifier' => $identifier,
                 'tenant_id' => $tenant->id,
             ]);
 
@@ -94,17 +112,14 @@ class SamlTenantResolver
         return SamlTenantResolution::found($tenant);
     }
 
-    /**
-     * First non-empty value of the company attribute, trimmed.
-     */
-    protected function companyNameFrom(Saml2User $samlUser): ?string
+    protected function attributeFrom(Saml2User $samlUser, string $name): ?string
     {
         foreach ($samlUser->getRaw() as $attribute) {
             if (! $attribute instanceof Attribute) {
                 continue;
             }
 
-            if (strcasecmp($attribute->getName(), self::COMPANY_ATTRIBUTE) !== 0) {
+            if (strcasecmp($attribute->getName(), $name) !== 0) {
                 continue;
             }
 

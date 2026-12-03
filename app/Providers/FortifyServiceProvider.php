@@ -3,8 +3,10 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -39,6 +41,30 @@ class FortifyServiceProvider extends ServiceProvider
     private function configureActions(): void
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
+
+        Fortify::authenticateUsing(function (Request $request) {
+            if (! config('auth.allow_local_login', true)) {
+                return null;
+            }
+
+            if (config('auth.mode', 'local') === 'sso'
+                && $request->query('local') !== '1'
+                && $request->input('local') !== '1') {
+                return null;
+            }
+
+            $user = User::query()->where('email', (string) $request->input(Fortify::username()))->first();
+
+            if (! $user || ! Hash::check((string) $request->input('password'), $user->password)) {
+                return null;
+            }
+
+            if ($user->is_active === false && ! $user->isSuperAdmin()) {
+                return null;
+            }
+
+            return $user;
+        });
     }
 
     /**
@@ -49,6 +75,12 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::loginView(fn (Request $request) => Inertia::render('auth/login', [
             'canResetPassword' => Features::enabled(Features::resetPasswords()),
             'status' => $request->session()->get('status'),
+            'authMode' => config('auth.mode', 'local'),
+            'isLocalBypass' => $request->query('local') === '1',
+            'ssoEnabled' => (bool) config('auth.sso.enabled', true)
+                && (filled(config('services.saml2.metadata')) || filled(config('services.saml2.acs'))),
+            'allowLocalLogin' => (bool) config('auth.allow_local_login', true),
+            'samlRedirectUrl' => route('saml.redirect'),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [

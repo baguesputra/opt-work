@@ -2,8 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SyncEmployeeFromGateJob;
 use App\Models\Employee;
+use App\Models\GateSyncSetting;
 use App\Models\User;
+use App\Services\Gate\GateClient;
+use App\Services\Gate\GateEmployeeSyncService;
 use App\Services\LoginLanding;
 use App\Services\LoginProvisioningService;
 use App\Services\SamlTenantResolver;
@@ -14,6 +18,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
+use Inertia\Inertia;
 use Laravel\Socialite\Facades\Socialite;
 use LightSaml\Binding\BindingFactory;
 use LightSaml\Context\Profile\MessageContext;
@@ -42,24 +47,22 @@ class SamlController extends Controller
     /**
      * Send the user to the identity provider (SP-initiated SSO).
      */
-    public function redirect(): SymfonyRedirect
+    public function redirect(Request $request): SymfonyRedirect|Response
     {
-        return $this->driver()->redirect();
+        $redirect = $this->driver()->redirect();
+
+        if ($request->header('X-Inertia')) {
+            return Inertia::location($redirect->getTargetUrl());
+        }
+
+        return $redirect;
     }
 
     /**
      * Consume the SAML response and log the user in.
-     *
-     * Accepts both SP-initiated responses (validated against the relay state
-     * stored in the session) and IdP-initiated responses (accepted only when
-     * no SP-initiated flow is in progress, and still validated by the
-     * signature, issuer and timestamp checks of the SAML provider itself).
      */
-    public function acs(): RedirectResponse
+    public function acs(GateClient $gate, GateEmployeeSyncService $employeeSync): RedirectResponse
     {
-        // Decided before resolving the user: the provider pulls the relay
-        // state out of the session while validating it, so the information is
-        // gone after the first resolution attempt.
         $stateless = ! $this->hasSpInitiatedState();
 
         try {
@@ -68,30 +71,31 @@ class SamlController extends Controller
                 : $this->samlUser();
         } catch (Throwable $exception) {
             Log::warning('SAML login failed.', [
-                'exception' => $exception,
+                'exception' => $exception->getMessage(),
             ]);
 
             return $this->loginFailure();
         }
 
-        $user = $this->loginUser($samlUser);
+        $result = $this->resolveAndLoginUser($samlUser, $gate, $employeeSync);
 
-        // A stale relay state from an abandoned SP-initiated flow must not
-        // make a later IdP-initiated response look state-forged.
+        if ($result instanceof RedirectResponse) {
+            return $result;
+        }
+
+        /** @var array{user: User, employee: Employee|null} $result */
+        $user = $result['user'];
+        $employee = $result['employee'];
+
         request()->session()->forget('state');
+        request()->session()->regenerate();
 
-        // Role-aware landing (one rule for every login path): platform
-        // accounts are never denied; a login with no active role ends the
-        // session before any tenant resolution.
         if (! $user->isSuperAdmin() && ! $user->roles()->exists()) {
             return $this->landing->deny('no_role');
         }
 
-        $resolution = $this->tenantResolver->resolve($samlUser);
+        $resolution = $this->tenantResolver->resolve($samlUser, $employee);
 
-        // Platform accounts are never denied: when their assertion matches a
-        // company they land straight on that dashboard, otherwise they pick a
-        // unit bisnis from the central admin panel.
         if ($this->tenantResolver->canAccessAnyTenant($user)) {
             if ($resolution->isFound()) {
                 $resolution->tenant->makeCurrent();
@@ -103,17 +107,12 @@ class SamlController extends Controller
         }
 
         if ($resolution->isDenied()) {
-            return redirect()
-                ->route('saml.denied')
-                ->with('saml.denial_reason', $resolution->denialReason);
+            return $this->landing->deny($resolution->denialReason);
         }
 
         $tenant = $resolution->tenant;
         $tenant->makeCurrent();
 
-        // The dashboard's tenant.access middleware compares the user's home
-        // tenant to the route tenant; the assertion is the source of truth at
-        // login, so persist it.
         $user->forceFill(['tenant_id' => $tenant->id])->save();
 
         $this->warnHomeTenantDrift($user);
@@ -122,11 +121,201 @@ class SamlController extends Controller
     }
 
     /**
-     * Q14 drift guard (ADR-0010): the home tenant follows the assertion while
-     * the employee link is global — when the login write leaves the two in
-     * different cabang, record a warning so the downstream breakage (role-write
-     * and tenant.access 403s) is diagnosable instead of silent. The link itself
-     * is never broken or re-pointed automatically.
+     * @return array{user: User, employee: Employee|null}|RedirectResponse
+     */
+    protected function resolveAndLoginUser(
+        Saml2User $samlUser,
+        GateClient $gate,
+        GateEmployeeSyncService $employeeSync,
+    ): array|RedirectResponse {
+        $ssoId = trim((string) ($samlUser->getId() ?? ''));
+        $email = $this->resolveEmail($samlUser);
+
+        if (! $email) {
+            Log::warning('SAML: no email found in assertion.', [
+                'id' => $ssoId,
+            ]);
+
+            return $this->landing->deny('no_company_data');
+        }
+
+        $optigateUserId = $this->resolveAttribute($samlUser, ['id', 'user_id']);
+        $nik = $this->resolveAttribute($samlUser, ['employee_id', 'nik']);
+        $phone = $this->resolveAttribute($samlUser, ['phone_number', 'whatsapp_number', 'phone']);
+        $displayName = trim((string) ($samlUser->getName() ?: $this->resolveAttribute($samlUser, ['name', 'displayName']) ?: $email));
+
+        $employee = $this->findEmployeeAcrossTenants($optigateUserId, $email, $nik);
+
+        $user = ($ssoId !== '' ? User::query()->where('sso_id', $ssoId)->first() : null)
+            ?? ($optigateUserId ? User::query()->where('optigate_user_id', $optigateUserId)->first() : null)
+            ?? User::query()->whereRaw('LOWER(email) = LOWER(?)', [$email])->first()
+            ?? ($employee?->user);
+
+        if ($user && ! $this->canLinkAccount($user, $ssoId !== '' ? $ssoId : $email)) {
+            Log::warning('SAML login refused: account linking guard.', [
+                'user_id' => $user->getKey(),
+                'auth_provider' => $user->auth_provider,
+            ]);
+
+            return $this->landing->deny('local_account_conflict');
+        }
+
+        $isPlatform = $this->isPlatformAccount($email);
+
+        // Jika karyawan belum ada secara lokal dan bukan akun platform, tarik JIT on-the-fly dari OptiGate API.
+        if (! $employee && ! $isPlatform && $gate->isConfigured()) {
+            $gateRow = $gate->findUserByEmail($email, 3.0);
+            if ($gateRow) {
+                $employee = $employeeSync->syncOneFromGateRow($gateRow);
+                $optigateUserId ??= isset($gateRow['id']) ? (string) $gateRow['id'] : null;
+            }
+        }
+
+        if (! $employee && ! $isPlatform) {
+            Log::warning('SAML login denied: email not found in local employees or Gate.', [
+                'email' => $email,
+            ]);
+
+            return $this->landing->deny('not_registered');
+        }
+
+        if ($employee !== null) {
+            if ($employee->isBanned()) {
+                return $this->landing->deny('banned');
+            }
+
+            if (! $employee->is_active && ! $isPlatform) {
+                return $this->landing->deny('inactive_account');
+            }
+        }
+
+        if (! $user) {
+            $user = User::create([
+                'name' => $employee?->nama_employee ?: $displayName,
+                'email' => $email,
+                'phone' => $employee?->number ?? $phone,
+                'sso_id' => $ssoId !== '' ? $ssoId : $email,
+                'optigate_user_id' => $optigateUserId ?? $employee?->optigate_user_id,
+                'auth_provider' => 'sso',
+                'password' => Hash::make(Str::random(64)),
+                'email_verified_at' => now(),
+                'employee_id' => $this->claimableEmployeeId($employee),
+                'tenant_id' => $employee?->tenant_id,
+                'is_active' => true,
+            ]);
+        } else {
+            if (! $user->is_active && ! $user->isSuperAdmin()) {
+                return $this->landing->deny('inactive_account');
+            }
+
+            $updates = [
+                'sso_id' => $user->sso_id ?: ($ssoId !== '' ? $ssoId : $email),
+                'optigate_user_id' => $user->optigate_user_id ?: ($optigateUserId ?? $employee?->optigate_user_id),
+                'auth_provider' => 'sso',
+                'name' => $employee?->nama_employee ?: ($displayName ?: $user->name),
+                'email_verified_at' => $user->email_verified_at ?? now(),
+            ];
+
+            if (blank($user->phone) && filled($employee?->number ?? $phone)) {
+                $updates['phone'] = $employee?->number ?? $phone;
+            }
+
+            if ($user->employee_id === null) {
+                $claimId = $this->claimableEmployeeId($employee, $user->getKey());
+                if ($claimId !== null) {
+                    $updates['employee_id'] = $claimId;
+                }
+            }
+
+            $user->forceFill($updates)->save();
+        }
+
+        // Role bootstrap (Opsi 1A): self-heal super_admin; karyawan Gate ter-link dapat role `karyawan`.
+        $this->provisioning->provision($user, assignEmployeeDefaultRole: true);
+
+        try {
+            if ($gate->isConfigured() && (GateSyncSetting::current()->jit_enabled ?? true)) {
+                SyncEmployeeFromGateJob::dispatch($user->getKey(), $user->email)->afterCommit();
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
+
+        Auth::login($user);
+
+        if ($nameId = $samlUser->getId()) {
+            request()->session()->put('saml.name_id', $nameId);
+        }
+
+        return [
+            'user' => $user->fresh(),
+            'employee' => $employee,
+        ];
+    }
+
+    protected function canLinkAccount(User $candidate, string $ssoId): bool
+    {
+        if ($this->isPlatformAccount($candidate->email)) {
+            return true;
+        }
+
+        if ($candidate->auth_provider === 'local' && ! $candidate->sso_id) {
+            return false;
+        }
+
+        return ! $candidate->sso_id || $candidate->sso_id === $ssoId;
+    }
+
+    protected function findEmployeeAcrossTenants(?string $optigateUserId, string $email, ?string $nik): ?Employee
+    {
+        if (filled($optigateUserId)) {
+            $match = Employee::withoutGlobalScopes()
+                ->where('optigate_user_id', $optigateUserId)
+                ->first();
+            if ($match) {
+                return $match;
+            }
+        }
+
+        $matchByEmail = Employee::withEmailAnyTenant($email);
+        if ($matchByEmail) {
+            return $matchByEmail;
+        }
+
+        if (filled($nik)) {
+            return Employee::withoutGlobalScopes()
+                ->where('nik_employee', $nik)
+                ->first();
+        }
+
+        return null;
+    }
+
+    protected function claimableEmployeeId(?Employee $employee, ?int $ignoreUserId = null): ?string
+    {
+        if (! $employee) {
+            return null;
+        }
+
+        $alreadyTaken = User::query()
+            ->where('employee_id', $employee->getKey())
+            ->when($ignoreUserId, fn ($q) => $q->whereKeyNot($ignoreUserId))
+            ->exists();
+
+        return $alreadyTaken ? null : (string) $employee->getKey();
+    }
+
+    protected function isPlatformAccount(string $email): bool
+    {
+        $configured = config('auth.super_admin_email');
+
+        return is_string($configured)
+            && $configured !== ''
+            && strcasecmp($configured, $email) === 0;
+    }
+
+    /**
+     * Q14 drift guard (ADR-0010).
      */
     private function warnHomeTenantDrift(User $user): void
     {
@@ -152,34 +341,52 @@ class SamlController extends Controller
     }
 
     /**
-     * Terminate the local session and start a single logout at the identity
-     * provider (SP-initiated SLO).
+     * Terminate local session and start SP-initiated SLO only for SSO sessions.
      */
     public function initiateLogout(Request $request): Response
     {
-        $nameId = $request->session()->get('saml.name_id');
+        $user = $request->user();
+        $nameId = $request->session()->get('saml.name_id') ?: $user?->sso_id;
+        $isSsoSession = ($user?->auth_provider === 'sso') || filled($nameId);
 
         $this->logoutLocally();
 
-        if (! $nameId) {
-            return redirect('/');
+        if (! $isSsoSession || ! $nameId || ! config('auth.sso.enabled', true)) {
+            return $this->postLogoutRedirect($request);
         }
 
         try {
-            return $this->driver()->logoutRequest($nameId);
+            $sloResponse = $this->driver()->logoutRequest($nameId);
+
+            if ($request->header('X-Inertia') && method_exists($sloResponse, 'getTargetUrl')) {
+                return Inertia::location($sloResponse->getTargetUrl());
+            }
+
+            return $sloResponse;
         } catch (Throwable $exception) {
             Log::warning('SAML single logout request failed.', [
-                'exception' => $exception,
+                'exception' => $exception->getMessage(),
             ]);
 
-            return redirect('/');
+            return $this->postLogoutRedirect($request);
         }
     }
 
+    protected function postLogoutRedirect(Request $request): Response
+    {
+        if (config('auth.mode', 'local') === 'sso') {
+            $gateDashboard = rtrim((string) config('services.gate.base_url', 'https://gate.appdutamall.com'), '/').'/dashboard';
+
+            return $request->header('X-Inertia')
+                ? Inertia::location($gateDashboard)
+                : redirect()->away($gateDashboard);
+        }
+
+        return redirect()->route('login')->with('status', 'Anda telah keluar.');
+    }
+
     /**
-     * Single logout service: answers an unsolicited logout request from the
-     * identity provider (IdP-initiated SLO), or completes a logout this
-     * service provider started (SP-initiated SLO).
+     * Single logout service: IdP-initiated SLO or finishing SP-initiated SLO.
      */
     public function sls(): Response
     {
@@ -193,25 +400,18 @@ class SamlController extends Controller
             return $this->driver()->logoutResponse();
         } catch (Throwable $exception) {
             Log::warning('SAML logout response failed.', [
-                'exception' => $exception,
+                'exception' => $exception->getMessage(),
             ]);
 
-            return redirect('/')->with('status', 'You have been logged out.');
+            return redirect()->route('login')->with('status', 'Anda telah keluar.');
         }
     }
 
-    /**
-     * Publish this service provider's SAML metadata for identity provider
-     * configuration.
-     */
     public function metadata(): Response
     {
         return $this->driver()->getServiceProviderMetadata();
     }
 
-    /**
-     * The configured Saml2 Socialite provider.
-     */
     protected function driver(): Provider
     {
         /** @var Provider $driver */
@@ -220,11 +420,6 @@ class SamlController extends Controller
         return $driver;
     }
 
-    /**
-     * Resolve the SAML user with relay state validation (SP-initiated).
-     *
-     * @throws Throwable
-     */
     protected function samlUser(): Saml2User
     {
         $user = $this->driver()->user();
@@ -234,11 +429,6 @@ class SamlController extends Controller
         return $user;
     }
 
-    /**
-     * Resolve the SAML user without relay state validation (IdP-initiated).
-     *
-     * @throws Throwable
-     */
     protected function statelessSamlUser(): Saml2User
     {
         $user = $this->driver()->stateless()->user();
@@ -248,95 +438,23 @@ class SamlController extends Controller
         return $user;
     }
 
-    /**
-     * Whether this session has an SP-initiated SAML flow in progress.
-     */
     protected function hasSpInitiatedState(): bool
     {
         return (bool) request()->session()->get('state');
     }
 
-    /**
-     * Find or create the local account for a SAML-authenticated identity and
-     * log them in.
-     *
-     * @throws LightSamlException
-     */
-    protected function loginUser(Saml2User $samlUser): User
-    {
-        // Log raw attributes in debug mode so we can inspect what the IdP sends.
-        Log::debug('SAML assertion received.', [
-            'id' => $samlUser->getId(),
-            'name' => $samlUser->getName(),
-            'email' => $samlUser->getEmail(),
-            'attributes' => $samlUser->getRaw(),
-        ]);
-
-        $email = $this->resolveEmail($samlUser);
-
-        if (! $email) {
-            Log::warning('SAML: no email found in assertion.', [
-                'id' => $samlUser->getId(),
-                'attributes' => $samlUser->getRaw(),
-            ]);
-
-            throw new LightSamlException('The identity provider did not return an email address.');
-        }
-
-        $user = User::query()->firstOrNew(['email' => $email]);
-
-        if (! $user->exists) {
-            $user->forceFill([
-                'name' => $samlUser->getName() ?: $email,
-                'email' => $email,
-                // SAML accounts authenticate through the identity provider, so
-                // an unguessable password keeps the column satisfied while
-                // making password login impossible.
-                'password' => Hash::make(Str::random(64)),
-                'email_verified_at' => now(),
-            ])->save();
-        }
-
-        // Role bootstrap: the platform account is self-healed (super_admin
-        // role + flag + karyawan link) and every other role-less, unlinked
-        // account gets the zero-permission guest role — before the login, so
-        // the role-aware landing gate below sees the provisioned state
-        // (`.scratch/guest-role`).
-        $this->provisioning->provision($user);
-
-        Auth::login($user);
-
-        // Remember the NameID so SP-initiated single logout can address the
-        // identity provider after the local session is gone.
-        if ($nameId = $samlUser->getId()) {
-            request()->session()->put('saml.name_id', $nameId);
-        }
-
-        return $user;
-    }
-
-    /**
-     * Resolve an email address from the SAML assertion using multiple strategies:
-     *
-     *  1. Standard attribute map (ClaimTypes, OASIS URIs) via getEmail().
-     *  2. The NameID, if it looks like an email address.
-     *  3. A first-pass scan of every raw attribute value that looks like an email.
-     */
     protected function resolveEmail(Saml2User $samlUser): ?string
     {
-        // Strategy 1 – standard mapped attributes.
         if ($email = $samlUser->getEmail()) {
-            return $email;
+            return trim($email);
         }
 
-        // Strategy 2 – NameID that happens to be an email address.
         if ($id = $samlUser->getId()) {
             if (filter_var($id, FILTER_VALIDATE_EMAIL)) {
-                return $id;
+                return trim($id);
             }
         }
 
-        // Strategy 3 – brute-force scan of every raw attribute value.
         foreach ($samlUser->getRaw() as $attribute) {
             if (! $attribute instanceof Attribute) {
                 continue;
@@ -344,7 +462,7 @@ class SamlController extends Controller
 
             foreach ($attribute->getAllAttributeValues() as $value) {
                 if (filter_var($value, FILTER_VALIDATE_EMAIL)) {
-                    return $value;
+                    return trim((string) $value);
                 }
             }
         }
@@ -353,8 +471,30 @@ class SamlController extends Controller
     }
 
     /**
-     * Terminate the local session.
+     * @param  list<string>  $names
      */
+    protected function resolveAttribute(Saml2User $samlUser, array $names): ?string
+    {
+        foreach ($samlUser->getRaw() as $attribute) {
+            if (! $attribute instanceof Attribute) {
+                continue;
+            }
+
+            foreach ($names as $candidate) {
+                if (strcasecmp($attribute->getName(), $candidate) === 0) {
+                    foreach ($attribute->getAllAttributeValues() as $value) {
+                        $trimmed = trim((string) $value);
+                        if ($trimmed !== '') {
+                            return $trimmed;
+                        }
+                    }
+                }
+            }
+        }
+
+        return null;
+    }
+
     protected function logoutLocally(): void
     {
         Auth::logout();
@@ -364,29 +504,21 @@ class SamlController extends Controller
         request()->session()->regenerateToken();
     }
 
-    /**
-     * Finish a logout this service provider initiated: validate the identity
-     * provider's LogoutResponse and land back on the root, where the closed
-     * identity provider session yields a fresh login instead of a re-login.
-     */
     protected function finishInitiatedLogout(): RedirectResponse
     {
         try {
             $this->validateLogoutResponse($this->receiveLogoutResponse());
-
             $this->logoutLocally();
         } catch (Throwable $exception) {
             Log::warning('SAML logout response rejected.', [
-                'exception' => $exception,
+                'exception' => $exception->getMessage(),
             ]);
         }
 
-        return redirect('/')->with('status', 'You have been logged out.');
+        return redirect()->route('login')->with('status', 'Anda telah keluar.');
     }
 
     /**
-     * Deserialize the LogoutResponse delivered to the single logout service.
-     *
      * @throws LightSamlException
      */
     protected function receiveLogoutResponse(): LogoutResponse
@@ -413,8 +545,6 @@ class SamlController extends Controller
     }
 
     /**
-     * Validate a LogoutResponse against the configured identity provider.
-     *
      * @throws Throwable
      */
     protected function validateLogoutResponse(LogoutResponse $logoutResponse): void
@@ -431,10 +561,12 @@ class SamlController extends Controller
             throw new LightSamlValidationException('The logout response issuer did not match the identity provider.');
         }
 
-        // The portal registers 'saml/logout' as its SLS while metadata-based
-        // setups advertise 'saml/sls'; either is a valid destination here.
         if ($destination = $logoutResponse->getDestination()) {
-            $validDestinations = [URL::to('saml/sls'), URL::to('saml/logout')];
+            $validDestinations = [
+                URL::to('saml/sls'),
+                URL::to('saml/logout'),
+                URL::to('auth/sso/slo'),
+            ];
 
             if (! in_array($destination, $validDestinations, true)) {
                 throw new LightSamlValidationException('The logout response destination did not match this service provider.');
@@ -445,8 +577,6 @@ class SamlController extends Controller
     }
 
     /**
-     * Verify the LogoutResponse signature with an identity provider key.
-     *
      * @throws InvalidSignatureException
      */
     protected function validateLogoutResponseSignature(LogoutResponse $logoutResponse): void
@@ -481,13 +611,14 @@ class SamlController extends Controller
         throw new InvalidSignatureException('The signature of the logout response could not be verified');
     }
 
-    /**
-     * Bounce back to the root (which re-initiates SSO) with a generic,
-     * user-safe message.
-     */
     protected function loginFailure(): RedirectResponse
     {
-        return redirect('/')
-            ->withErrors(['saml' => 'Sign-in with your organization account failed. Please try again.']);
+        if (config('auth.mode', 'local') !== 'sso' && config('auth.allow_local_login', true)) {
+            return redirect()->route('login')
+                ->withErrors(['saml' => 'Login melalui SSO OptiGate gagal. Silakan coba lagi atau gunakan login lokal.']);
+        }
+
+        return redirect()->route('saml.denied')
+            ->with('saml.denial_reason', 'sso_failed');
     }
 }

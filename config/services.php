@@ -10,43 +10,65 @@ return [
     |--------------------------------------------------------------------------
     |
     | This file is for storing the credentials for third party services such
-    | as Resend, Postmark, AWS, and more. This file provides the de facto
+    | as Resend, Postmark, AWS and more. This file provides the de facto
     | location for this type of information, allowing packages to have a
     | conventional file to locate the various service credentials.
     |
     */
 
+    'gate' => [
+        'base_url' => env('GATE_BASE_URL', env('WEB_PORTAL_URL', 'https://gate.appdutamall.com')),
+        'token' => env('GATE_TOKEN') ?: env('WEB_PORTAL_TOKEN'),
+        'timeout' => (float) env('GATE_TIMEOUT', 15),
+        'verify' => env('GATE_VERIFY_SSL', env('WEB_PORTAL_VERIFY_SSL', true)),
+        // Fallback tanpa cron. Production yang sudah punya cron sebaiknya false.
+        'pacu_enabled' => filter_var(env('GATE_PACU_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
+    ],
+
     'optigate_portal' => [
-        'url' => env('WEB_PORTAL_URL'),
-        'token' => env('WEB_PORTAL_TOKEN'),
-        'verify' => filter_var(env('WEB_PORTAL_VERIFY_SSL', true), FILTER_VALIDATE_BOOLEAN),
+        'url' => env('WEB_PORTAL_URL', env('GATE_BASE_URL', 'https://gate.appdutamall.com')),
+        'token' => env('WEB_PORTAL_TOKEN') ?: env('GATE_TOKEN'),
+        'verify' => filter_var(env('WEB_PORTAL_VERIFY_SSL', env('GATE_VERIFY_SSL', true)), FILTER_VALIDATE_BOOLEAN),
     ],
 
     'saml2' => [
-        // Static IdP configuration — no live HTTP fetch needed at runtime.
-        // Using env values avoids the cURL SSL error that occurred when
-        // fetching the metadata URL from gate.appdutamall.com.
-        'metadata' => null,
-        'entityid' => env('SAML_IDP_ENTITYID'),
-        'certificate' => env('SAML_X509_CERT'),
-        'acs' => env('SAML_SSO_URL'),
-        'slo' => env('SAML_SLO_URL'),
+        // Prefer SAML_METADATA_URL unless static X.509 certificate + SSO URL are both supplied.
+        // SocialiteProviders\Saml2 checks `acs` before `metadata`, so keep `acs` null when cert is absent.
+        'metadata' => env('SAML_METADATA_URL') ?: null,
+        'entityid' => env('SAML_IDP_ENTITYID') ?: env('SAML_METADATA_URL'),
+        'certificate' => env('SAML_X509_CERT') ?: env('SAML_IDP_CERT'),
+        'acs' => (env('SAML_X509_CERT') ?: env('SAML_IDP_CERT'))
+            ? (env('SAML_SSO_URL') ?: env('SAML_IDP_SSO_URL'))
+            : null,
+        'slo' => env('SAML_SLO_URL') ?: env('SAML_IDP_SLO_URL'),
 
         /*
         | Service provider (this application) endpoints.
         |
-        | The assertion consumer service serves both HTTP-POST assertions and
-        | HTTP-Redirect assertions, so SAML messages are accepted regardless
-        | of which binding the identity provider chooses.
-        |
-        | sp_entityid must match exactly what is registered in the Identity Provider portal.
+        | sp_entityid & sp_acs must match what is registered in OptiGate portal.
         */
-        'sp_entityid' => env('SAML_SP_ENTITYID'),
-        'sp_acs' => env('SAML_SP_ACS', 'saml/acs'),
-        'sp_sls' => 'saml/logout',
+        'sp_entityid' => env('SAML_SP_ENTITYID')
+            ?: env('SAML_SPENTITY_ID')
+            ?: rtrim((string) env('APP_URL', 'http://localhost:8003'), '/').'/saml/metadata',
+        'sp_acs' => env('SAML_SP_ACS') ?: env('SAML_SP_ACS_URL', 'saml/acs'),
+        'sp_sls' => env('SAML_SP_SLS') ?: env('SAML_SP_SLS_URL', 'saml/sls'),
+        'sp_name_id_format' => env('SAML_NAME_ID_FORMAT', 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress'),
+        'sp_sign_assertions' => filter_var(env('SAML_SP_SIGN_ASSERTIONS', false), FILTER_VALIDATE_BOOLEAN),
+        'sp_certificate' => env('SAML_SP_CERT'),
+        'sp_private_key' => env('SAML_SP_PRIVATE_KEY'),
+        'sp_private_key_passphrase' => env('SAML_SP_PRIVATE_KEY_PASSPHRASE'),
 
         // Both ACS bindings are advertised; initiate with HTTP-Redirect.
         'sp_default_binding_method' => SamlConstants::BINDING_SAML2_HTTP_REDIRECT,
+
+        'validation' => [
+            'clock_skew' => (int) env('SAML_CLOCK_SKEW', 600),
+        ],
+
+        'attribute_map' => [
+            'email' => ['email', 'mail', 'userPrincipalName'],
+            'name' => ['name', 'displayName', 'cn', 'givenName'],
+        ],
     ],
 
 ];
