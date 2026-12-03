@@ -187,462 +187,372 @@ export default function WhatsApp({ configured, session }: Props) {
         <>
             <Head title="Gateway WhatsApp" />
 
-            <div className="relative">
-                <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
-                >
-                    <div className="absolute -top-32 -right-32 h-96 w-96 rounded-full bg-gradient-to-br from-brand/10 to-brand-strong/10 blur-3xl" />
-                    <div className="absolute -bottom-32 -left-32 h-96 w-96 rounded-full bg-gradient-to-br from-info/10 to-brand/10 blur-3xl" />
-                </div>
-
-                <div className="space-y-6">
-                    <div
-                        className={`relative overflow-hidden rounded-4xl border border-border bg-gradient-to-br shadow-glass-deep ${meta.from} ${meta.to} p-px`}
-                    >
-                        <div className="relative rounded-[calc(1.75rem-1px)] bg-surface/70 p-6 backdrop-blur-xl sm:p-10">
-                            <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-                                <div className="flex items-center gap-5">
-                                    <div className="relative">
-                                        <div
-                                            aria-hidden="true"
-                                            className="absolute inset-0 rounded-3xl bg-gradient-to-br from-brand/30 to-brand-strong/30 blur-xl"
-                                        />
-                                        <div className="relative flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-brand to-brand-strong text-on-brand shadow-glow-brand">
-                                            <Icon
-                                                aria-hidden="true"
-                                                className={`h-8 w-8 ${session?.status === 'starting' ? 'animate-spin' : ''}`}
-                                            />
-                                        </div>
-                                    </div>
-                                    <div>
-                                        <h2 className="text-2xl font-bold tracking-tight">
-                                            Gateway WhatsApp
-                                        </h2>
-                                        <p className="text-sm text-ink-muted">
-                                            Sesi pengirim WhatsApp unit bisnis
-                                        </p>
-                                    </div>
-                                </div>
-
-                                <div
-                                    role="status"
-                                    aria-live="polite"
-                                    aria-atomic="true"
-                                >
-                                    <Badge className="border-border bg-surface-raised/70 px-3 py-1.5 text-sm font-medium text-ink backdrop-blur">
-                                        <Icon
-                                            aria-hidden="true"
-                                            className="h-3.5 w-3.5"
-                                        />
-                                        {meta.label}
-                                    </Badge>
-                                </div>
+            <div className="space-y-6">
+                <div className="rounded-xl border border-border bg-card p-6 shadow-card">
+                    <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="flex items-center gap-4">
+                            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand-soft text-brand">
+                                <Icon
+                                    aria-hidden="true"
+                                    className={`size-6 ${session?.status === 'starting' ? 'animate-spin' : ''}`}
+                                />
                             </div>
-
-                            <div className="mt-8">
-                                <div className="mb-3 flex items-center justify-between text-xs font-medium tracking-wide text-ink-muted uppercase">
-                                    <span>Progres aktivasi</span>
-                                    <span className="font-mono">
-                                        {progress}%
-                                    </span>
-                                </div>
-                                <div
-                                    role="progressbar"
-                                    aria-label="Progres aktivasi gateway WhatsApp"
-                                    aria-valuemin={0}
-                                    aria-valuemax={100}
-                                    aria-valuenow={progress}
-                                    className="h-2 w-full overflow-hidden rounded-full bg-surface-raised"
-                                >
-                                    <div
-                                        className="h-full rounded-full bg-gradient-to-r from-brand to-brand-strong transition-all duration-500"
-                                        style={{ width: `${progress}%` }}
-                                    />
-                                </div>
-
-                                <ol className="mt-4 grid gap-3 sm:grid-cols-3">
-                                    {steps.map((step, index) => (
-                                        <li
-                                            key={step.label}
-                                            className={`rounded-3xl border p-3 ${
-                                                step.done
-                                                    ? 'border-success/30 bg-success-subtle/60'
-                                                    : 'border-border bg-surface-raised/60'
-                                            }`}
-                                        >
-                                            <div className="flex items-center gap-2">
-                                                <div
-                                                    aria-hidden="true"
-                                                    className={`flex h-7 w-7 items-center justify-center rounded-xl text-xs font-bold ${
-                                                        step.done
-                                                            ? 'bg-success text-on-brand'
-                                                            : 'border border-border bg-surface text-ink-muted'
-                                                    }`}
-                                                >
-                                                    {index + 1}
-                                                </div>
-                                                <span
-                                                    className={`text-sm ${
-                                                        step.done
-                                                            ? 'font-medium text-ink'
-                                                            : 'text-ink-muted'
-                                                    }`}
-                                                >
-                                                    {step.label}
-                                                    {step.done
-                                                        ? ' · selesai'
-                                                        : ' · belum'}
-                                                </span>
-                                            </div>
-                                        </li>
-                                    ))}
-                                </ol>
+                            <div>
+                                <h2 className="text-lg font-bold tracking-tight text-ink">
+                                    Gateway WhatsApp
+                                </h2>
+                                <p className="text-sm text-ink-muted">
+                                    Sesi pengirim WhatsApp unit bisnis
+                                </p>
                             </div>
+                        </div>
 
-                            {session && (
-                                <dl className="mt-8 grid gap-3 sm:grid-cols-3">
-                                    {[
-                                        {
-                                            k: 'Nomor',
-                                            v: formatPhone(
-                                                session.phone_number,
-                                            ),
-                                        },
-                                        {
-                                            k: 'Terakhir tersambung',
-                                            v: formatWhen(
-                                                session.last_connected_at,
-                                            ),
-                                        },
-                                        {
-                                            k: 'Disinkronkan',
-                                            v: formatWhen(
-                                                session.last_synced_at,
-                                            ),
-                                        },
-                                    ].map((item) => (
-                                        <div
-                                            key={item.k}
-                                            className="rounded-3xl border border-border bg-surface-raised/60 p-4 backdrop-blur"
-                                        >
-                                            <dt className="text-[11px] tracking-wider text-ink-muted uppercase">
-                                                {item.k}
-                                            </dt>
-                                            <dd className="mt-1 font-mono font-semibold break-words">
-                                                {item.v}
-                                            </dd>
-                                        </div>
-                                    ))}
-                                </dl>
-                            )}
+                        <div role="status" aria-live="polite" aria-atomic="true">
+                            <Badge variant="outline" className="px-3 py-1 text-xs font-semibold text-ink">
+                                <Icon aria-hidden="true" className="size-3.5" />
+                                {meta.label}
+                            </Badge>
                         </div>
                     </div>
 
-                    {flash?.success && (
-                        <Alert role="status">
-                            <AlertDescription>{flash.success}</AlertDescription>
-                        </Alert>
-                    )}
-                    {flash?.error && (
-                        <Alert variant="destructive" role="alert">
-                            <AlertDescription>{flash.error}</AlertDescription>
-                        </Alert>
-                    )}
-                    {!configured && (
-                        <Alert variant="destructive" role="alert">
-                            <AlertDescription>
-                                WAHA belum dikonfigurasi{' '}
-                                <code className="rounded bg-surface-raised px-1 py-0.5 text-xs">
-                                    WAHA_URL
-                                </code>{' '}
-                                di <code className="text-xs">.env</code>
-                            </AlertDescription>
-                        </Alert>
-                    )}
+                    <div className="mt-6">
+                        <div className="mb-2 flex items-center justify-between text-xs font-semibold tracking-wide text-ink-muted uppercase">
+                            <span>Progres aktivasi</span>
+                            <span className="font-mono tabular-nums">{progress}%</span>
+                        </div>
+                        <div
+                            role="progressbar"
+                            aria-label="Progres aktivasi gateway WhatsApp"
+                            aria-valuemin={0}
+                            aria-valuemax={100}
+                            aria-valuenow={progress}
+                            className="h-2 w-full overflow-hidden rounded-full bg-surface-sunken"
+                        >
+                            <div
+                                className="h-full rounded-full bg-[#2563EB] transition-[width] duration-300"
+                                style={{ width: `${progress}%` }}
+                            />
+                        </div>
 
-                    {canManage && (
-                        <div className="grid gap-6 lg:grid-cols-2">
-                            <div className="relative overflow-hidden rounded-3xl border border-border bg-surface/70 p-6 shadow-glass backdrop-blur-xl">
-                                <div
-                                    aria-hidden="true"
-                                    className="absolute -top-10 -right-10 h-40 w-40 rounded-full bg-gradient-to-br from-brand/15 to-brand-strong/15 blur-2xl"
-                                />
-                                <div className="relative">
-                                    <div className="mb-4 flex items-center gap-2">
-                                        <Smartphone
+                        <ol className="mt-4 grid gap-3 sm:grid-cols-3">
+                            {steps.map((step, index) => (
+                                <li
+                                    key={step.label}
+                                    className={`rounded-lg border p-3 ${
+                                        step.done
+                                            ? 'border-emerald-200 bg-success-subtle/60 dark:border-emerald-500/30'
+                                            : 'border-border bg-surface-raised'
+                                    }`}
+                                >
+                                    <div className="flex items-center gap-2.5">
+                                        <div
                                             aria-hidden="true"
-                                            className="h-4 w-4 text-brand"
-                                        />
-                                        <h3 className="font-semibold">
-                                            Nomor Pengirim
-                                        </h3>
+                                            className={`flex size-6 items-center justify-center rounded-md text-xs font-bold ${
+                                                step.done
+                                                    ? 'bg-emerald-600 text-white'
+                                                    : 'border border-border bg-card text-ink-muted'
+                                            }`}
+                                        >
+                                            {index + 1}
+                                        </div>
+                                        <span
+                                            className={`text-xs ${
+                                                step.done
+                                                    ? 'font-semibold text-ink'
+                                                    : 'text-ink-muted'
+                                            }`}
+                                        >
+                                            {step.label}
+                                            {step.done ? ' · selesai' : ' · belum'}
+                                        </span>
                                     </div>
+                                </li>
+                            ))}
+                        </ol>
+                    </div>
 
-                                    <Form
-                                        {...WhatsAppController.store.form()}
-                                        options={{ preserveScroll: true }}
-                                        resetOnSuccess
-                                    >
-                                        {({ errors, processing }) => (
-                                            <div className="space-y-4">
-                                                <div>
-                                                    <Label htmlFor="phone_number">
-                                                        Nomor WhatsApp
-                                                    </Label>
-                                                    <Input
-                                                        id="phone_number"
-                                                        name="phone_number"
-                                                        key={`phone-${session?.phone_number ?? 'empty'}`}
-                                                        defaultValue={
-                                                            session?.phone_number ??
-                                                            ''
-                                                        }
-                                                        placeholder="+62 812 3456 7890"
-                                                        autoComplete="tel"
-                                                        inputMode="tel"
-                                                        className="mt-2 h-12 w-full rounded-2xl border-border bg-surface-raised/60 backdrop-blur"
-                                                    />
-                                                    <InputError
-                                                        message={
-                                                            errors.phone_number
-                                                        }
-                                                    />
-                                                    {!session && (
-                                                        <p className="mt-2 text-xs text-ink-muted">
-                                                            Nomor dicatat
-                                                            sebagai rencana;
-                                                            nomor asli terisi
-                                                            setelah pairing.
-                                                        </p>
-                                                    )}
-                                                </div>
-                                                <Button
-                                                    disabled={processing}
-                                                    className="h-12 w-full rounded-2xl bg-gradient-to-r from-brand to-brand-strong text-on-brand shadow-glow-brand transition-transform hover:scale-[1.01] active:scale-[0.99]"
-                                                >
-                                                    {processing ? (
-                                                        <Loader2
-                                                            aria-hidden="true"
-                                                            className="mr-2 h-4 w-4 animate-spin"
-                                                        />
-                                                    ) : (
-                                                        <Zap
-                                                            aria-hidden="true"
-                                                            className="mr-2 h-4 w-4"
-                                                        />
-                                                    )}
-                                                    {processing
-                                                        ? 'Menyimpan...'
-                                                        : session
-                                                          ? 'Simpan nomor'
-                                                          : 'Daftarkan nomor'}
-                                                </Button>
-                                            </div>
-                                        )}
-                                    </Form>
+                    {session && (
+                        <dl className="mt-6 grid gap-3 sm:grid-cols-3">
+                            {[
+                                {
+                                    k: 'Nomor',
+                                    v: formatPhone(session.phone_number),
+                                },
+                                {
+                                    k: 'Terakhir tersambung',
+                                    v: formatWhen(session.last_connected_at),
+                                },
+                                {
+                                    k: 'Disinkronkan',
+                                    v: formatWhen(session.last_synced_at),
+                                },
+                            ].map((item) => (
+                                <div
+                                    key={item.k}
+                                    className="rounded-lg border border-border bg-surface-raised p-3.5"
+                                >
+                                    <dt className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                        {item.k}
+                                    </dt>
+                                    <dd className="mt-1 font-mono text-sm font-semibold break-words text-ink">
+                                        {item.v}
+                                    </dd>
                                 </div>
+                            ))}
+                        </dl>
+                    )}
+                </div>
+
+                {flash?.success && (
+                    <Alert role="status">
+                        <AlertDescription>{flash.success}</AlertDescription>
+                    </Alert>
+                )}
+                {flash?.error && (
+                    <Alert variant="destructive" role="alert">
+                        <AlertDescription>{flash.error}</AlertDescription>
+                    </Alert>
+                )}
+                {!configured && (
+                    <Alert variant="destructive" role="alert">
+                        <AlertDescription>
+                            WAHA belum dikonfigurasi{' '}
+                            <code className="rounded bg-surface-raised px-1 py-0.5 text-xs">
+                                WAHA_URL
+                            </code>{' '}
+                            di <code className="text-xs">.env</code>
+                        </AlertDescription>
+                    </Alert>
+                )}
+
+                {canManage && (
+                    <div className="grid gap-6 lg:grid-cols-2">
+                        <div className="rounded-xl border border-border bg-card p-6 shadow-card">
+                            <div className="mb-4 flex items-center gap-2">
+                                <Smartphone
+                                    aria-hidden="true"
+                                    className="size-4 text-brand"
+                                />
+                                <h3 className="text-sm font-semibold text-ink">
+                                    Nomor Pengirim
+                                </h3>
                             </div>
 
-                            <div className="relative overflow-hidden rounded-3xl border border-border bg-surface/70 p-6 shadow-glass backdrop-blur-xl">
-                                <div
-                                    aria-hidden="true"
-                                    className="absolute -bottom-10 -left-10 h-40 w-40 rounded-full bg-gradient-to-br from-info/15 to-brand/15 blur-2xl"
-                                />
-                                <div className="relative">
-                                    <h3 className="mb-4 font-semibold">
-                                        Kontrol Sesi
-                                    </h3>
-                                    <div className="grid gap-3 sm:grid-cols-3">
-                                        <Form
-                                            {...WhatsAppController.start.form()}
-                                            options={{ preserveScroll: true }}
-                                        >
-                                            {({ processing }) => (
-                                                <Button
-                                                    variant="secondary"
-                                                    disabled={
-                                                        processing ||
-                                                        !configured
-                                                    }
-                                                    title={startDisabledReason}
-                                                    className="h-12 w-full rounded-2xl border-border bg-surface-raised/80 backdrop-blur"
-                                                >
-                                                    {processing ? (
-                                                        <Loader2
-                                                            aria-hidden="true"
-                                                            className="mr-2 h-4 w-4 animate-spin"
-                                                        />
-                                                    ) : (
-                                                        <Power
-                                                            aria-hidden="true"
-                                                            className="mr-2 h-4 w-4"
-                                                        />
-                                                    )}
-                                                    {processing
-                                                        ? 'Memulai...'
-                                                        : 'Mulai sesi'}
-                                                </Button>
+                            <Form
+                                {...WhatsAppController.store.form()}
+                                options={{ preserveScroll: true }}
+                                resetOnSuccess
+                            >
+                                {({ errors, processing }) => (
+                                    <div className="space-y-4">
+                                        <div>
+                                            <Label htmlFor="phone_number">
+                                                Nomor WhatsApp
+                                            </Label>
+                                            <Input
+                                                id="phone_number"
+                                                name="phone_number"
+                                                key={`phone-${session?.phone_number ?? 'empty'}`}
+                                                defaultValue={session?.phone_number ?? ''}
+                                                placeholder="+62 812 3456 7890"
+                                                autoComplete="tel"
+                                                inputMode="tel"
+                                                className="mt-2 h-9.5 w-full"
+                                            />
+                                            <InputError message={errors.phone_number} />
+                                            {!session && (
+                                                <p className="mt-2 text-xs text-ink-muted">
+                                                    Nomor dicatat sebagai rencana; nomor asli terisi setelah pairing.
+                                                </p>
                                             )}
-                                        </Form>
-                                        <Form
-                                            {...WhatsAppController.stop.form()}
-                                            options={{ preserveScroll: true }}
+                                        </div>
+                                        <Button
+                                            disabled={processing}
+                                            className="h-9.5 w-full"
                                         >
-                                            {({ processing }) => (
-                                                <Button
-                                                    variant="destructive"
-                                                    disabled={
-                                                        processing ||
-                                                        !configured
-                                                    }
-                                                    title={startDisabledReason}
-                                                    className="h-12 w-full rounded-2xl"
-                                                >
-                                                    {processing ? (
-                                                        <Loader2
-                                                            aria-hidden="true"
-                                                            className="mr-2 h-4 w-4 animate-spin"
-                                                        />
-                                                    ) : (
-                                                        <PowerOff
-                                                            aria-hidden="true"
-                                                            className="mr-2 h-4 w-4"
-                                                        />
-                                                    )}
-                                                    {processing
-                                                        ? 'Memutuskan...'
-                                                        : 'Putuskan sesi'}
-                                                </Button>
+                                            {processing ? (
+                                                <Loader2
+                                                    aria-hidden="true"
+                                                    className="size-4 animate-spin"
+                                                />
+                                            ) : (
+                                                <Zap
+                                                    aria-hidden="true"
+                                                    className="size-4"
+                                                />
                                             )}
-                                        </Form>
+                                            {processing
+                                                ? 'Menyimpan...'
+                                                : session
+                                                  ? 'Simpan nomor'
+                                                  : 'Daftarkan nomor'}
+                                        </Button>
+                                    </div>
+                                )}
+                            </Form>
+                        </div>
+
+                        <div className="rounded-xl border border-border bg-card p-6 shadow-card">
+                            <h3 className="mb-4 text-sm font-semibold text-ink">
+                                Kontrol Sesi
+                            </h3>
+                            <div className="grid gap-2.5 sm:grid-cols-3">
+                                <Form
+                                    {...WhatsAppController.start.form()}
+                                    options={{ preserveScroll: true }}
+                                >
+                                    {({ processing }) => (
                                         <Button
                                             variant="outline"
-                                            disabled={!configured || !session}
-                                            title={qrDisabledReason}
-                                            onClick={() => {
-                                                setQrOpen(true);
-                                                if (!qrSrc) void fetchQr();
-                                            }}
-                                            className="h-12 w-full rounded-2xl border-border bg-surface-raised/80 backdrop-blur"
+                                            disabled={processing || !configured}
+                                            title={startDisabledReason}
+                                            className="h-9.5 w-full"
                                         >
-                                            <QrCode
-                                                aria-hidden="true"
-                                                className="mr-2 h-4 w-4"
-                                            />
-                                            Tampilkan QR
-                                        </Button>
-                                    </div>
-                                    <p className="mt-4 text-xs text-ink-muted">
-                                        {qrDisabledReason
-                                            ? `QR nonaktif: ${qrDisabledReason}.`
-                                            : 'Buka QR lalu pindai dari WhatsApp → Perangkat tertaut → Tautkan perangkat.'}
-                                    </p>
-                                </div>
-                            </div>
-                        </div>
-                    )}
-
-                    <Dialog open={qrOpen} onOpenChange={setQrOpen}>
-                        <DialogContent className="max-w-lg rounded-3xl border-border bg-surface/85 backdrop-blur-2xl">
-                            <DialogHeader>
-                                <DialogTitle className="text-xl">
-                                    Pindai QR WhatsApp
-                                </DialogTitle>
-                                <DialogDescription>
-                                    Buka WhatsApp → Perangkat tertaut → Tautkan
-                                    perangkat
-                                </DialogDescription>
-                            </DialogHeader>
-
-                            <div className="flex flex-col items-center gap-5 py-4">
-                                {qrLoading && !qrSrc && (
-                                    <Loader2
-                                        aria-hidden="true"
-                                        className="h-8 w-8 animate-spin text-ink-muted"
-                                    />
-                                )}
-                                {qrError && !qrSrc && (
-                                    <p
-                                        role="alert"
-                                        className="text-sm text-destructive"
-                                    >
-                                        {qrError}
-                                    </p>
-                                )}
-                                {qrSrc && (
-                                    <div className="relative rounded-3xl bg-surface p-4 shadow-glass-deep">
-                                        <img
-                                            src={qrSrc}
-                                            alt="Kode QR untuk menautkan sesi WhatsApp"
-                                            className="h-72 w-72"
-                                        />
-                                        <div className="pointer-events-none absolute inset-0 rounded-3xl ring-1 ring-border" />
-                                    </div>
-                                )}
-
-                                <div className="flex flex-wrap items-center justify-center gap-2">
-                                    <Button
-                                        variant="ghost"
-                                        onClick={() => void fetchQr()}
-                                        disabled={qrLoading}
-                                    >
-                                        <RefreshCw
-                                            aria-hidden="true"
-                                            className="mr-2 h-4 w-4"
-                                        />
-                                        Muat ulang
-                                    </Button>
-                                    <Button
-                                        variant="outline"
-                                        onClick={() =>
-                                            setAutoRefresh((value) => !value)
-                                        }
-                                        aria-pressed={!autoRefresh}
-                                        className={cn(
-                                            !autoRefresh &&
-                                                'border-brand/30 text-brand',
-                                        )}
-                                    >
-                                        {autoRefresh ? (
-                                            <Pause
-                                                aria-hidden="true"
-                                                className="mr-2 h-4 w-4"
-                                            />
-                                        ) : (
-                                            <Play
-                                                aria-hidden="true"
-                                                className="mr-2 h-4 w-4"
-                                            />
-                                        )}
-                                        {autoRefresh
-                                            ? 'Jeda otomatis'
-                                            : 'Lanjut otomatis'}
-                                    </Button>
-                                    {qrSrc && (
-                                        <Button
-                                            variant="ghost"
-                                            onClick={() => {
-                                                const link =
-                                                    document.createElement('a');
-                                                link.href = qrSrc;
-                                                link.download =
-                                                    'whatsapp-qr.png';
-                                                link.click();
-                                            }}
-                                        >
-                                            <Download
-                                                aria-hidden="true"
-                                                className="mr-2 h-4 w-4"
-                                            />
-                                            Unduh QR
+                                            {processing ? (
+                                                <Loader2
+                                                    aria-hidden="true"
+                                                    className="size-4 animate-spin"
+                                                />
+                                            ) : (
+                                                <Power
+                                                    aria-hidden="true"
+                                                    className="size-4"
+                                                />
+                                            )}
+                                            {processing ? 'Memulai...' : 'Mulai sesi'}
                                         </Button>
                                     )}
-                                </div>
+                                </Form>
+                                <Form
+                                    {...WhatsAppController.stop.form()}
+                                    options={{ preserveScroll: true }}
+                                >
+                                    {({ processing }) => (
+                                        <Button
+                                            variant="destructive"
+                                            disabled={processing || !configured}
+                                            title={startDisabledReason}
+                                            className="h-9.5 w-full"
+                                        >
+                                            {processing ? (
+                                                <Loader2
+                                                    aria-hidden="true"
+                                                    className="size-4 animate-spin"
+                                                />
+                                            ) : (
+                                                <PowerOff
+                                                    aria-hidden="true"
+                                                    className="size-4"
+                                                />
+                                            )}
+                                            {processing
+                                                ? 'Memutuskan...'
+                                                : 'Putuskan sesi'}
+                                        </Button>
+                                    )}
+                                </Form>
+                                <Button
+                                    variant="outline"
+                                    disabled={!configured || !session}
+                                    title={qrDisabledReason}
+                                    onClick={() => {
+                                        setQrOpen(true);
+                                        if (!qrSrc) void fetchQr();
+                                    }}
+                                    className="h-9.5 w-full"
+                                >
+                                    <QrCode aria-hidden="true" className="size-4" />
+                                    Tampilkan QR
+                                </Button>
                             </div>
-                        </DialogContent>
-                    </Dialog>
-                </div>
+                            <p className="mt-4 text-xs text-ink-muted">
+                                {qrDisabledReason
+                                    ? `QR nonaktif: ${qrDisabledReason}.`
+                                    : 'Buka QR lalu pindai dari WhatsApp → Perangkat tertaut → Tautkan perangkat.'}
+                            </p>
+                        </div>
+                    </div>
+                )}
+
+                <Dialog open={qrOpen} onOpenChange={setQrOpen}>
+                    <DialogContent className="max-w-lg rounded-xl border-border bg-card">
+                        <DialogHeader>
+                            <DialogTitle className="text-lg">
+                                Pindai QR WhatsApp
+                            </DialogTitle>
+                            <DialogDescription>
+                                Buka WhatsApp → Perangkat tertaut → Tautkan perangkat
+                            </DialogDescription>
+                        </DialogHeader>
+
+                        <div className="flex flex-col items-center gap-5 py-4">
+                            {qrLoading && !qrSrc && (
+                                <Loader2
+                                    aria-hidden="true"
+                                    className="size-8 animate-spin text-ink-muted"
+                                />
+                            )}
+                            {qrError && !qrSrc && (
+                                <p role="alert" className="text-sm text-destructive">
+                                    {qrError}
+                                </p>
+                            )}
+                            {qrSrc && (
+                                <div className="rounded-xl border border-border bg-white p-4 shadow-card">
+                                    <img
+                                        src={qrSrc}
+                                        alt="Kode QR untuk menautkan sesi WhatsApp"
+                                        className="h-72 w-72"
+                                    />
+                                </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center justify-center gap-2">
+                                <Button
+                                    variant="ghost"
+                                    onClick={() => void fetchQr()}
+                                    disabled={qrLoading}
+                                >
+                                    <RefreshCw aria-hidden="true" className="size-4" />
+                                    Muat ulang
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    onClick={() =>
+                                        setAutoRefresh((value) => !value)
+                                    }
+                                    aria-pressed={!autoRefresh}
+                                    className={cn(
+                                        !autoRefresh && 'border-brand/30 text-brand',
+                                    )}
+                                >
+                                    {autoRefresh ? (
+                                        <Pause aria-hidden="true" className="size-4" />
+                                    ) : (
+                                        <Play aria-hidden="true" className="size-4" />
+                                    )}
+                                    {autoRefresh
+                                        ? 'Jeda otomatis'
+                                        : 'Lanjut otomatis'}
+                                </Button>
+                                {qrSrc && (
+                                    <Button
+                                        variant="ghost"
+                                        onClick={() => {
+                                            const link = document.createElement('a');
+                                            link.href = qrSrc;
+                                            link.download = 'whatsapp-qr.png';
+                                            link.click();
+                                        }}
+                                    >
+                                        <Download aria-hidden="true" className="size-4" />
+                                        Unduh QR
+                                    </Button>
+                                )}
+                            </div>
+                        </div>
+                    </DialogContent>
+                </Dialog>
             </div>
         </>
     );

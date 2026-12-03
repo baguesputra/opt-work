@@ -27,11 +27,10 @@
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
     --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 
-    /* Elevation: a surface must actually leave the canvas.
-       Evolved soft UI with subtle depth and improved multi-layered shadows. */
-    --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px -1px rgba(15, 23, 42, 0.04);
+    /* Elevation: serene enterprise card separation without visual noise. */
+    --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.03), 0 1px 3px rgba(15, 23, 42, 0.02);
     --shadow-raised: 0 4px 12px -2px rgba(15, 23, 42, 0.08), 0 2px 4px -1px rgba(15, 23, 42, 0.04);
-    --shadow-popover: 0 12px 28px -4px rgba(15, 23, 42, 0.14), 0 4px 10px -2px rgba(15, 23, 42, 0.06);
+    --shadow-popover: 0 10px 24px -4px rgba(15, 23, 42, 0.12), 0 4px 8px -2px rgba(15, 23, 42, 0.05);
     --shadow-modal: 0 24px 60px -12px rgba(15, 23, 42, 0.24), 0 8px 24px -4px rgba(15, 23, 42, 0.1);
 
     /* Evolved Soft UI semantic shadow tokens */
@@ -155,24 +154,24 @@
 :root {
     color-scheme: light;
 
-    --background: #f8fafc; /* Slate-50 canvas */
-    --foreground: #0f172a; /* Slate-900 corporate navy ink */
+    --background: #f6f8fb; /* Serene slate canvas */
+    --foreground: #1e293b; /* Calm slate ink */
     --card: #ffffff; /* Pure white cards */
-    --card-foreground: #0f172a;
+    --card-foreground: #1e293b;
     --popover: #ffffff;
-    --popover-foreground: #0f172a;
+    --popover-foreground: #1e293b;
     --primary: #2563eb; /* Electric Blue primary accent */
     --primary-foreground: #ffffff;
     --secondary: #f1f5f9; /* Slate-100 */
-    --secondary-foreground: #0f172a;
+    --secondary-foreground: #1e293b;
     --muted: #f1f5f9;
-    --muted-foreground: #475569; /* Slate-600 */
-    --accent: #eff6ff; /* Blue-50 soft hover */
-    --accent-foreground: #1e3a8a; /* Blue-900 */
+    --muted-foreground: #64748b; /* Slate-500 */
+    --accent: #f1f5f9; /* Neutral corporate Slate-100 hover */
+    --accent-foreground: #1e293b; /* Slate-800 */
     --destructive: #ef4444; /* Crimson Red */
     --destructive-foreground: #ffffff;
-    --border: #e2e8f0; /* Slate-200 */
-    --input: #cbd5e1; /* Slate-300 */
+    --border: #e8edf4; /* Hairline border */
+    --input: #dce3ee;
     --ring: #2563eb;
     --chart-1: #1e3a8a;
     --chart-2: #2563eb;
@@ -180,13 +179,13 @@
     --chart-4: #f59e0b;
     --chart-5: #ef4444;
 
-    --canvas: #f8fafc;
+    --canvas: #f6f8fb;
     --surface: #ffffff;
-    --surface-raised: #f8fafc;
+    --surface-raised: #fafbfd;
     --surface-sunken: #f1f5f9;
-    --ink: #0f172a;
-    --ink-muted: #475569;
-    --ink-subtle: #64748b;
+    --ink: #1e293b;
+    --ink-muted: #64748b;
+    --ink-subtle: #94a3b8;
     --border-strong: #cbd5e1;
 
     --brand: #2563eb;
@@ -195,23 +194,23 @@
     --brand-deep: #1e3a8a;
     --brand-soft: #eff6ff;
     --on-brand: #ffffff;
-    --info: #1e40af;
-    --warning: #92400e;
-    --warning-ink: #92400e;
+    --info: #1d4ed8;
+    --warning: #b45309;
+    --warning-ink: #b45309;
     --warning-bright: #f59e0b;
-    --danger: #991b1b;
-    --escalation: #991b1b;
-    --success: #065f46;
-    --owner-urgent: #92400e;
+    --danger: #b91c1c;
+    --escalation: #b91c1c;
+    --success: #047857;
+    --owner-urgent: #b45309;
     --focus-ring: #2563eb;
     --overlay: rgba(15, 23, 42, 0.45);
 
-    --info-subtle: #dbeafe;
-    --warning-subtle: #fef3c7;
-    --danger-subtle: #fee2e2;
-    --escalation-subtle: #fee2e2;
-    --success-subtle: #d1fae5;
-    --owner-urgent-subtle: #fef3c7;
+    --info-subtle: #eff6ff;
+    --warning-subtle: #fffbeb;
+    --danger-subtle: #fef2f2;
+    --escalation-subtle: #fef2f2;
+    --success-subtle: #ecfdf5;
+    --owner-urgent-subtle: #fffbeb;
 
     /* Contrast panel (navigation stratum) — Deep Corporate Navy */
     --panel: #0f172a;
@@ -357,15 +356,22 @@
 
     html {
         -webkit-tap-highlight-color: transparent;
+        scrollbar-gutter: stable;
         scrollbar-color: var(--border-strong) transparent;
-        /* Sticky shell offset so keyboard focus is never hidden beneath it. */
-        scroll-padding-top: 6rem;
+        /* Sticky shell offset for 2-tier Enterprise Top Navbar (~100px). */
+        scroll-padding-top: 7.5rem;
     }
 
     body {
         @apply bg-background text-foreground;
         font-synthesis-weight: none;
         text-rendering: optimizeLegibility;
+    }
+
+    /* Prevent Radix react-remove-scroll from shifting sticky navbar/content when scrollbar-gutter is reserved */
+    body[data-scroll-locked] {
+        margin-right: 0 !important;
+        padding-right: 0 !important;
     }
 
     /* Stitch-style sidebar collapse transition */
@@ -415,8 +421,8 @@
     }
 
     ::-webkit-scrollbar {
-        width: 10px;
-        height: 10px;
+        width: 8px;
+        height: 8px;
     }
 
     ::-webkit-scrollbar-track {

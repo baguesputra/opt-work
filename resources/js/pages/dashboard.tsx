@@ -2,8 +2,6 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
 import {
     AlertTriangle,
-    ArrowRight,
-    ArrowUpRight,
     CalendarClock,
     CheckCircle2,
     ChevronLeft,
@@ -14,9 +12,7 @@ import {
     FileClock,
     FilterX,
     ListChecks,
-    MapPin,
     Plus,
-    RefreshCw,
     Search,
     ShieldAlert,
     ShieldCheck,
@@ -38,6 +34,14 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
 import { dashboard } from '@/routes';
@@ -180,53 +184,56 @@ const CATEGORY_PILL: Record<
     { label: string; className: string }
 > = {
     accident: {
-        label: 'Kritis · Kecelakaan',
-        className: 'bg-[#FEE2E2] text-[#991B1B] ring-1 ring-inset ring-red-200 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-500/30',
+        label: 'Kritis',
+        className: 'bg-[#FEE2E2] text-[#991B1B] dark:bg-red-500/20 dark:text-red-300',
     },
     owner: {
-        label: 'Tinggi · Owner',
-        className: 'bg-[#FEF3C7] text-[#92400E] ring-1 ring-inset ring-amber-200 dark:bg-amber-500/20 dark:text-amber-300 dark:ring-amber-500/30',
+        label: 'Tinggi',
+        className: 'bg-[#FEF3C7] text-[#92400E] dark:bg-amber-500/20 dark:text-amber-300',
     },
     normal: {
         label: 'Normal',
-        className: 'bg-[#DBEAFE] text-[#1E40AF] ring-1 ring-inset ring-blue-200 dark:bg-blue-500/20 dark:text-blue-300 dark:ring-blue-500/30',
+        className: 'bg-[#EFF6FF] text-[#1E40AF] dark:bg-blue-500/20 dark:text-blue-300',
     },
 };
+
+function statusPillClass(status: string): string {
+    switch (status) {
+        case 'assigned':
+            return 'bg-blue-50 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300';
+        case 'scheduled':
+        case 'hod_approved':
+            return 'bg-sky-50 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300';
+        case 'pending_verify':
+            return 'bg-amber-50 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300';
+        case 'closed':
+            return 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300';
+        case 'revision':
+        case 'rejected_by_dept':
+            return 'bg-red-50 text-red-700 dark:bg-red-500/20 dark:text-red-300';
+        default:
+            return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+    }
+}
 
 const SLA_STYLES: Record<
     QueueItem['sla_state'],
     { text: string; icon: typeof Clock }
 > = {
-    escalated: { text: 'text-[#991B1B] font-semibold dark:text-red-400', icon: ShieldAlert },
-    overdue: { text: 'text-[#DC2626] font-semibold dark:text-red-400', icon: AlertTriangle },
-    due_soon: { text: 'text-[#B45309] font-semibold dark:text-amber-400', icon: Clock },
-    on_track: { text: 'text-[#047857] font-medium dark:text-emerald-400', icon: CheckCircle2 },
-    scheduled: { text: 'text-[#1D4ED8] font-medium dark:text-blue-400', icon: CalendarClock },
-    completed: { text: 'text-[#065F46] font-medium dark:text-emerald-400', icon: CheckCircle2 },
-    none: { text: 'text-ink-subtle', icon: Clock },
-};
-
-const FEED_DOT: Record<FeedItem['tone'], string> = {
-    danger: 'bg-[#EF4444] ring-red-100 dark:ring-red-500/25',
-    warning: 'bg-[#F59E0B] ring-amber-100 dark:ring-amber-500/25',
-    info: 'bg-[#2563EB] ring-blue-100 dark:ring-blue-500/25',
-    success: 'bg-[#10B981] ring-emerald-100 dark:ring-emerald-500/25',
-    neutral: 'bg-[#64748B] ring-slate-100 dark:ring-slate-700',
+    escalated: { text: 'text-[#B91C1C] font-medium dark:text-red-400', icon: ShieldAlert },
+    overdue: { text: 'text-[#B91C1C] font-medium dark:text-red-400', icon: AlertTriangle },
+    due_soon: { text: 'text-[#B45309] font-normal dark:text-amber-400', icon: Clock },
+    on_track: { text: 'text-[#047857] font-normal dark:text-emerald-400', icon: CheckCircle2 },
+    scheduled: { text: 'text-[#1D4ED8] font-normal dark:text-blue-400', icon: CalendarClock },
+    completed: { text: 'text-[#047857] font-normal dark:text-emerald-400', icon: CheckCircle2 },
+    none: { text: 'text-ink-subtle font-normal', icon: Clock },
 };
 
 const DEPT_STATUS_BADGE: Record<DepartmentLoadItem['status'], string> = {
-    busy: 'bg-[#FEE2E2] text-[#991B1B] ring-1 ring-inset ring-red-200 dark:bg-red-500/20 dark:text-red-300 dark:ring-red-500/30',
-    available: 'bg-[#D1FAE5] text-[#065F46] ring-1 ring-inset ring-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-300 dark:ring-emerald-500/30',
-    normal: 'bg-[#DBEAFE] text-[#1E40AF] ring-1 ring-inset ring-blue-200 dark:bg-blue-500/20 dark:text-blue-300 dark:ring-blue-500/30',
+    busy: 'bg-[#FEE2E2] text-[#991B1B] dark:bg-red-500/20 dark:text-red-300',
+    available: 'bg-[#D1FAE5] text-[#065F46] dark:bg-emerald-500/20 dark:text-emerald-300',
+    normal: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
 };
-
-function progressBarTone(status: string): string {
-    if (status === 'closed') return 'bg-[#10B981]';
-    if (status === 'revision' || status === 'rejected_by_dept') return 'bg-[#EF4444]';
-    if (status === 'in_progress' || status === 'pending_verify') return 'bg-[#2563EB]';
-    if (status === 'waiting_hod' || status === 'pending_dept_approval') return 'bg-[#F59E0B]';
-    return 'bg-[#3B82F6]';
-}
 
 export default function Dashboard({
     meta,
@@ -238,11 +245,9 @@ export default function Dashboard({
     distribution,
 }: DashboardProps) {
     const tenant = useRequiredTenant('dashboard');
-    const { auth, tenant: tenantObj } =
-        usePage<InertiaConfig['sharedPageProps']>().props;
+    const { auth } = usePage<InertiaConfig['sharedPageProps']>().props;
 
     const [searchTerm, setSearchTerm] = useState(queue.filters.search);
-    const [reloading, setReloading] = useState(false);
     const queueRef = useRef<HTMLElement>(null);
     const isInitialMount = useRef(true);
 
@@ -300,7 +305,6 @@ export default function Dashboard({
         [queue.filters, searchTerm, tenant],
     );
 
-    // Debounced live search on queue table
     useEffect(() => {
         if (isInitialMount.current) {
             isInitialMount.current = false;
@@ -314,13 +318,6 @@ export default function Dashboard({
 
         return () => window.clearTimeout(timer);
     }, [searchTerm, queue.filters.search, visitQueue]);
-
-    const handleRefreshAll = () => {
-        setReloading(true);
-        router.reload({
-            onFinish: () => setReloading(false),
-        });
-    };
 
     const hasActiveFilters =
         queue.filters.tab !== 'all' ||
@@ -347,7 +344,7 @@ export default function Dashboard({
         kpis.dailyWork.total > 0 ? Math.max(0, 100 - donePct - inProgPct) : 100;
 
     const tabs: { key: QueueTab; label: string; count: number }[] = [
-        { key: 'all', label: 'Semua Aktif', count: queue.counts.all },
+        { key: 'all', label: 'Semua', count: queue.counts.all },
         { key: 'urgent', label: 'Urgent', count: queue.counts.urgent },
         { key: 'in_progress', label: 'Dikerjakan', count: queue.counts.in_progress },
         { key: 'pending', label: 'Menunggu', count: queue.counts.pending },
@@ -369,53 +366,28 @@ export default function Dashboard({
             <Head title="Dashboard Operasional" />
 
             <div className="space-y-5">
-                {/* ── 1. HERO / OPERATIONAL OVERVIEW & 4 KPI CARDS ── */}
+                {/* ── 1. OPERATIONS OVERVIEW CARD + 4 MINIMAL KPI CARDS ── */}
                 <section className="rounded-xl border border-border bg-card p-5 shadow-card">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
-                            <div className="flex flex-wrap items-center gap-2.5">
-                                <h1 className="text-lg font-bold tracking-tight text-ink sm:text-xl">
-                                    Ringkasan Operasional
-                                </h1>
-                                <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand-deep dark:text-brand-strong">
-                                    <span className="size-1.5 rounded-full bg-brand" />
-                                    {tenantObj?.name ?? tenant} · {meta.scope_label}
-                                </span>
-                            </div>
-                            <p className="mt-1 text-xs text-ink-subtle">
-                                Pemantauan Work Order & Daily Work · {meta.date_label} ·{' '}
-                                <span className="font-mono font-medium text-ink-muted">
-                                    {meta.time_label}
-                                </span>
+                            <h1 className="text-[15px] font-semibold text-ink">
+                                Ringkasan Operasional
+                            </h1>
+                            <p className="mt-0.5 text-xs font-normal text-ink-muted">
+                                Ringkasan Operasional · {meta.date_label}
                             </p>
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={handleRefreshAll}
-                                className="h-8.5 gap-1.5 text-xs"
-                            >
-                                <RefreshCw
-                                    className={cn('size-3.5', reloading && 'animate-spin')}
-                                    aria-hidden="true"
-                                />
-                                Muat Ulang
-                            </Button>
-                            <Link
-                                href={workOrdersCreate({ tenant })}
-                                className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 text-xs font-semibold text-white shadow-xs hover:bg-[#1D4ED8] md:hidden"
-                            >
-                                <Plus className="size-3.5" aria-hidden="true" />
-                                Buat WO
-                            </Link>
-                        </div>
+                        <Link
+                            href={workOrdersCreate({ tenant })}
+                            className="inline-flex h-8.5 items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3 text-xs font-medium text-white transition-colors hover:bg-[#1D4ED8] md:hidden"
+                        >
+                            <Plus className="size-3.5" aria-hidden="true" />
+                            Buat WO
+                        </Link>
                     </div>
 
-                    {/* 4 Clickable Quick-Filter KPI Cards */}
-                    <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+                    <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                         {/* KPI 1: Total Active Work Orders */}
                         <div
                             role="button"
@@ -424,21 +396,23 @@ export default function Dashboard({
                             onKeyDown={(e) =>
                                 e.key === 'Enter' && visitQueue({ tab: 'all', page: 1 }, true)
                             }
-                            className="group flex cursor-pointer flex-col justify-between rounded-xl border border-border bg-surface-raised/60 p-4 transition-all hover:border-brand/40 hover:bg-card hover:shadow-raised"
+                            className="flex cursor-pointer flex-col justify-between rounded-xl border border-border/85 bg-card p-4 transition-[border-color] duration-150 hover:border-border-strong"
                         >
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
-                                    <ClipboardList className="size-4 text-brand" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                                    <ClipboardList
+                                        strokeWidth={1.75}
+                                        className="size-4 text-slate-400"
+                                        aria-hidden="true"
+                                    />
                                     Total Work Order Aktif
                                 </span>
                                 <span
                                     className={cn(
-                                        'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums',
+                                        'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums',
                                         kpis.activeOrders.deltaVsYesterday > 0
-                                            ? 'bg-info-subtle text-info'
-                                            : kpis.activeOrders.deltaVsYesterday < 0
-                                              ? 'bg-success-subtle text-success'
-                                              : 'bg-surface-sunken text-ink-muted',
+                                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
                                     )}
                                 >
                                     {kpis.activeOrders.deltaVsYesterday > 0
@@ -449,56 +423,41 @@ export default function Dashboard({
                             </div>
 
                             <div className="mt-3">
-                                <p className="text-3xl font-bold tracking-tight text-ink tabular-nums">
+                                <p className="text-[26px] leading-tight font-semibold tracking-tight text-ink tabular-nums">
                                     {kpis.activeOrders.total}
                                 </p>
-                                <p className="mt-1 text-xs text-ink-muted">
-                                    <span className="font-semibold text-[#991B1B] dark:text-red-400">
-                                        {kpis.activeOrders.accident} Kritis
-                                    </span>{' '}
-                                    ·{' '}
-                                    <span className="font-semibold text-[#92400E] dark:text-amber-400">
-                                        {kpis.activeOrders.owner} Owner
-                                    </span>{' '}
-                                    · {kpis.activeOrders.normal} Normal
+                                <p className="mt-1 text-xs font-normal text-ink-muted">
+                                    {kpis.activeOrders.accident} Kritis · {kpis.activeOrders.owner}{' '}
+                                    Owner · {kpis.activeOrders.normal} Normal
                                 </p>
                             </div>
 
-                            <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5 text-xs">
+                            <div className="mt-3">
                                 <Link
                                     href={workOrdersIndex({ tenant })}
                                     onClick={(e) => e.stopPropagation()}
-                                    className="inline-flex items-center gap-1 font-semibold text-brand hover:text-brand-hover"
+                                    className="text-xs font-medium text-[#1D4ED8] hover:underline dark:text-brand-strong"
                                 >
                                     Lihat Semua
-                                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
                                 </Link>
-                                {kpis.activeOrders.accident + kpis.activeOrders.owner > 0 && (
-                                    <button
-                                        type="button"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            visitQueue({ tab: 'urgent', page: 1 }, true);
-                                        }}
-                                        className="cursor-pointer font-semibold text-[#991B1B] hover:underline dark:text-red-400"
-                                    >
-                                        Filter Urgent →
-                                    </button>
-                                )}
                             </div>
                         </div>
 
                         {/* KPI 2: Daily Work Progress */}
-                        <div className="flex flex-col justify-between rounded-xl border border-border bg-surface-raised/60 p-4 transition-all hover:border-brand/40 hover:bg-card hover:shadow-raised">
+                        <div className="flex flex-col justify-between rounded-xl border border-border/85 bg-card p-4 transition-[border-color] duration-150 hover:border-border-strong">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
-                                    <CheckCircle2 className="size-4 text-[#2563EB]" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                                    <CheckCircle2
+                                        strokeWidth={1.75}
+                                        className="size-4 text-slate-400"
+                                        aria-hidden="true"
+                                    />
                                     Progres Daily Work
                                 </span>
                                 {canReadDailyWork && (
                                     <Link
                                         href={dailyWorkIndex({ tenant })}
-                                        className="text-xs font-semibold text-brand hover:text-brand-hover"
+                                        className="text-xs font-medium text-[#1D4ED8] hover:underline dark:text-brand-strong"
                                     >
                                         Buka Log
                                     </Link>
@@ -506,10 +465,10 @@ export default function Dashboard({
                             </div>
 
                             <div className="mt-3">
-                                <p className="text-3xl font-bold tracking-tight text-ink tabular-nums">
+                                <p className="text-[26px] leading-tight font-semibold tracking-tight text-ink tabular-nums">
                                     {kpis.dailyWork.completionRate}%
                                 </p>
-                                <p className="mt-1 text-xs text-ink-muted">
+                                <p className="mt-1 text-xs font-normal text-ink-muted">
                                     {kpis.dailyWork.source === 'daily_works'
                                         ? `${kpis.dailyWork.done} dari ${kpis.dailyWork.total} tugas harian selesai`
                                         : `${kpis.dailyWork.total} tugas rutin terjadwal hari ini`}
@@ -517,7 +476,7 @@ export default function Dashboard({
                             </div>
 
                             <div className="mt-3 space-y-2">
-                                <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-sunken">
+                                <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                                     {donePct > 0 && (
                                         <div
                                             className="h-full bg-[#10B981]"
@@ -532,29 +491,29 @@ export default function Dashboard({
                                     )}
                                     {pendingPct > 0 && (
                                         <div
-                                            className="h-full bg-slate-300 dark:bg-slate-600"
+                                            className="h-full bg-slate-200 dark:bg-slate-700"
                                             style={{ width: `${pendingPct}%` }}
                                         />
                                     )}
                                 </div>
-                                <div className="flex items-center gap-3 text-[11px] text-ink-subtle">
+                                <div className="flex items-center gap-3 text-[11px] font-normal text-ink-muted">
                                     <span className="inline-flex items-center gap-1">
-                                        <span className="size-2 rounded-full bg-[#10B981]" />
-                                        Selesai ({kpis.dailyWork.done})
+                                        <span className="size-1.5 rounded-full bg-[#10B981]" />
+                                        Selesai
                                     </span>
                                     <span className="inline-flex items-center gap-1">
-                                        <span className="size-2 rounded-full bg-[#2563EB]" />
-                                        Proses ({kpis.dailyWork.inProgress})
+                                        <span className="size-1.5 rounded-full bg-[#2563EB]" />
+                                        Proses
                                     </span>
                                     <span className="inline-flex items-center gap-1">
-                                        <span className="size-2 rounded-full bg-slate-300 dark:bg-slate-600" />
-                                        Belum ({kpis.dailyWork.pending})
+                                        <span className="size-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
+                                        Belum
                                     </span>
                                 </div>
                             </div>
                         </div>
 
-                        {/* KPI 3: Workforce / Active Assignees */}
+                        {/* KPI 3: Active Assignees */}
                         <div
                             role="button"
                             tabIndex={0}
@@ -563,49 +522,53 @@ export default function Dashboard({
                                 e.key === 'Enter' &&
                                 visitQueue({ tab: 'in_progress', page: 1 }, true)
                             }
-                            className="flex cursor-pointer flex-col justify-between rounded-xl border border-border bg-surface-raised/60 p-4 transition-all hover:border-brand/40 hover:bg-card hover:shadow-raised"
+                            className="flex cursor-pointer flex-col justify-between rounded-xl border border-border/85 bg-card p-4 transition-[border-color] duration-150 hover:border-border-strong"
                         >
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
-                                    <Users className="size-4 text-[#1E3A8A] dark:text-[#60A5FA]" aria-hidden="true" />
-                                    Pelaksana Ditugaskan
+                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                                    <Users
+                                        strokeWidth={1.75}
+                                        className="size-4 text-slate-400"
+                                        aria-hidden="true"
+                                    />
+                                    Pelaksana Aktif
                                 </span>
-                                <span className="inline-flex items-center rounded-full bg-success-subtle px-2 py-0.5 font-mono text-[11px] font-semibold text-success tabular-nums">
+                                <span className="inline-flex items-center rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 tabular-nums dark:bg-emerald-500/20 dark:text-emerald-300">
                                     {kpis.workforce.utilizationRate}% Utilisasi
                                 </span>
                             </div>
 
                             <div className="mt-3">
-                                <p className="text-3xl font-bold tracking-tight text-ink tabular-nums">
+                                <p className="text-[26px] leading-tight font-semibold tracking-tight text-ink tabular-nums">
                                     {kpis.workforce.activeAssigned}{' '}
-                                    <span className="text-lg font-semibold text-ink-subtle">
+                                    <span className="text-base font-medium text-ink-muted">
                                         / {kpis.workforce.totalEmployees} Aktif
                                     </span>
                                 </p>
-                                <p className="mt-1 text-xs text-ink-muted">
-                                    {kpis.workforce.standbyEmployees} tersedia ·{' '}
+                                <p className="mt-1 text-xs font-normal text-ink-muted">
+                                    {kpis.workforce.standbyEmployees} tersedia,{' '}
                                     {kpis.workforce.activeDepartments} departemen bergerak
                                 </p>
-                            </div>
-
-                            <div className="mt-3 border-t border-border/70 pt-2.5 text-xs text-ink-subtle">
-                                Klik untuk melihat antrian yang sedang dikerjakan
                             </div>
                         </div>
 
                         {/* KPI 4: SLA Compliance */}
-                        <div className="flex flex-col justify-between rounded-xl border border-border bg-surface-raised/60 p-4 transition-all hover:border-brand/40 hover:bg-card hover:shadow-raised">
+                        <div className="flex flex-col justify-between rounded-xl border border-border/85 bg-card p-4 transition-[border-color] duration-150 hover:border-border-strong">
                             <div className="flex items-center justify-between gap-2">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-ink-muted">
-                                    <ShieldCheck className="size-4 text-[#10B981]" aria-hidden="true" />
+                                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+                                    <ShieldCheck
+                                        strokeWidth={1.75}
+                                        className="size-4 text-slate-400"
+                                        aria-hidden="true"
+                                    />
                                     Kepatuhan SLA
                                 </span>
                                 <span
                                     className={cn(
-                                        'inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums',
+                                        'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums',
                                         kpis.sla.deltaVsTarget >= 0
-                                            ? 'bg-success-subtle text-success'
-                                            : 'bg-danger-subtle text-danger',
+                                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                                            : 'bg-red-50 text-red-700 dark:bg-red-500/20 dark:text-red-300',
                                     )}
                                 >
                                     {kpis.sla.deltaVsTarget >= 0
@@ -616,32 +579,15 @@ export default function Dashboard({
                             </div>
 
                             <div className="mt-3">
-                                <p className="text-3xl font-bold tracking-tight text-ink tabular-nums">
+                                <p className="text-[26px] leading-tight font-semibold tracking-tight text-ink tabular-nums">
                                     {kpis.sla.complianceRate.toFixed(1)}%
                                 </p>
-                                <p className="mt-1 text-xs text-ink-muted">
+                                <p className="mt-1 text-xs font-normal text-ink-muted">
                                     Rata-rata selesai:{' '}
-                                    <span className="font-mono font-semibold text-ink">
-                                        {kpis.sla.avgResolutionHours !== null
-                                            ? `${kpis.sla.avgResolutionHours} jam`
-                                            : '—'}
-                                    </span>
+                                    {kpis.sla.avgResolutionHours !== null
+                                        ? `${kpis.sla.avgResolutionHours} jam`
+                                        : '—'}
                                 </p>
-                            </div>
-
-                            <div className="mt-3 flex items-center justify-between border-t border-border/70 pt-2.5 text-xs">
-                                <span className="text-ink-subtle">
-                                    Target: {kpis.sla.targetRate}%
-                                </span>
-                                {kpis.sla.escalatedCount > 0 ? (
-                                    <span className="font-semibold text-[#991B1B] dark:text-red-400">
-                                        {kpis.sla.escalatedCount} melewati SLA
-                                    </span>
-                                ) : (
-                                    <span className="font-semibold text-success">
-                                        0 keterlambatan aktif
-                                    </span>
-                                )}
                             </div>
                         </div>
                     </div>
@@ -654,30 +600,14 @@ export default function Dashboard({
                         ref={queueRef}
                         className="flex flex-col rounded-xl border border-border bg-card shadow-card xl:col-span-8"
                     >
-                        <div className="border-b border-border p-5 pb-4">
-                            <div className="flex flex-wrap items-center justify-between gap-3">
-                                <div>
-                                    <h2 className="text-base font-bold text-ink">
-                                        Antrian Work Order & Tugas Aktif
-                                    </h2>
-                                    <p className="mt-0.5 text-xs text-ink-subtle">
-                                        Diurutkan berdasarkan urgensi kategori dan kedekatan tenggat SLA.
-                                    </p>
-                                </div>
+                        <div className="p-5 pb-4">
+                            <h2 className="text-[15px] font-semibold text-ink">
+                                Antrian Work Order & Tugas
+                            </h2>
 
-                                <Link
-                                    href={workOrdersIndex({ tenant })}
-                                    className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:text-brand-hover"
-                                >
-                                    Buka Daftar Lengkap
-                                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
-                                </Link>
-                            </div>
-
-                            {/* Filter & Control Bar */}
-                            <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                                {/* Segmented Status Tabs */}
-                                <div className="flex items-center gap-1 overflow-x-auto rounded-lg border border-border bg-surface-sunken p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                            {/* Single-strip Segmented Tabs + Inline Filters */}
+                            <div className="mt-3.5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                                <div className="inline-flex items-center overflow-x-auto rounded-lg border border-border bg-card p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                     {tabs.map((tab) => {
                                         const active = queue.filters.tab === tab.key;
                                         return (
@@ -688,41 +618,30 @@ export default function Dashboard({
                                                     visitQueue({ tab: tab.key, page: 1 })
                                                 }
                                                 className={cn(
-                                                    'inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap transition-colors',
+                                                    'shrink-0 cursor-pointer rounded-md px-2.5 py-1 text-xs whitespace-nowrap transition-colors duration-100',
                                                     active
-                                                        ? 'bg-card font-semibold text-brand-deep shadow-2xs dark:text-brand-strong'
-                                                        : 'text-ink-muted hover:text-ink',
+                                                        ? 'bg-brand-soft font-medium text-[#1E40AF] dark:text-brand-strong'
+                                                        : 'font-normal text-ink-muted hover:text-ink',
                                                 )}
                                             >
-                                                <span>{tab.label}</span>
-                                                <span
-                                                    className={cn(
-                                                        'rounded-full px-1.5 py-0.2 font-mono text-[10px] font-semibold tabular-nums',
-                                                        active
-                                                            ? 'bg-brand-soft text-brand-deep dark:text-brand-strong'
-                                                            : 'bg-card/70 text-ink-subtle',
-                                                    )}
-                                                >
-                                                    {tab.count}
-                                                </span>
+                                                {tab.label} ({tab.count})
                                             </button>
                                         );
                                     })}
                                 </div>
 
-                                {/* Search + Department + Category Filters */}
                                 <div className="flex flex-wrap items-center gap-2">
-                                    <div className="relative min-w-[170px] flex-1 sm:flex-initial">
+                                    <div className="relative min-w-[160px] flex-1 sm:flex-initial">
                                         <Search
-                                            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-slate-400"
                                             aria-hidden="true"
                                         />
                                         <input
                                             type="search"
                                             value={searchTerm}
                                             onChange={(e) => setSearchTerm(e.target.value)}
-                                            placeholder="Cari WO#, judul..."
-                                            className="h-8.5 w-full rounded-lg border border-border bg-surface-raised pr-2.5 pl-8 text-xs text-ink placeholder:text-ink-subtle focus:border-brand focus:bg-card focus:ring-2 focus:ring-brand/25 focus:outline-none sm:w-44"
+                                            placeholder="Cari..."
+                                            className="h-8 w-full rounded-lg border border-border bg-card pr-2.5 pl-8 text-xs text-ink placeholder:text-ink-subtle focus:border-brand focus:ring-2 focus:ring-brand/15 focus:outline-none sm:w-40"
                                         />
                                     </div>
 
@@ -735,7 +654,7 @@ export default function Dashboard({
                                             })
                                         }
                                     >
-                                        <SelectTrigger className="h-8.5 w-[145px] rounded-lg border-border bg-card text-xs">
+                                        <SelectTrigger size="sm" className="w-[140px] text-xs">
                                             <SelectValue placeholder="Departemen" />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -757,13 +676,13 @@ export default function Dashboard({
                                             })
                                         }
                                     >
-                                        <SelectTrigger className="h-8.5 w-[132px] rounded-lg border-border bg-card text-xs">
+                                        <SelectTrigger size="sm" className="w-[128px] text-xs">
                                             <SelectValue placeholder="Prioritas" />
                                         </SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="__all__">Semua Prioritas</SelectItem>
-                                            <SelectItem value="accident">Kritis · Kecelakaan</SelectItem>
-                                            <SelectItem value="owner">Tinggi · Owner</SelectItem>
+                                            <SelectItem value="accident">Kritis</SelectItem>
+                                            <SelectItem value="owner">Tinggi</SelectItem>
                                             <SelectItem value="normal">Normal</SelectItem>
                                         </SelectContent>
                                     </Select>
@@ -773,7 +692,7 @@ export default function Dashboard({
                                             type="button"
                                             onClick={resetFilters}
                                             title="Reset semua filter"
-                                            className="inline-flex h-8.5 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-medium text-ink-muted hover:bg-surface-sunken hover:text-ink"
+                                            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-border bg-card px-2.5 text-xs font-normal text-ink-muted hover:border-border-strong hover:bg-slate-50 hover:text-ink"
                                         >
                                             <FilterX className="size-3.5" aria-hidden="true" />
                                             Reset
@@ -783,244 +702,234 @@ export default function Dashboard({
                             </div>
                         </div>
 
-                        {/* Data-Dense Table */}
-                        <div className="overflow-x-auto">
-                            <table className="w-full border-collapse text-left text-xs">
-                                <thead>
-                                    <tr className="border-b border-border bg-surface-raised/80 text-[11px] font-semibold tracking-wide text-ink-subtle uppercase">
-                                        <th className="py-3 pr-3 pl-5 whitespace-nowrap">No. WO</th>
-                                        <th className="px-3 py-3 whitespace-nowrap">Prioritas</th>
-                                        <th className="px-3 py-3">Deskripsi & Lokasi</th>
-                                        <th className="px-3 py-3 whitespace-nowrap">Pelaksana</th>
-                                        <th className="px-3 py-3 whitespace-nowrap">Progres</th>
-                                        <th className="px-3 py-3 whitespace-nowrap">SLA / Tenggat</th>
-                                        <th className="py-3 pr-5 pl-3 text-right whitespace-nowrap">
-                                            Aksi Cepat
-                                        </th>
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-border/80">
-                                    {queue.items.data.length === 0 ? (
-                                        <tr>
-                                            <td colSpan={7} className="px-5 py-12 text-center">
-                                                <ClipboardList className="mx-auto size-8 text-ink-subtle/60" />
-                                                <p className="mt-2 text-sm font-semibold text-ink">
-                                                    Tidak ada Work Order pada filter ini
-                                                </p>
-                                                <p className="mt-1 text-xs text-ink-subtle">
-                                                    Coba ubah tab status, kata kunci pencarian, atau buat Work Order baru.
-                                                </p>
-                                                <div className="mt-3 flex items-center justify-center gap-2">
-                                                    {hasActiveFilters && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="outline"
-                                                            size="sm"
-                                                            onClick={resetFilters}
-                                                            className="h-8 text-xs"
-                                                        >
-                                                            Reset Filter
-                                                        </Button>
-                                                    )}
-                                                    <Button asChild size="sm" className="h-8 text-xs">
-                                                        <Link href={workOrdersCreate({ tenant })}>
-                                                            <Plus className="size-3.5" />
-                                                            Buat Work Order
-                                                        </Link>
+                        {/* Calm Enterprise Table */}
+                        <Table>
+                            <TableHeader>
+                                <TableRow>
+                                    <TableHead className="pl-5">No. WO</TableHead>
+                                    <TableHead>Prioritas</TableHead>
+                                    <TableHead>Deskripsi</TableHead>
+                                    <TableHead>Pelaksana</TableHead>
+                                    <TableHead>Progres</TableHead>
+                                    <TableHead>SLA</TableHead>
+                                    <TableHead className="pr-5 text-right">
+                                        Aksi Cepat
+                                    </TableHead>
+                                </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                                {queue.items.data.length === 0 ? (
+                                    <TableRow className="hover:bg-transparent">
+                                        <TableCell colSpan={7} className="px-5 py-12 text-center">
+                                            <ClipboardList className="mx-auto size-8 text-slate-300" />
+                                            <p className="mt-2 text-sm font-medium text-ink">
+                                                Tidak ada Work Order pada filter ini
+                                            </p>
+                                            <p className="mt-1 text-xs text-ink-muted">
+                                                Coba ubah tab status, kata kunci pencarian, atau buat Work Order baru.
+                                            </p>
+                                            <div className="mt-3 flex items-center justify-center gap-2">
+                                                {hasActiveFilters && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={resetFilters}
+                                                        className="h-8 text-xs"
+                                                    >
+                                                        Reset Filter
                                                     </Button>
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    ) : (
-                                        queue.items.data.map((wo) => {
-                                            const cat = CATEGORY_PILL[wo.category];
-                                            const sla = SLA_STYLES[wo.sla_state];
-                                            const SlaIcon = sla.icon;
+                                                )}
+                                                <Button asChild size="sm" className="h-8 text-xs">
+                                                    <Link href={workOrdersCreate({ tenant })}>
+                                                        <Plus className="size-3.5" />
+                                                        Buat Work Order
+                                                    </Link>
+                                                </Button>
+                                            </div>
+                                        </TableCell>
+                                    </TableRow>
+                                ) : (
+                                    queue.items.data.map((wo) => {
+                                        const cat = CATEGORY_PILL[wo.category];
+                                        const sla = SLA_STYLES[wo.sla_state];
+                                        const SlaIcon = sla.icon;
 
-                                            const primaryAction = wo.can_review
+                                        const primaryAction = wo.can_review
+                                            ? {
+                                                  label: 'Review',
+                                                  href: workOrdersHodReview({
+                                                      tenant,
+                                                      work_order: wo.id,
+                                                  }),
+                                              }
+                                            : wo.can_assign
+                                              ? {
+                                                    label: 'Tugaskan',
+                                                    href: workOrdersAssignPage({
+                                                        tenant,
+                                                        work_order: wo.id,
+                                                    }),
+                                                }
+                                              : wo.can_verify
                                                 ? {
-                                                      label: 'Review',
-                                                      href: workOrdersHodReview({
+                                                      label: 'Verifikasi',
+                                                      href: workOrdersVerifyPage({
                                                           tenant,
                                                           work_order: wo.id,
                                                       }),
                                                   }
-                                                : wo.can_assign
+                                                : wo.can_submit
                                                   ? {
-                                                        label: 'Tugaskan',
-                                                        href: workOrdersAssignPage({
+                                                        label: 'Kerjakan',
+                                                        href: workOrdersSubmitResults({
                                                             tenant,
                                                             work_order: wo.id,
                                                         }),
                                                     }
-                                                  : wo.can_verify
-                                                    ? {
-                                                          label: 'Verifikasi',
-                                                          href: workOrdersVerifyPage({
-                                                              tenant,
-                                                              work_order: wo.id,
-                                                          }),
-                                                      }
-                                                    : wo.can_submit
-                                                      ? {
-                                                            label: 'Kerjakan',
-                                                            href: workOrdersSubmitResults({
-                                                                tenant,
-                                                                work_order: wo.id,
-                                                            }),
-                                                        }
-                                                      : null;
+                                                  : null;
 
-                                            return (
-                                                <tr
-                                                    key={wo.id}
-                                                    className="transition-colors hover:bg-surface-raised/80"
-                                                >
-                                                    {/* WO # */}
-                                                    <td className="py-3.5 pr-3 pl-5 align-middle whitespace-nowrap">
-                                                        <Link
-                                                            href={workOrdersShow({
-                                                                tenant,
-                                                                workOrder: wo.id,
-                                                            })}
-                                                            className="font-mono text-xs font-semibold text-brand-deep hover:text-brand hover:underline dark:text-brand-strong"
-                                                        >
-                                                            {wo.nomor_wo}
-                                                        </Link>
-                                                    </td>
+                                        const metaTitle = [
+                                            wo.title,
+                                            wo.department?.name,
+                                            wo.location,
+                                        ]
+                                            .filter(Boolean)
+                                            .join(' · ');
 
-                                                    {/* Category / Priority */}
-                                                    <td className="px-3 py-3.5 align-middle whitespace-nowrap">
-                                                        <span
-                                                            className={cn(
-                                                                'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap',
-                                                                cat.className,
-                                                            )}
-                                                        >
-                                                            {cat.label}
-                                                        </span>
-                                                    </td>
+                                        return (
+                                            <TableRow key={wo.id}>
+                                                {/* WO # */}
+                                                <TableCell className="pl-5 whitespace-nowrap">
+                                                    <Link
+                                                        href={workOrdersShow({
+                                                            tenant,
+                                                            workOrder: wo.id,
+                                                        })}
+                                                        className="font-mono text-xs font-medium text-ink hover:text-brand"
+                                                    >
+                                                        {wo.nomor_wo}
+                                                    </Link>
+                                                </TableCell>
 
-                                                    {/* Description + Location/Dept */}
-                                                    <td className="max-w-[260px] px-3 py-3.5 align-middle">
-                                                        <Link
-                                                            href={workOrdersShow({
-                                                                tenant,
-                                                                workOrder: wo.id,
-                                                            })}
-                                                            className="block truncate font-semibold text-ink hover:text-brand"
-                                                            title={wo.title}
-                                                        >
-                                                            {wo.title}
-                                                        </Link>
-                                                        <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-ink-subtle">
-                                                            {wo.department && (
-                                                                <span className="truncate font-medium text-ink-muted">
-                                                                    {wo.department.name}
-                                                                </span>
-                                                            )}
-                                                            {wo.department && wo.location && (
-                                                                <span>·</span>
-                                                            )}
-                                                            {wo.location && (
-                                                                <span className="inline-flex items-center gap-0.5 truncate">
-                                                                    <MapPin className="size-3 shrink-0" />
-                                                                    {wo.location}
-                                                                </span>
-                                                            )}
-                                                        </p>
-                                                    </td>
-
-                                                    {/* Assigned to */}
-                                                    <td className="px-3 py-3.5 align-middle whitespace-nowrap">
-                                                        {wo.assignees.count > 0 ? (
-                                                            <div className="flex items-center gap-1.5">
-                                                                <span className="max-w-[125px] truncate font-medium text-ink">
-                                                                    {wo.assignees.names[0] ??
-                                                                        `${wo.assignees.count} Pelaksana`}
-                                                                </span>
-                                                                {wo.assignees.count > 1 && (
-                                                                    <span className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted">
-                                                                        +{wo.assignees.count - 1}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        ) : (
-                                                            <span className="text-ink-subtle italic">
-                                                                Belum ditugaskan
-                                                            </span>
+                                                {/* Category / Priority (borderless soft pastel pill) */}
+                                                <TableCell className="whitespace-nowrap">
+                                                    <span
+                                                        className={cn(
+                                                            'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap',
+                                                            cat.className,
                                                         )}
-                                                    </td>
+                                                    >
+                                                        {cat.label}
+                                                    </span>
+                                                </TableCell>
 
-                                                    {/* Status & Progress Bar */}
-                                                    <td className="min-w-[138px] px-3 py-3.5 align-middle">
-                                                        <div className="flex items-center justify-between gap-2 text-[11px]">
-                                                            <span className="truncate font-medium text-ink">
-                                                                {wo.status_label}
-                                                            </span>
-                                                            <span className="font-mono text-[10px] font-semibold text-ink-subtle tabular-nums">
-                                                                {wo.progress}%
-                                                            </span>
-                                                        </div>
-                                                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
-                                                            <div
-                                                                className={cn(
-                                                                    'h-full rounded-full transition-all',
-                                                                    progressBarTone(wo.status),
-                                                                )}
-                                                                style={{ width: `${wo.progress}%` }}
-                                                            />
-                                                        </div>
-                                                    </td>
+                                                {/* Single-line clean Description */}
+                                                <TableCell className="max-w-[270px]">
+                                                    <Link
+                                                        href={workOrdersShow({
+                                                            tenant,
+                                                            workOrder: wo.id,
+                                                        })}
+                                                        title={metaTitle}
+                                                        className="block truncate text-[13px] font-normal text-ink hover:text-brand"
+                                                    >
+                                                        {wo.title}
+                                                    </Link>
+                                                </TableCell>
 
-                                                    {/* SLA Timer */}
-                                                    <td className="px-3 py-3.5 align-middle whitespace-nowrap">
+                                                {/* Assigned to */}
+                                                <TableCell className="whitespace-nowrap text-[13px] font-normal text-ink-muted">
+                                                    {wo.assignees.count > 0 ? (
+                                                        <span>
+                                                            {wo.assignees.names[0] ?? 'Pelaksana'}
+                                                            {wo.assignees.count > 1
+                                                                ? ` (${wo.assignees.count})`
+                                                                : ''}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-ink-subtle">
+                                                            Belum ditugaskan
+                                                        </span>
+                                                    )}
+                                                </TableCell>
+
+                                                {/* Progress: bar ONLY for in_progress; soft pastel pill for all other states */}
+                                                <TableCell className="whitespace-nowrap">
+                                                    {wo.status === 'in_progress' ? (
+                                                        <div className="w-28">
+                                                            <span className="inline-block rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-[#1E40AF] dark:bg-blue-500/20 dark:text-blue-300">
+                                                                Dikerjakan ({wo.progress}%)
+                                                            </span>
+                                                            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                                                                <div
+                                                                    className="h-full rounded-full bg-[#2563EB]"
+                                                                    style={{
+                                                                        width: `${wo.progress}%`,
+                                                                    }}
+                                                                />
+                                                            </div>
+                                                        </div>
+                                                    ) : (
                                                         <span
                                                             className={cn(
-                                                                'inline-flex items-center gap-1.5 text-xs',
-                                                                sla.text,
+                                                                'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium whitespace-nowrap',
+                                                                statusPillClass(wo.status),
                                                             )}
                                                         >
-                                                            <SlaIcon
-                                                                className="size-3.5 shrink-0"
-                                                                aria-hidden="true"
-                                                            />
-                                                            {wo.sla_label}
+                                                            {wo.status_label}
                                                         </span>
-                                                    </td>
+                                                    )}
+                                                </TableCell>
 
-                                                    {/* Quick Actions */}
-                                                    <td className="py-3.5 pr-5 pl-3 text-right align-middle whitespace-nowrap">
-                                                        <div className="inline-flex items-center justify-end gap-1.5">
-                                                            {primaryAction && (
-                                                                <Link
-                                                                    href={primaryAction.href}
-                                                                    className="inline-flex h-7 items-center rounded-md border border-brand/30 bg-brand-soft px-2.5 text-[11px] font-semibold text-brand-deep transition-colors hover:bg-brand hover:text-white dark:text-brand-strong"
-                                                                >
-                                                                    {primaryAction.label}
-                                                                </Link>
-                                                            )}
+                                                {/* SLA Timer */}
+                                                <TableCell className="whitespace-nowrap">
+                                                    <span
+                                                        className={cn(
+                                                            'inline-flex items-center gap-1.5 text-xs',
+                                                            sla.text,
+                                                        )}
+                                                    >
+                                                        <SlaIcon
+                                                            strokeWidth={1.75}
+                                                            className="size-3.5 shrink-0"
+                                                            aria-hidden="true"
+                                                        />
+                                                        {wo.sla_label}
+                                                    </span>
+                                                </TableCell>
+
+                                                {/* Neutral Quick Actions */}
+                                                <TableCell className="pr-5 text-right whitespace-nowrap">
+                                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                                        {primaryAction && (
                                                             <Link
-                                                                href={workOrdersShow({
-                                                                    tenant,
-                                                                    workOrder: wo.id,
-                                                                })}
-                                                                className="inline-flex h-7 items-center rounded-md border border-border bg-card px-2.5 text-[11px] font-medium text-ink transition-colors hover:border-border-strong hover:bg-surface-sunken"
+                                                                href={primaryAction.href}
+                                                                className="inline-flex h-7 items-center rounded-md border border-border bg-card px-2.5 text-xs font-normal text-ink-muted transition-colors duration-100 hover:border-border-strong hover:bg-slate-50 hover:text-ink dark:hover:bg-slate-800/60"
                                                             >
-                                                                Detail
+                                                                {primaryAction.label}
                                                             </Link>
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
+                                                        )}
+                                                        <Link
+                                                            href={workOrdersShow({
+                                                                tenant,
+                                                                workOrder: wo.id,
+                                                            })}
+                                                            className="inline-flex h-7 items-center rounded-md border border-border bg-card px-2.5 text-xs font-normal text-ink-muted transition-colors duration-100 hover:border-border-strong hover:bg-slate-50 hover:text-ink dark:hover:bg-slate-800/60"
+                                                        >
+                                                            Detail
+                                                        </Link>
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })
+                                )}
+                            </TableBody>
+                        </Table>
 
                         {/* Pagination Footer */}
-                        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border px-5 py-3 text-xs text-ink-subtle">
+                        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 border-t border-border/70 px-5 py-3 text-xs text-ink-muted">
                             <span>
                                 {queue.items.total > 0
                                     ? `Menampilkan ${queue.items.from}–${queue.items.to} dari ${queue.items.total} Work Order · Halaman ${queue.items.current_page} dari ${queue.items.last_page}`
@@ -1038,7 +947,7 @@ export default function Dashboard({
                                             })
                                         }
                                         aria-label="Halaman sebelumnya"
-                                        className="inline-flex size-7.5 cursor-pointer items-center justify-center rounded-md border border-border bg-card text-ink-muted hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+                                        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-border bg-card text-ink-muted hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                                     >
                                         <ChevronLeft className="size-3.5" />
                                     </button>
@@ -1048,10 +957,10 @@ export default function Dashboard({
                                             type="button"
                                             onClick={() => visitQueue({ page: pageNum })}
                                             className={cn(
-                                                'inline-flex h-7.5 min-w-7.5 cursor-pointer items-center justify-center rounded-md border px-2 font-mono text-xs font-semibold tabular-nums transition-colors',
+                                                'inline-flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-md border px-2 font-mono text-xs tabular-nums transition-colors',
                                                 pageNum === queue.items.current_page
-                                                    ? 'border-brand bg-brand text-white'
-                                                    : 'border-border bg-card text-ink-muted hover:bg-surface-sunken',
+                                                    ? 'border-brand bg-brand-soft font-medium text-[#1E40AF] dark:text-brand-strong'
+                                                    : 'border-border bg-card font-normal text-ink-muted hover:bg-slate-50',
                                             )}
                                         >
                                             {pageNum}
@@ -1068,7 +977,7 @@ export default function Dashboard({
                                             })
                                         }
                                         aria-label="Halaman berikutnya"
-                                        className="inline-flex size-7.5 cursor-pointer items-center justify-center rounded-md border border-border bg-card text-ink-muted hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-40"
+                                        className="inline-flex size-7 cursor-pointer items-center justify-center rounded-md border border-border bg-card text-ink-muted hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                                     >
                                         <ChevronRight className="size-3.5" />
                                     </button>
@@ -1077,58 +986,47 @@ export default function Dashboard({
                         </div>
                     </section>
 
-                    {/* RIGHT PANEL (~32%): Live Activity Feed + Department Dispatch + Quick Links */}
-                    <aside className="flex flex-col gap-5 xl:col-span-4">
+                    {/* RIGHT PANEL (~32%): Calm Live Feed + Plain Department Rows + Monochrome Quick Links */}
+                    <aside className="flex flex-col xl:col-span-4">
                         <div className="flex flex-1 flex-col rounded-xl border border-border bg-card p-5 shadow-card">
-                            <h2 className="text-base font-bold text-ink">
+                            <h2 className="text-[15px] font-semibold text-ink">
                                 Aktivitas Langsung & Status Departemen
                             </h2>
 
-                            {/* Card 1: Live Activity Feed */}
+                            {/* Subsection 1: Live Activity Feed */}
                             <div className="mt-4">
-                                <div className="flex items-center justify-between">
-                                    <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
-                                        Jejak Eksekusi Terbaru
-                                    </h3>
-                                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                                        <span className="size-1.5 rounded-full bg-emerald-500" />
-                                        Langsung
-                                    </span>
-                                </div>
+                                <h3 className="text-xs font-medium text-ink">
+                                    Jejak Aktivitas Terbaru
+                                </h3>
 
                                 {liveFeed.length === 0 ? (
-                                    <p className="mt-3 rounded-lg border border-dashed border-border p-3 text-xs text-ink-subtle">
+                                    <p className="mt-3 text-xs text-ink-subtle">
                                         Belum ada aktivitas terbaru pada Work Order cabang ini.
                                     </p>
                                 ) : (
-                                    <ol className="relative mt-3 space-y-3 border-l border-border pl-4">
+                                    <ol className="relative mt-3 space-y-3 border-l border-slate-200/80 pl-4 dark:border-slate-800">
                                         {liveFeed.map((event) => (
-                                            <li key={event.id} className="relative text-xs">
+                                            <li key={event.id} className="relative text-xs leading-relaxed">
                                                 <span
                                                     aria-hidden="true"
-                                                    className={cn(
-                                                        'absolute top-1 -left-[21px] size-2.5 rounded-full ring-4',
-                                                        FEED_DOT[event.tone],
-                                                    )}
+                                                    className="absolute top-1.5 -left-[20.5px] size-1.5 rounded-full bg-slate-300 dark:bg-slate-600"
                                                 />
-                                                <div className="flex items-center justify-between gap-2">
+                                                <p className="text-ink-muted">
+                                                    <span className="font-mono font-medium text-ink tabular-nums">
+                                                        {event.date === 'Hari ini'
+                                                            ? event.time
+                                                            : `${event.date} ${event.time}`}
+                                                    </span>{' '}
                                                     <Link
                                                         href={workOrdersShow({
                                                             tenant,
                                                             workOrder: event.work_order_id,
                                                         })}
-                                                        className="font-mono text-[11px] font-semibold text-brand-deep hover:text-brand hover:underline dark:text-brand-strong"
+                                                        className="font-medium text-ink hover:text-brand"
                                                     >
                                                         {event.nomor_wo}
-                                                    </Link>
-                                                    <span className="shrink-0 font-mono text-[11px] text-ink-subtle tabular-nums">
-                                                        {event.date === 'Hari ini'
-                                                            ? event.time
-                                                            : `${event.date}, ${event.time}`}
-                                                    </span>
-                                                </div>
-                                                <p className="mt-0.5 leading-snug text-ink-muted">
-                                                    {event.summary}
+                                                    </Link>{' '}
+                                                    <span>{event.summary}</span>
                                                 </p>
                                             </li>
                                         ))}
@@ -1136,23 +1034,18 @@ export default function Dashboard({
                                 )}
                             </div>
 
-                            {/* Card 2: Department Availability & Dispatch Board */}
-                            <div className="mt-5 border-t border-border pt-4">
-                                <div className="flex items-center justify-between">
-                                    <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
-                                        Beban & Kesiapan Departemen
-                                    </h3>
-                                    <span className="text-[11px] text-ink-subtle">
-                                        Klik untuk filter
-                                    </span>
-                                </div>
+                            {/* Subsection 2: Department Availability Board (plain rows, zero nested borders) */}
+                            <div className="mt-5 border-t border-border/70 pt-4">
+                                <h3 className="text-xs font-medium text-ink">
+                                    Kesiapan Departemen
+                                </h3>
 
                                 {departmentLoad.length === 0 ? (
                                     <p className="mt-3 text-xs text-ink-subtle">
                                         Belum ada data departemen aktif.
                                     </p>
                                 ) : (
-                                    <div className="mt-2.5 space-y-2">
+                                    <div className="mt-2.5 space-y-1">
                                         {departmentLoad.map((dept) => {
                                             const selected =
                                                 queue.filters.department_id === dept.id;
@@ -1172,31 +1065,29 @@ export default function Dashboard({
                                                         )
                                                     }
                                                     className={cn(
-                                                        'flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                                                        '-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition-colors duration-100',
                                                         selected
-                                                            ? 'border-brand bg-brand-soft'
-                                                            : 'border-border/80 bg-surface-raised/60 hover:border-border-strong hover:bg-surface-sunken/70',
+                                                            ? 'bg-brand-soft/60 text-ink'
+                                                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40',
                                                     )}
                                                 >
-                                                    <div className="flex min-w-0 items-center gap-2">
+                                                    <span className="flex min-w-0 items-center gap-2">
                                                         <Users
-                                                            className="size-3.5 shrink-0 text-ink-subtle"
+                                                            strokeWidth={1.75}
+                                                            className="size-3.5 shrink-0 text-slate-400"
                                                             aria-hidden="true"
                                                         />
-                                                        <div className="min-w-0">
-                                                            <p className="truncate font-semibold text-ink">
-                                                                {dept.name}
-                                                            </p>
-                                                            <p className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                                                        <span className="truncate font-normal text-ink">
+                                                            {dept.name}:{' '}
+                                                            <span className="text-ink-muted tabular-nums">
                                                                 {dept.assigned_count}/
-                                                                {dept.total_employees} bertugas ·{' '}
-                                                                {dept.active_wo} WO
-                                                            </p>
-                                                        </div>
-                                                    </div>
+                                                                {dept.total_employees} bertugas
+                                                            </span>
+                                                        </span>
+                                                    </span>
                                                     <span
                                                         className={cn(
-                                                            'shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold whitespace-nowrap',
+                                                            'shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap',
                                                             DEPT_STATUS_BADGE[dept.status],
                                                         )}
                                                     >
@@ -1209,57 +1100,57 @@ export default function Dashboard({
                                 )}
                             </div>
 
-                            {/* Card 3: Quick Links & Useful Shortcuts */}
-                            <div className="mt-5 border-t border-border pt-4">
-                                <h3 className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
+                            {/* Subsection 3: Quick Links (monochrome slate icons, no trailing arrows) */}
+                            <div className="mt-5 border-t border-border/70 pt-4">
+                                <h3 className="text-xs font-medium text-ink">
                                     Pintasan Cepat
                                 </h3>
-                                <div className="mt-2.5 space-y-1">
+                                <div className="mt-2 space-y-0.5">
                                     <Link
                                         href={workOrdersTimeline({ tenant })}
-                                        className="group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
+                                        className="-mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-normal text-ink-muted transition-colors duration-100 hover:bg-slate-50 hover:text-ink dark:hover:bg-slate-800/40"
                                     >
-                                        <span className="inline-flex items-center gap-2">
-                                            <CalendarClock className="size-4 text-brand" />
-                                            Lihat Jadwal WO (Timeline)
-                                        </span>
-                                        <ArrowRight className="size-3.5 text-ink-subtle transition-transform group-hover:translate-x-0.5" />
+                                        <CalendarClock
+                                            strokeWidth={1.75}
+                                            className="size-4 shrink-0 text-slate-400"
+                                        />
+                                        <span>Lihat Jadwal WO (Timeline)</span>
                                     </Link>
 
                                     {canReadDailyWork && (
                                         <Link
                                             href={dailyWorkIndex({ tenant })}
-                                            className="group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
+                                            className="-mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-normal text-ink-muted transition-colors duration-100 hover:bg-slate-50 hover:text-ink dark:hover:bg-slate-800/40"
                                         >
-                                            <span className="inline-flex items-center gap-2">
-                                                <ListChecks className="size-4 text-[#10B981]" />
-                                                Catat Daily Work Hari Ini
-                                            </span>
-                                            <ArrowRight className="size-3.5 text-ink-subtle transition-transform group-hover:translate-x-0.5" />
+                                            <ListChecks
+                                                strokeWidth={1.75}
+                                                className="size-4 shrink-0 text-slate-400"
+                                            />
+                                            <span>Catat Daily Work Hari Ini</span>
                                         </Link>
                                     )}
 
                                     {canApproveRequests ? (
                                         <Link
                                             href={workOrdersApprovals({ tenant })}
-                                            className="group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
+                                            className="-mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-normal text-ink-muted transition-colors duration-100 hover:bg-slate-50 hover:text-ink dark:hover:bg-slate-800/40"
                                         >
-                                            <span className="inline-flex items-center gap-2">
-                                                <FileClock className="size-4 text-[#F59E0B]" />
-                                                Buka Approval Permintaan
-                                            </span>
-                                            <ArrowRight className="size-3.5 text-ink-subtle transition-transform group-hover:translate-x-0.5" />
+                                            <FileClock
+                                                strokeWidth={1.75}
+                                                className="size-4 shrink-0 text-slate-400"
+                                            />
+                                            <span>Buka Approval Permintaan</span>
                                         </Link>
                                     ) : hasEmployeeLink ? (
                                         <Link
                                             href={workOrdersMy({ tenant })}
-                                            className="group flex items-center justify-between rounded-lg px-2.5 py-2 text-xs font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
+                                            className="-mx-2 flex items-center gap-2.5 rounded-md px-2 py-1.5 text-[13px] font-normal text-ink-muted transition-colors duration-100 hover:bg-slate-50 hover:text-ink dark:hover:bg-slate-800/40"
                                         >
-                                            <span className="inline-flex items-center gap-2">
-                                                <Wrench className="size-4 text-[#2563EB]" />
-                                                Buka Tugasan Saya
-                                            </span>
-                                            <ArrowRight className="size-3.5 text-ink-subtle transition-transform group-hover:translate-x-0.5" />
+                                            <Wrench
+                                                strokeWidth={1.75}
+                                                className="size-4 shrink-0 text-slate-400"
+                                            />
+                                            <span>Buka Tugasan Saya</span>
                                         </Link>
                                     ) : null}
 
@@ -1268,13 +1159,13 @@ export default function Dashboard({
                                         onClick={() =>
                                             visitQueue({ tab: 'urgent', page: 1 }, true)
                                         }
-                                        className="group flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-xs font-medium text-ink-muted transition-colors hover:bg-surface-sunken hover:text-ink"
+                                        className="-mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-[13px] font-normal text-ink-muted transition-colors duration-100 hover:bg-slate-50 hover:text-ink dark:hover:bg-slate-800/40"
                                     >
-                                        <span className="inline-flex items-center gap-2">
-                                            <ClipboardCheck className="size-4 text-[#EF4444]" />
-                                            Tinjau Antrian Urgent & SLA
-                                        </span>
-                                        <ArrowRight className="size-3.5 text-ink-subtle transition-transform group-hover:translate-x-0.5" />
+                                        <ClipboardCheck
+                                            strokeWidth={1.75}
+                                            className="size-4 shrink-0 text-slate-400"
+                                        />
+                                        <span>Tinjau Antrian Urgent & SLA</span>
                                     </button>
                                 </div>
                             </div>
@@ -1301,4 +1192,3 @@ export default function Dashboard({
         </>
     );
 }
-

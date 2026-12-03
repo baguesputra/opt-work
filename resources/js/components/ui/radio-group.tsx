@@ -57,9 +57,10 @@ export function RadioGroupItem({
 
     return (
         <label
+            data-state={checked ? 'checked' : 'unchecked'}
             className={cn(
-                'relative flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-4 transition-[border-color,box-shadow] hover:border-brand hover:shadow-raised data-[state=checked]:border-brand data-[state=checked]:bg-brand-subtle data-[state=checked]:shadow-raised focus-within:ring-2 focus-within:ring-brand focus-within:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed',
-                checked && 'border-brand bg-brand-subtle shadow-raised',
+                'relative flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-3.5 transition-[border-color,background-color] duration-150 hover:border-border-strong data-[state=checked]:border-brand data-[state=checked]:bg-brand-soft focus-within:ring-2 focus-within:ring-brand/30 focus-within:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50',
+                checked && 'border-brand bg-brand-soft',
                 className,
             )}
         >

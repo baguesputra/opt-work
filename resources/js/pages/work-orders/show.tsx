@@ -132,7 +132,7 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_update_planning: boolean;
     /** Server-side mirror: user adalah DGM/GM untuk memutuskan extend jadwal. */
     can_decide_schedule: boolean;
-    /** ADR-0011: gerbang approval â€” mirror server-side (service yang memaksa). */
+    /** ADR-0011: gerbang approval — mirror server-side (service yang memaksa). */
     can_decide_request: boolean;
     /** R12: requester/approver dept pengaju boleh membatalkan sebelum rilis. */
     can_cancel_request: boolean;
@@ -148,7 +148,7 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     duplicate_candidates: { id: string; nomor_wo: string }[];
     /** R12: pilihan department aktif untuk dialog revisi. */
     departments: { id: string; nama_department: string | null }[];
-    /** ADR-0011 R15â€“R17: user saat ini adalah pelaksana WO ini. */
+    /** ADR-0011 R15–R17: user saat ini adalah pelaksana WO ini. */
     is_assignee: boolean;
     /** Timer milik pelaksana (server-computed), null bila belum ada. */
     my_time_log: {
@@ -164,7 +164,7 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_resume_time: boolean;
 };
 
-/** FR-2.4: Work Planning â€” jadwal detail + status extend schedule. */
+/** FR-2.4: Work Planning — jadwal detail + status extend schedule. */
 type PlanningView = {
     id: string;
     tgl_jadwal: string | null;
@@ -199,7 +199,7 @@ const VERIFYABLE: WoStatus[] = ['pending_verify'];
 /** Human wording per recorded WorkOrderEvent action (FR-1.9). */
 const actionLabel: Record<string, string> = {
     created: 'Work Order dibuat',
-    request_approved: 'Persetujuan department pengaju â€” WO dirilis',
+    request_approved: 'Persetujuan department pengaju — WO dirilis',
     request_rejected: 'Ditolak department pengaju',
     request_updated: 'Revisi permintaan oleh pemohon',
     resubmitted: 'Diajukan ulang oleh pemohon',
@@ -211,14 +211,14 @@ const actionLabel: Record<string, string> = {
     reviewed: 'Keputusan review HOD',
     assigned: 'Penugasan pelaksana',
     submitted: 'Hasil diserahkan',
-    verified: 'Hasil terverifikasi â€” WO ditutup',
+    verified: 'Hasil terverifikasi — WO ditutup',
     rejected: 'Hasil dikembalikan untuk revisi',
     extend_requested: 'Pengajuan extend deadline',
     extend_tl_approved: 'Team Leader menyetujui extend',
-    extend_approved: 'Extend disetujui â€” deadline bergeser',
+    extend_approved: 'Extend disetujui — deadline bergeser',
     extend_rejected: 'Pengajuan extend ditolak',
     schedule_extend_requested: 'Pengajuan extend jadwal',
-    schedule_extended: 'Extend jadwal disetujui DGM/GM â€” jadwal bergeser',
+    schedule_extended: 'Extend jadwal disetujui DGM/GM — jadwal bergeser',
     schedule_extend_rejected: 'Extend jadwal ditolak DGM/GM',
 };
 
@@ -255,7 +255,7 @@ function DeadlineChip({ state, label }: { state: DeadlineState; label: string })
 
 /**
  * Detail Work Order (FR-1.x). Execution actions live in the HOD panel:
- * the review decision (immediate vs scheduled â€” Urgent by Accident has no
+ * the review decision (immediate vs scheduled — Urgent by Accident has no
  * schedule option) and personnel assignment, both hidden without the
  * matching hak-akses verb. The server remains authoritative.
  */
@@ -285,8 +285,8 @@ export default function ShowWorkOrder(props: PageProps) {
     const executionStatus = ['assigned', 'in_progress'].includes(workOrder.status);
 
     // FR-2.3: visibilitas panel extend dihitung server-side (jendela telat
-    // ATAU mendekati telat â‰¤2 hari kerja, ceiling 3Ã—, blokir pending
-    // duplikat) â€” browser tidak menduplikasi aturan tersebut.
+    // ATAU mendekati telat ≤2 hari kerja, ceiling 3×, blokir pending
+    // duplikat) — browser tidak menduplikasi aturan tersebut.
     const pendingExtend = props.extend_requests.find(
         (request) =>
             request.status === 'pending_team_leader' ||
@@ -298,7 +298,7 @@ export default function ShowWorkOrder(props: PageProps) {
             <Head title={workOrder.nomor_wo} />
 
             <div className="mx-auto w-full max-w-3xl space-y-6">
-                {/* Hero header â€” WO number, status, urgent tag, deadline chip */}
+                {/* Hero header — WO number, status, urgent tag, deadline chip */}
                 <section className="rounded-lg border bg-card p-4">
                     <div className="flex flex-wrap items-start justify-between gap-4 md:gap-6">
                         <div className="space-y-1">
@@ -347,7 +347,7 @@ export default function ShowWorkOrder(props: PageProps) {
                         </div>
                     )}
 
-                {/* Status-based format emphasis â€” highlights differ per status */}
+                {/* Status-based format emphasis — highlights differ per status */}
                 {hodDecisionStatus && (
                     <section className="space-y-2 rounded-lg border bg-info/5 border-info/20 p-4">
                         <div className="flex items-center gap-2">
@@ -400,7 +400,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                         Extend Deadline
                                     </dt>
                                     <dd className="text-ink text-sm">
-                                        {workOrder.extend_count}Ã—
+                                        {workOrder.extend_count}×
                                     </dd>
                                 </>
                             )}
@@ -558,7 +558,7 @@ export default function ShowWorkOrder(props: PageProps) {
                         </dt>
                         <dd className="text-sm font-semibold">
                             {workOrder.target_department?.nama_department ??
-                                'â€”'}
+                                '—'}
                         </dd>
                     </div>
                     {workOrder.location !== null && (
@@ -578,7 +578,7 @@ export default function ShowWorkOrder(props: PageProps) {
                         <dd className="text-sm tabular-nums">
                             {workOrder.requested_schedule_date
                                 ? formatDate(workOrder.requested_schedule_date)
-                                : 'â€”'}
+                                : '—'}
                         </dd>
                     </div>
                     <div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -692,10 +692,10 @@ export default function ShowWorkOrder(props: PageProps) {
                                     </dt>
                                     <dd className="text-sm">
                                         {workOrder.extend_count}
-                                        {'Ã—'}
+                                        {'×'}
                                         {workOrder.extend_reason !== null && (
                                             <span className="text-muted-foreground">
-                                                {' â€” '}
+                                                {' — '}
                                                 {workOrder.extend_reason}
                                             </span>
                                         )}
@@ -884,11 +884,11 @@ export default function ShowWorkOrder(props: PageProps) {
                                             {event.from_status !== null &&
                                                 event.to_status !== null && (
                                                     <>
-                                                        {' â€” '}
+                                                        {' — '}
                                                         {statusLabel(
                                                             event.from_status as WoStatus,
                                                         )}
-                                                        {' â†’ '}
+                                                        {' → '}
                                                         {statusLabel(
                                                             event.to_status as WoStatus,
                                                         )}
@@ -897,14 +897,14 @@ export default function ShowWorkOrder(props: PageProps) {
                                             {typeof event.meta?.notes ===
                                                 'string' && (
                                                 <>
-                                                    {' â€” '}
+                                                    {' — '}
                                                     {event.meta.notes as string}
                                                 </>
                                             )}
                                             {typeof event.meta?.reason ===
                                                 'string' && (
                                                 <>
-                                                    {' â€” '}
+                                                    {' — '}
                                                     {event.meta
                                                         .reason as string}
                                                 </>
@@ -926,7 +926,7 @@ export default function ShowWorkOrder(props: PageProps) {
 
 /**
  * HOD review decision (wo-slice-1 ticket 02). Urgent by Accident hides the
- * schedule option entirely â€” the server guard is the source of truth, this
+ * schedule option entirely — the server guard is the source of truth, this
  * is only the mirror.
  */
 function ReviewPanel({
@@ -1005,7 +1005,7 @@ function ReviewPanel({
                     )}
                     {isAccident && (
                         <p className="text-xs text-muted-foreground">
-                            Urgent by Accident wajib dieksekusi langsung â€” opsi
+                            Urgent by Accident wajib dieksekusi langsung — opsi
                             jadwal tidak tersedia.
                         </p>
                     )}
@@ -1068,7 +1068,7 @@ function ReviewPanel({
 
 /**
  * Personnel assignment (wo-slice-1 ticket 03): 1+ karyawan pelaksana from
- * the target department. Assigning sets the deadline clock exactly once â€”
+ * the target department. Assigning sets the deadline clock exactly once —
  * on an assigned WO this form is a revision of the personnel list.
  */
 function AssignPanel({
@@ -1108,7 +1108,7 @@ function AssignPanel({
             </div>
             {isRevision && (
                 <p className="text-xs text-muted-foreground">
-                    Revisi mengganti daftar pelaksana â€” tanggal assign dan
+                    Revisi mengganti daftar pelaksana — tanggal assign dan
                     deadline tidak berubah.
                 </p>
             )}
@@ -1189,11 +1189,11 @@ ShowWorkOrder.layout = {
     breadcrumbs: [{ title: 'Work Order' }],
     title: (workOrder: WorkOrder) => workOrder.title,
     description: (workOrder: WorkOrder) =>
-        `Dimohon oleh ${workOrder.requester?.name ?? 'â€”'}`,
+        `Dimohon oleh ${workOrder.requester?.name ?? '—'}`,
 };
 
 /**
- * FR-1.7: pelaksana menyerahkan hasil pekerjaan â€” catatan wajib, foto
+ * FR-1.7: pelaksana menyerahkan hasil pekerjaan — catatan wajib, foto
  * bukti opsional (maks 3). The server guard (assigned/revision) is the
  * source of truth; this mirror hides the form elsewhere.
  */
@@ -1287,7 +1287,7 @@ function SubmitPanel({ workOrderId }: { workOrderId: string }) {
 }
 
 /**
- * FR-1.8: HOD memverifikasi hasil submit â€” approve closes the WO,
+ * FR-1.8: HOD memverifikasi hasil submit — approve closes the WO,
  * reject sends it back for revision with mandatory notes (deadline
  * stays untouched). The submitted result itself is rendered above as
  * the read-only "Hasil Pekerjaan" section.
@@ -1379,8 +1379,8 @@ function VerifyPanel({ workOrderId }: { workOrderId: string }) {
 }
 
 /**
- * FR-2.3: pengajuan extend deadline WO telat â€” maks 3 hari per request,
- * maks 3 approved per WO. Approval berjenjang Team Leader (jika ada) â†’
+ * FR-2.3: pengajuan extend deadline WO telat — maks 3 hari per request,
+ * maks 3 approved per WO. Approval berjenjang Team Leader (jika ada) →
  * HOD. The server guards (telat, batas, duplikat, rantai) are the source
  * of truth; this form is only the mirror for the requester.
  */
@@ -1485,9 +1485,9 @@ function ExtendRequestPanel({ workOrderId }: { workOrderId: string }) {
 }
 
 /**
- * FR-2.3: status pengajuan extend yang masih berjalan â€” pengaju melihat
+ * FR-2.3: status pengajuan extend yang masih berjalan — pengaju melihat
  * status, approver berizin memutuskan (Setujui / Tolak dengan alasan).
- * Posisi rantai (TL â†’ HOD) ditegakkan server; tombol hanya cermin.
+ * Posisi rantai (TL → HOD) ditegakkan server; tombol hanya cermin.
  */
 function ExtendStatusPanel({
     workOrderId,
@@ -1528,8 +1528,8 @@ function ExtendStatusPanel({
                 <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
                     <dt className="text-sm text-muted-foreground">Diajukan</dt>
                     <dd className="text-sm">
-                        {pendingRequest.requester_name ?? 'â€”'}
-                        {' â€” '}
+                        {pendingRequest.requester_name ?? '—'}
+                        {' — '}
                         {formatDateTime(pendingRequest.created_at)}
                     </dd>
                 </div>
@@ -1628,7 +1628,7 @@ function ExtendStatusPanel({
 }
 
 /**
- * FR-2.4: Work Planning â€” detail jadwal & status extend jadwal.
+ * FR-2.4: Work Planning — detail jadwal & status extend jadwal.
  * HOD boleh memperbarui detail; DGM/GM memutuskan extend jadwal.
  */
 function PlanningPanel({
@@ -1691,7 +1691,7 @@ function PlanningPanel({
                 onSubmit={(event) => {
                     event.preventDefault();
                     if (canUpdate) {
-                        // PATCH route â€” form.post tanpa _method spoof akan
+                        // PATCH route — form.post tanpa _method spoof akan
                         // 405 (Laravel mendaftarkan hanya PATCH).
                         updateForm.patch(
                             updatePlanningDetails({
@@ -1875,7 +1875,7 @@ function PlanningPanel({
     );
 }
 /**
- * R19: tracker status untuk pemohon â€” enam tahap alur, termasuk gerbang
+ * R19: tracker status untuk pemohon — enam tahap alur, termasuk gerbang
  * approval department pengaju (ADR-0011). Diposisikan server-side
  * (is_requester) supaya viewer lain tetap melihat StatusBadge saja.
  */
@@ -1954,7 +1954,7 @@ function RequestTracker({ status }: { status: WoStatus }) {
 }
 
 /**
- * R2/R3: keputusan approver department pengaju â€” Setujui (rilis ke
+ * R2/R3: keputusan approver department pengaju — Setujui (rilis ke
  * department tujuan) atau Tolak (alasan wajib). Banner duplikat tampil
  * bila kandidat ada (OQ-4b); keputusan tetap dipaksa di service.
  */
@@ -1994,7 +1994,7 @@ function RequestApprovalPanel({
                                 .map((candidate) => candidate.nomor_wo)
                                 .join(', ')}
                         </span>{' '}
-                        â€” pastikan sebelum memutuskan.
+                        — pastikan sebelum memutuskan.
                     </span>
                 </p>
             )}
@@ -2025,7 +2025,7 @@ function RequestApprovalPanel({
                     <DialogHeader>
                         <DialogTitle>Tolak permintaan</DialogTitle>
                         <DialogDescription>
-                            Alasan wajib diisi â€” pemohon menerima penjelasan
+                            Alasan wajib diisi — pemohon menerima penjelasan
                             ini dan dapat merevisi lalu mengajukan ulang.
                         </DialogDescription>
                     </DialogHeader>
@@ -2093,7 +2093,7 @@ function RequestApprovalPanel({
 }
 
 /**
- * R12: revisi permintaan yang ditolak â€” hanya pemohon; setelah tersimpan,
+ * R12: revisi permintaan yang ditolak — hanya pemohon; setelah tersimpan,
  * tombol ajukan ulang mengembalikan WO ke gerbang approval.
  */
 function ReviseRequestPanel({
@@ -2212,8 +2212,8 @@ function ReviseRequestPanel({
                             }
                         >
                             <option value="normal">Normal</option>
-                            <option value="accident">Urgent Â· Kecelakaan</option>
-                            <option value="owner">Urgent Â· Owner</option>
+                            <option value="accident">Urgent · Kecelakaan</option>
+                            <option value="owner">Urgent · Owner</option>
                         </select>
                     </div>
 
@@ -2240,7 +2240,7 @@ function ReviseRequestPanel({
                             </option>
                             {departments.map((department) => (
                                 <option key={department.id} value={department.id}>
-                                    {department.nama_department ?? 'â€”'}
+                                    {department.nama_department ?? '—'}
                                 </option>
                             ))}
                         </select>
@@ -2281,7 +2281,7 @@ function ReviseRequestPanel({
 
 /**
  * R12: pembatalan oleh pemohon/approver department pengaju sebelum WO
- * dirilis â€” terminal, alasan opsional tetapi tercatat di histori.
+ * dirilis — terminal, alasan opsional tetapi tercatat di histori.
  */
 function CancelRequestPanel({ workOrder }: { workOrder: PageProps['workOrder'] }) {
     const tenant = useRequiredTenant('work-orders.request.cancel');
@@ -2377,7 +2377,7 @@ function CancelRequestPanel({ workOrder }: { workOrder: PageProps['workOrder'] }
 
 /**
  * OQ-4b: reviewer department tujuan membatalkan WO pada tahap review
- * sebagai DUPLIKAT â€” wajib menunjuk WO duplikatnya dari daftar kandidat.
+ * sebagai DUPLIKAT — wajib menunjuk WO duplikatnya dari daftar kandidat.
  */
 function CancelDuplicatePanel({
     workOrderId,
@@ -2535,7 +2535,7 @@ function CancelDuplicatePanel({
 }
 
 /**
- * R15â€“R17: panel tugas untuk pelaksana â€” terima penugasan, mulai bekerja,
+ * R15–R17: panel tugas untuk pelaksana — terima penugasan, mulai bekerja,
  * jeda/lanjut, dengan timer live berbasis timestamp server. Aksi
  * "Selesai" tetap lewat Submit Hasil (panel terpisah) yang otomatis
  * mengakhiri timer. Semua keputusan dipaksa ulang di server.
@@ -2611,7 +2611,7 @@ function MyAssignmentPanel({
 
             {state === 'not_started' && (
                 <p className="text-sm text-muted-foreground">
-                    Terima penugasan ini lalu mulai bekerja â€” durasi akan
+                    Terima penugasan ini lalu mulai bekerja — durasi akan
                     tercatat otomatis.
                 </p>
             )}
@@ -2622,7 +2622,7 @@ function MyAssignmentPanel({
             )}
             {state === 'finished' && (
                 <p className="text-sm text-muted-foreground">
-                    Timer selesai â€” hasil telah diserahkan untuk verifikasi.
+                    Timer selesai — hasil telah diserahkan untuk verifikasi.
                 </p>
             )}
 
@@ -2647,7 +2647,7 @@ function MyAssignmentPanel({
 
             <p className="text-xs text-muted-foreground">
                 Menyelesaikan pekerjaan = Serahkan Hasil di bagian bawah
-                halaman â€” timer ikut berakhir otomatis.
+                halaman — timer ikut berakhir otomatis.
             </p>
         </section>
     );

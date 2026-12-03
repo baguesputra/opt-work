@@ -117,8 +117,8 @@ function UnitCard({ branch }: { branch: Branch }) {
         <Link
             href={show(branch.code)}
             className={cn(
-                'group relative flex flex-col gap-4 rounded-xl border bg-card p-5 shadow-card outline-none transition-all duration-200 ease-standard',
-                'hover:-translate-y-0.5 hover:border-brand/40 hover:shadow-raised focus-visible:ring-[3px] focus-visible:ring-ring/40',
+                'group relative flex flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-card outline-none transition-[border-color,background-color] duration-150',
+                'hover:border-border-strong hover:bg-slate-50/40 focus-visible:ring-[3px] focus-visible:ring-brand/25 dark:hover:bg-slate-800/30',
                 !isActive && 'opacity-70 hover:opacity-100',
             )}
         >

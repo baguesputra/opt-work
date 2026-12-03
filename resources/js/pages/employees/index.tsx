@@ -917,219 +917,220 @@ export default function Employees({
 
                 <EmployeeSummary summary={summary} />
 
-                {/* Sticky Action Bar */}
-                <div className="sticky top-16 z-40 flex flex-col gap-4 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between lg:px-6">
-                    <div className="relative w-full max-w-xs sm:max-w-md">
-                        <Search
-                            aria-hidden
-                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
-                        />
-                        <label className="sr-only" htmlFor="employee-search">
-                            Cari NIK, nama, email, telepon, department, position
-                        </label>
-                        <Input
-                            id="employee-search"
-                            type="search"
-                            placeholder="Cari karyawan…"
-                            value={searchTerm}
-                            onChange={(event) =>
-                                setSearchTerm(event.target.value)
-                            }
-                            className="h-11 pl-9"
-                        />
-                        {searchTerm && (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                className="absolute top-1/2 right-2 h-11 w-11 -translate-y-1/2 text-ink-muted hover:text-ink"
-                                onClick={clearSearch}
-                                aria-label="Bersihkan pencarian"
+                {/* Unified Corporate Search & Filter Panel (no sticky collision with 2-tier Top Navbar) */}
+                <div className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="relative w-full max-w-xs sm:max-w-md">
+                            <Search
+                                aria-hidden
+                                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
+                            />
+                            <label className="sr-only" htmlFor="employee-search">
+                                Cari NIK, nama, email, telepon, department, position
+                            </label>
+                            <Input
+                                id="employee-search"
+                                type="search"
+                                placeholder="Cari karyawan…"
+                                value={searchTerm}
+                                onChange={(event) =>
+                                    setSearchTerm(event.target.value)
+                                }
+                                className="h-9 pl-9"
+                            />
+                            {searchTerm && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    className="absolute top-1/2 right-1 h-7 w-7 -translate-y-1/2 text-ink-muted hover:text-ink"
+                                    onClick={clearSearch}
+                                    aria-label="Bersihkan pencarian"
+                                >
+                                    <SearchX className="size-3.5" />
+                                </Button>
+                            )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <ColumnVisibilityDropdown
+                                visibleColumns={visibleColumns}
+                                setVisibleColumns={setVisibleColumns}
+                            />
+
+                            <Select
+                                value={appliedFilters.per_page.toString()}
+                                onValueChange={(value) =>
+                                    setAppliedFilters((c) => ({
+                                        ...c,
+                                        per_page: parseInt(value),
+                                        page: 1,
+                                    }))
+                                }
                             >
-                                <SearchX className="size-4" />
-                            </Button>
-                        )}
+                                <SelectTrigger
+                                    size="sm"
+                                    aria-label="Jumlah per halaman"
+                                    className="h-9 w-[125px]"
+                                >
+                                    <SelectValue placeholder="Per halaman" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    {PER_PAGE_OPTIONS.map((opt) => (
+                                        <SelectItem
+                                            key={opt}
+                                            value={opt.toString()}
+                                        >
+                                            {opt} per halaman
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3">
-                        <ColumnVisibilityDropdown
-                            visibleColumns={visibleColumns}
-                            setVisibleColumns={setVisibleColumns}
-                        />
-
+                    {/* Org + account/status filters */}
+                    <div className="flex flex-wrap items-center gap-2.5 border-t border-border/70 pt-3">
                         <Select
-                            value={appliedFilters.per_page.toString()}
+                            value={appliedFilters.department_id ?? "all"}
                             onValueChange={(value) =>
-                                setAppliedFilters((c) => ({
-                                    ...c,
-                                    per_page: parseInt(value),
-                                    page: 1,
-                                }))
+                                setFilter(
+                                    "department_id",
+                                    value === "all" ? null : value,
+                                )
                             }
                         >
                             <SelectTrigger
                                 size="sm"
-                                aria-label="Jumlah per halaman"
-                                className="h-10 w-[110px]"
+                                aria-label="Filter departemen"
+                                className="h-9 w-[170px]"
                             >
-                                <SelectValue placeholder="Per halaman" />
+                                <SelectValue placeholder="Departemen" />
                             </SelectTrigger>
                             <SelectContent>
-                                {PER_PAGE_OPTIONS.map((opt) => (
-                                    <SelectItem
-                                        key={opt}
-                                        value={opt.toString()}
-                                    >
-                                        {opt} per halaman
+                                <SelectItem value="all">
+                                    Semua departemen
+                                </SelectItem>
+                                {filter_options.departments.map((option) => (
+                                    <SelectItem key={option.id} value={option.id}>
+                                        {option.nama_department}
                                     </SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
+
+                        <Select
+                            value={appliedFilters.division_id ?? "all"}
+                            onValueChange={(value) =>
+                                setFilter(
+                                    "division_id",
+                                    value === "all" ? null : value,
+                                )
+                            }
+                        >
+                            <SelectTrigger
+                                size="sm"
+                                aria-label="Filter divisi"
+                                className="h-9 w-[170px]"
+                            >
+                                <SelectValue placeholder="Divisi" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua divisi</SelectItem>
+                                {filter_options.divisions.map((option) => (
+                                    <SelectItem key={option.id} value={option.id}>
+                                        {option.nama_division}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+
+                        <Select
+                            value={appliedFilters.position_id ?? "all"}
+                            onValueChange={(value) =>
+                                setFilter(
+                                    "position_id",
+                                    value === "all" ? null : value,
+                                )
+                            }
+                        >
+                            <SelectTrigger
+                                size="sm"
+                                aria-label="Filter posisi"
+                                className="h-9 w-[150px]"
+                            >
+                                <SelectValue placeholder="Posisi" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua posisi</SelectItem>
+                                {filter_options.positions.map((option) => (
+                                    <SelectItem key={option.id} value={option.id}>
+                                        {option.nama_position}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+
+                        <Select
+                            value={
+                                appliedFilters.has_account === null
+                                    ? "all"
+                                    : appliedFilters.has_account
+                                      ? "1"
+                                      : "0"
+                            }
+                            onValueChange={(value) =>
+                                setFilter(
+                                    "has_account",
+                                    value === "all" ? null : value === "1",
+                                )
+                            }
+                        >
+                            <SelectTrigger
+                                size="sm"
+                                aria-label="Filter status akun"
+                                className="h-9 w-[160px]"
+                            >
+                                <SelectValue placeholder="Akun" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua akun</SelectItem>
+                                <SelectItem value="1">Punya akun</SelectItem>
+                                <SelectItem value="0">Belum ada akun</SelectItem>
+                            </SelectContent>
+                        </Select>
+
+                        <Select
+                            value={appliedFilters.status}
+                            onValueChange={(value) => setFilter("status", value)}
+                        >
+                            <SelectTrigger
+                                size="sm"
+                                aria-label="Filter status karyawan"
+                                className="h-9 w-[140px]"
+                            >
+                                <SelectValue placeholder="Status" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua status</SelectItem>
+                                <SelectItem value="active">Aktif</SelectItem>
+                                <SelectItem value="banned">Diblokir</SelectItem>
+                            </SelectContent>
+                        </Select>
+
+                        {activeFilterCount > 0 && (
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={clearFilters}
+                                className="h-9 text-ink-muted hover:text-ink"
+                            >
+                                <SearchX className="size-3.5" />
+                                Reset filter ({activeFilterCount})
+                            </Button>
+                        )}
                     </div>
-                </div>
-
-                {/* Filter bar — org + account/status filters; option lists
-                    are server-driven per tenant (filter_options prop). */}
-                <div className="flex flex-wrap items-center gap-3 px-4 lg:px-6">
-                    <Select
-                        value={appliedFilters.department_id ?? "all"}
-                        onValueChange={(value) =>
-                            setFilter(
-                                "department_id",
-                                value === "all" ? null : value,
-                            )
-                        }
-                    >
-                        <SelectTrigger
-                            size="sm"
-                            aria-label="Filter departemen"
-                            className="h-10 w-[170px]"
-                        >
-                            <SelectValue placeholder="Departemen" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">
-                                Semua departemen
-                            </SelectItem>
-                            {filter_options.departments.map((option) => (
-                                <SelectItem key={option.id} value={option.id}>
-                                    {option.nama_department}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-
-                    <Select
-                        value={appliedFilters.division_id ?? "all"}
-                        onValueChange={(value) =>
-                            setFilter(
-                                "division_id",
-                                value === "all" ? null : value,
-                            )
-                        }
-                    >
-                        <SelectTrigger
-                            size="sm"
-                            aria-label="Filter divisi"
-                            className="h-10 w-[170px]"
-                        >
-                            <SelectValue placeholder="Divisi" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">Semua divisi</SelectItem>
-                            {filter_options.divisions.map((option) => (
-                                <SelectItem key={option.id} value={option.id}>
-                                    {option.nama_division}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-
-                    <Select
-                        value={appliedFilters.position_id ?? "all"}
-                        onValueChange={(value) =>
-                            setFilter(
-                                "position_id",
-                                value === "all" ? null : value,
-                            )
-                        }
-                    >
-                        <SelectTrigger
-                            size="sm"
-                            aria-label="Filter posisi"
-                            className="h-10 w-[150px]"
-                        >
-                            <SelectValue placeholder="Posisi" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">Semua posisi</SelectItem>
-                            {filter_options.positions.map((option) => (
-                                <SelectItem key={option.id} value={option.id}>
-                                    {option.nama_position}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-
-                    <Select
-                        value={
-                            appliedFilters.has_account === null
-                                ? "all"
-                                : appliedFilters.has_account
-                                  ? "1"
-                                  : "0"
-                        }
-                        onValueChange={(value) =>
-                            setFilter(
-                                "has_account",
-                                value === "all" ? null : value === "1",
-                            )
-                        }
-                    >
-                        <SelectTrigger
-                            size="sm"
-                            aria-label="Filter status akun"
-                            className="h-10 w-[160px]"
-                        >
-                            <SelectValue placeholder="Akun" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">Semua akun</SelectItem>
-                            <SelectItem value="1">Punya akun</SelectItem>
-                            <SelectItem value="0">Belum ada akun</SelectItem>
-                        </SelectContent>
-                    </Select>
-
-                    <Select
-                        value={appliedFilters.status}
-                        onValueChange={(value) => setFilter("status", value)}
-                    >
-                        <SelectTrigger
-                            size="sm"
-                            aria-label="Filter status karyawan"
-                            className="h-10 w-[140px]"
-                        >
-                            <SelectValue placeholder="Status" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value="all">Semua status</SelectItem>
-                            <SelectItem value="active">Aktif</SelectItem>
-                            <SelectItem value="banned">Diblokir</SelectItem>
-                        </SelectContent>
-                    </Select>
-
-                    {activeFilterCount > 0 && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            onClick={clearFilters}
-                            className="text-ink-muted hover:text-ink"
-                        >
-                            <SearchX className="size-3" />
-                            Reset filter ({activeFilterCount})
-                        </Button>
-                    )}
                 </div>
 
                 {/* Mobile card list — a wide table is unusable below lg. */}
@@ -1187,12 +1188,12 @@ export default function Employees({
 
                 {/* Desktop table */}
                 <div
-                    className="hidden overflow-hidden rounded-lg border bg-card shadow-card transition-opacity duration-150 lg:block aria-busy:pointer-events-none aria-busy:opacity-60"
+                    className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-card transition-opacity duration-150 lg:block aria-busy:pointer-events-none aria-busy:opacity-60"
                     aria-busy={navigating}
                 >
                     <Table>
-                        <TableHeader className="bg-surface-sunken">
-                            <TableRow className="hover:bg-transparent">
+                        <TableHeader>
+                            <TableRow>
                                 {visibleColumns.includes("nik") && (
                                     <TableHead
                                         className="w-32"

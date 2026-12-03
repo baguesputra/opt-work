@@ -103,7 +103,7 @@ function FilterBar({
         }));
 
     return (
-        <div className="sticky top-16 z-40 flex flex-col gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between lg:px-6">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
             {/* Search */}
             <div className="relative w-full max-w-xs sm:max-w-md">
                 <Search
@@ -119,7 +119,7 @@ function FilterBar({
                     placeholder="Cari position…"
                     value={appliedFilters.search}
                     onChange={(event) => setAppliedFilters((c) => ({ ...c, search: event.target.value, page: 1 }))}
-                    className="h-10 pl-9"
+                    className="h-9 pl-9"
                     disabled={navigating}
                 />
                 {appliedFilters.search && (
@@ -127,17 +127,17 @@ function FilterBar({
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="absolute top-1/2 right-2 h-10 w-10 -translate-y-1/2 text-ink-muted hover:text-ink"
+                        className="absolute top-1/2 right-1 h-7 w-7 -translate-y-1/2 text-ink-muted hover:text-ink"
                         onClick={() => setAppliedFilters((c) => ({ ...c, search: "", page: 1 }))}
                         aria-label="Bersihkan pencarian"
                     >
-                        <SearchX className="size-4" />
+                        <SearchX className="size-3.5" />
                     </Button>
                 )}
             </div>
 
             {/* Filters */}
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
                 <Select
                     value={appliedFilters.department_id ?? "all"}
                     onValueChange={(value) =>
@@ -145,7 +145,7 @@ function FilterBar({
                     }
                     disabled={navigating}
                 >
-                    <SelectTrigger size="sm" aria-label="Filter department" className="h-10 w-[170px]">
+                    <SelectTrigger size="sm" aria-label="Filter department" className="h-9 w-[170px]">
                         <SelectValue placeholder="Department" />
                     </SelectTrigger>
                     <SelectContent>
@@ -165,7 +165,7 @@ function FilterBar({
                     }
                     disabled={navigating}
                 >
-                    <SelectTrigger size="sm" aria-label="Filter divisi" className="h-10 w-[170px]">
+                    <SelectTrigger size="sm" aria-label="Filter divisi" className="h-9 w-[170px]">
                         <SelectValue placeholder="Divisi" />
                     </SelectTrigger>
                     <SelectContent>
@@ -185,7 +185,7 @@ function FilterBar({
                     }
                     disabled={navigating}
                 >
-                    <SelectTrigger size="sm" aria-label="Filter posisi terisi" className="h-10 w-[150px]">
+                    <SelectTrigger size="sm" aria-label="Filter posisi terisi" className="h-9 w-[150px]">
                         <SelectValue placeholder="Terisi" />
                     </SelectTrigger>
                     <SelectContent>
@@ -202,7 +202,7 @@ function FilterBar({
                     }
                     disabled={navigating}
                 >
-                    <SelectTrigger size="sm" aria-label="Filter kosong/terisi" className="h-10 w-[150px]">
+                    <SelectTrigger size="sm" aria-label="Filter kosong/terisi" className="h-9 w-[150px]">
                         <SelectValue placeholder="Kosong/Terisi" />
                     </SelectTrigger>
                     <SelectContent>
@@ -232,9 +232,9 @@ function FilterBar({
                                 page: 1,
                             })
                         }
-                        className="text-ink-muted hover:text-ink"
+                        className="h-9 text-ink-muted hover:text-ink"
                     >
-                        <SearchX className="size-3" />
+                        <SearchX className="size-3.5" />
                         Reset filter
                     </Button>
                 )}
@@ -462,36 +462,21 @@ export default function Positions(props: PageProps) {
                                     <col />
                                     <col className="w-[8rem]" />
                                 </colgroup>
-                                <TableHeader className="bg-surface-raised">
-                                    <TableRow className="hover:bg-transparent">
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 pl-5 text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase border-b border-border-strong"
-                                        >
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead scope="col" className="pl-5">
                                             Position
                                         </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase border-b border-border-strong"
-                                        >
+                                        <TableHead scope="col">
                                             Level
                                         </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase border-b border-border-strong"
-                                        >
+                                        <TableHead scope="col">
                                             Department
                                         </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase border-b border-border-strong"
-                                        >
+                                        <TableHead scope="col">
                                             Divisi
                                         </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 pr-5 text-right text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase border-b border-border-strong"
-                                        >
+                                        <TableHead scope="col" className="pr-5 text-right">
                                             Karyawan
                                         </TableHead>
                                     </TableRow>

@@ -54,23 +54,20 @@ export default function AppLogo({
             data-slot="app-logo"
             className={cn('flex min-w-0 items-center gap-2.5', className)}
         >
-            <span
-                className={cn(
-                    'flex h-9 shrink-0 items-center justify-center rounded-lg px-1.5 py-0.5',
-                    onPanel
-                        ? 'bg-white shadow-xs ring-1 ring-white/20'
-                        : 'bg-white ring-1 ring-border/70 dark:bg-white/95',
-                )}
-            >
-                <AppLogoIcon className="h-7 w-auto" />
-            </span>
+            {onPanel ? (
+                <span className="flex h-8.5 shrink-0 items-center justify-center rounded-md bg-white px-1.5 py-0.5 shadow-xs ring-1 ring-white/20">
+                    <AppLogoIcon className="h-6.5 w-auto" />
+                </span>
+            ) : (
+                <AppLogoIcon className="h-7 w-auto shrink-0" />
+            )}
             {!compact && (
                 <span className="flex min-w-0 flex-col leading-tight">
                     <span className="flex min-w-0 items-center gap-1.5">
                         <span
                             data-slot="app-logo-wordmark"
                             className={cn(
-                                'truncate text-[15px] font-bold tracking-tight',
+                                'truncate text-[15px] font-semibold tracking-tight',
                                 onPanel ? 'text-panel-ink' : 'text-ink',
                             )}
                         >
@@ -90,7 +87,7 @@ export default function AppLogo({
                         {badge && (
                             <span
                                 className={cn(
-                                    'shrink-0 rounded-md border px-1.5 py-0.5 text-[0.5625rem] leading-none font-bold tracking-wide',
+                                    'shrink-0 rounded-md border px-1.5 py-0.5 text-[0.5625rem] leading-none font-semibold tracking-wide',
                                     onPanel
                                         ? 'border-[#60A5FA]/30 bg-[#3B82F6]/20 text-[#93C5FD]'
                                         : 'border-[#2563EB]/25 bg-[#EFF6FF] text-[#1E40AF] dark:bg-[#2563EB]/20 dark:text-[#93C5FD]',
@@ -103,10 +100,10 @@ export default function AppLogo({
                     {subtitle && (
                         <span
                             className={cn(
-                                'truncate text-xs font-medium',
+                                'truncate text-[11px] font-normal',
                                 onPanel
                                     ? 'text-panel-ink-muted'
-                                    : 'text-ink-muted',
+                                    : 'text-ink-subtle',
                             )}
                         >
                             {subtitle}

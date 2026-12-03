@@ -435,29 +435,17 @@ export default function Departments(props: PageProps) {
                                     <col className="w-[8rem]" />
                                 </colgroup>
                                 <TableHeader>
-                                    <TableRow className="border-b border-border-strong bg-surface-raised hover:bg-surface-raised">
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 pl-5 text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase"
-                                        >
+                                    <TableRow>
+                                        <TableHead scope="col" className="pl-5">
                                             Department
                                         </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase"
-                                        >
+                                        <TableHead scope="col">
                                             HOD
                                         </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase"
-                                        >
+                                        <TableHead scope="col">
                                             Divisi
                                         </TableHead>
-                                        <TableHead
-                                            scope="col"
-                                            className="h-9 pr-5 text-right text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase"
-                                        >
+                                        <TableHead scope="col" className="pr-5 text-right">
                                             Karyawan
                                         </TableHead>
                                     </TableRow>

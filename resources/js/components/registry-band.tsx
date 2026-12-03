@@ -10,11 +10,8 @@ export type RegistryStat = {
 };
 
 /**
- * The dark measurement plate at the top of a master-data page.
- *
- * It exists to give the page a subject before the record list starts: three
- * numbers set in one large tabular size, on the same deep stratum as the
- * navigation panel. One plate per page, three cells, no charts.
+ * Corporate light KPI strip at the top of Master Data pages, aligned with the
+ * Enterprise WIS Dashboard & Top Navbar design language.
  */
 export function RegistryBand({
     stats,
@@ -26,11 +23,14 @@ export function RegistryBand({
     return (
         <section
             aria-label={label}
-            className="overflow-hidden rounded-xl bg-panel shadow-raised ring-1 ring-panel-border"
+            className="overflow-hidden rounded-xl border border-border bg-card shadow-card"
         >
-            <div aria-hidden="true" className="h-0.5 w-full bg-brand-strong" />
+            <div
+                aria-hidden="true"
+                className="h-[2px] w-full bg-gradient-to-r from-[#1E3A8A] via-[#2563EB] to-[#60A5FA]"
+            />
 
-            <dl className="grid grid-cols-3 divide-x divide-panel-border">
+            <dl className="grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                 {stats.map((stat) => {
                     const Icon = stat.icon;
                     const isWarning = stat.tone === 'warning';
@@ -38,26 +38,28 @@ export function RegistryBand({
                     return (
                         <div
                             key={stat.label}
-                            className="min-w-0 px-3.5 py-3.5 sm:px-6 sm:py-5"
+                            className="min-w-0 px-4 py-3.5 sm:px-5 sm:py-4"
                         >
-                            <dt className="flex items-center gap-1.5 text-[9.5px] font-semibold tracking-[0.12em] text-panel-ink-muted uppercase sm:gap-2 sm:text-[11px] sm:tracking-[0.14em]">
-                                <Icon
+                            <dt className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.06em] text-ink-subtle uppercase">
+                                <span
                                     aria-hidden="true"
                                     className={cn(
-                                        'size-3 shrink-0 sm:size-3.5',
+                                        'flex size-6 shrink-0 items-center justify-center rounded-md',
                                         isWarning
-                                            ? 'text-warning-bright'
-                                            : 'text-brand-strong',
+                                            ? 'bg-warning-subtle text-warning'
+                                            : 'bg-brand-soft text-brand',
                                     )}
-                                />
+                                >
+                                    <Icon className="size-3.5" />
+                                </span>
                                 <span className="truncate">{stat.label}</span>
                             </dt>
                             <dd
                                 className={cn(
-                                    'mt-1.5 text-[1.5rem] leading-none font-semibold tracking-[-0.03em] tabular-nums sm:mt-2 sm:text-[2rem]',
+                                    'mt-2 text-2xl leading-none font-bold tracking-tight tabular-nums sm:text-[1.75rem]',
                                     isWarning
-                                        ? 'text-warning-bright'
-                                        : 'text-panel-ink',
+                                        ? 'text-warning dark:text-amber-400'
+                                        : 'text-ink',
                                 )}
                             >
                                 {stat.value.toLocaleString('id-ID')}

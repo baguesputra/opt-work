@@ -23,6 +23,14 @@ import {
     SelectScrollUpButton,
     SelectScrollDownButton,
 } from '@/components/ui/select';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { useReducedMotion } from '@/hooks/use-reduced-motion';
 
@@ -94,25 +102,14 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                     </button>
                 )}
 
-                <Select value={currentTenant?.code ?? ''} onValueChange={handleSwitch}>
-                    <SelectTrigger
-                        className={cn(
-                            'group h-8.5 w-auto max-w-[230px] gap-2 rounded-lg border border-border bg-card px-2.5 text-left text-xs font-medium text-ink shadow-2xs transition-colors',
-                            'hover:border-border-strong hover:bg-surface-raised',
-                            'focus-visible:border-brand focus-visible:ring-2 focus-visible:ring-brand/25 focus-visible:outline-none',
-                            '[&>svg:last-of-type]:hidden',
-                        )}
-                        aria-label="Pilih cabang aktif"
-                    >
-                        <SelectValue
-                            placeholder={
-                                <span className="flex items-center gap-1.5 text-ink-subtle">
-                                    <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
-                                    <span className="truncate">Pilih cabang…</span>
-                                </span>
-                            }
+                <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                        <button
+                            type="button"
+                            aria-label="Pilih cabang aktif"
+                            className="group inline-flex h-8.5 max-w-[230px] cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-left text-xs font-medium text-ink shadow-2xs transition-[color,background-color,border-color] duration-150 hover:border-border-strong hover:bg-slate-50 data-[state=open]:border-brand/50 data-[state=open]:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/25 dark:hover:bg-slate-800/70 dark:data-[state=open]:bg-slate-800/70"
                         >
-                            {currentTenant && (
+                            {currentTenant ? (
                                 <span className="flex min-w-0 items-center gap-1.5">
                                     <Building2
                                         className="size-3.5 shrink-0 text-brand"
@@ -122,102 +119,96 @@ export const BranchSwitcher = ({ variant = 'header', className }: BranchSwitcher
                                         {currentTenant.name}
                                     </span>
                                 </span>
+                            ) : (
+                                <span className="flex items-center gap-1.5 text-ink-subtle">
+                                    <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
+                                    <span className="truncate">Pilih cabang…</span>
+                                </span>
                             )}
-                        </SelectValue>
-                        <ChevronDown
-                            className="ml-0.5 size-3.5 shrink-0 text-ink-subtle transition-transform group-data-[state=open]:rotate-180"
-                            aria-hidden="true"
-                        />
-                    </SelectTrigger>
+                            <ChevronDown
+                                className="ml-0.5 size-3.5 shrink-0 text-ink-subtle transition-transform duration-150 group-data-[state=open]:rotate-180"
+                                aria-hidden="true"
+                            />
+                        </button>
+                    </DropdownMenuTrigger>
 
-                    <SelectContent
+                    <DropdownMenuContent
                         align="end"
-                        className={cn(
-                            'w-64 overflow-hidden rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-popover',
-                            'animate-in fade-in-0 zoom-in-95 duration-150',
-                        )}
-                        position="popper"
                         sideOffset={6}
+                        className="w-64 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-popover"
                     >
-                        <SelectGroup>
-                            <SelectLabel className={cn(light.eyebrow, 'px-2.5 pt-1.5 pb-1')}>
-                                Cabang / Unit Operasi
-                            </SelectLabel>
-                            {activeTenants.map((t) => {
-                                const isSelected = t.id === currentId;
-                                return (
-                                    <SelectItem
-                                        key={t.id}
-                                        value={t.code}
+                        <DropdownMenuLabel className={cn(light.eyebrow, 'px-2.5 pt-1.5 pb-1')}>
+                            Cabang / Unit Operasi
+                        </DropdownMenuLabel>
+                        {activeTenants.map((t) => {
+                            const isSelected = t.id === currentId;
+                            return (
+                                <DropdownMenuItem
+                                    key={t.id}
+                                    onSelect={() => handleSwitch(t.code)}
+                                    className={cn(
+                                        'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors duration-100',
+                                        isSelected
+                                            ? 'bg-brand-soft text-brand-deep focus:bg-brand-soft dark:text-brand-strong'
+                                            : 'hover:bg-slate-100 focus:bg-slate-100 dark:hover:bg-slate-800',
+                                    )}
+                                >
+                                    <span
                                         className={cn(
-                                            'flex cursor-pointer items-center rounded-lg px-2.5 py-2 outline-none transition-colors',
+                                            'flex size-7 shrink-0 items-center justify-center rounded-md border',
                                             isSelected
-                                                ? 'bg-brand-soft text-brand'
-                                                : 'hover:bg-surface-sunken focus:bg-surface-sunken',
-                                            '[&>span.absolute]:hidden',
-                                            '[&>span:not(.absolute)]:min-w-0 [&>span:not(.absolute)]:flex-1',
+                                                ? 'border-brand/30 bg-brand/10 text-brand'
+                                                : 'border-border bg-card text-ink-subtle',
                                         )}
                                     >
-                                        <span className="flex w-full items-center gap-2.5">
-                                            <span
-                                                className={cn(
-                                                    'flex size-7 shrink-0 items-center justify-center rounded-md border',
-                                                    isSelected
-                                                        ? 'border-brand/30 bg-brand/10 text-brand'
-                                                        : 'border-border bg-card text-ink-subtle',
-                                                )}
-                                            >
-                                                <Building2 className="size-3.5" aria-hidden="true" />
-                                            </span>
-                                            <span className="flex min-w-0 flex-1 flex-col items-start">
-                                                <span
-                                                    className={cn(
-                                                        'w-full truncate text-xs font-semibold',
-                                                        isSelected ? 'text-brand-deep dark:text-brand-strong' : 'text-ink',
-                                                    )}
-                                                >
-                                                    {t.name}
-                                                </span>
-                                                <span className="truncate font-mono text-[10px] uppercase tracking-wider text-ink-subtle">
-                                                    {eyebrowOf(t)}
-                                                </span>
-                                            </span>
-                                            {isSelected && (
-                                                <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-brand text-white">
-                                                    <Check className="size-2.5" strokeWidth={3} aria-hidden="true" />
-                                                </span>
+                                        <Building2 className="size-3.5" aria-hidden="true" />
+                                    </span>
+                                    <span className="flex min-w-0 flex-1 flex-col items-start">
+                                        <span
+                                            className={cn(
+                                                'w-full truncate text-xs font-semibold',
+                                                isSelected
+                                                    ? 'text-brand-deep dark:text-brand-strong'
+                                                    : 'text-ink',
                                             )}
-                                        </span>
-                                    </SelectItem>
-                                );
-                            })}
-
-                            {inactiveTenants.length > 0 && (
-                                <>
-                                    <SelectSeparator className="my-1.5" />
-                                    <SelectLabel className={cn(light.eyebrow, 'px-2.5 pt-1 pb-1')}>
-                                        Nonaktif
-                                    </SelectLabel>
-                                    {inactiveTenants.map((t) => (
-                                        <SelectItem
-                                            key={t.id}
-                                            value={t.code ?? t.id}
-                                            disabled
-                                            className="flex cursor-not-allowed items-center rounded-lg px-2.5 py-2 opacity-50 [&>span.absolute]:hidden [&>span:not(.absolute)]:flex-1"
                                         >
-                                            <span className="flex w-full items-center gap-2.5">
-                                                <Lock className="size-3.5 shrink-0 text-ink-subtle" />
-                                                <span className="truncate text-xs line-through">
-                                                    {t.name}
-                                                </span>
-                                            </span>
-                                        </SelectItem>
-                                    ))}
-                                </>
-                            )}
-                        </SelectGroup>
-                    </SelectContent>
-                </Select>
+                                            {t.name}
+                                        </span>
+                                        <span className="truncate font-mono text-[10px] uppercase tracking-wider text-ink-subtle">
+                                            {eyebrowOf(t)}
+                                        </span>
+                                    </span>
+                                    {isSelected && (
+                                        <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-brand text-white">
+                                            <Check className="size-2.5" strokeWidth={3} aria-hidden="true" />
+                                        </span>
+                                    )}
+                                </DropdownMenuItem>
+                            );
+                        })}
+
+                        {inactiveTenants.length > 0 && (
+                            <>
+                                <DropdownMenuSeparator className="my-1.5" />
+                                <DropdownMenuLabel className={cn(light.eyebrow, 'px-2.5 pt-1 pb-1')}>
+                                    Nonaktif
+                                </DropdownMenuLabel>
+                                {inactiveTenants.map((t) => (
+                                    <DropdownMenuItem
+                                        key={t.id}
+                                        disabled
+                                        className="flex cursor-not-allowed items-center gap-2.5 rounded-lg px-2.5 py-2 opacity-50"
+                                    >
+                                        <Lock className="size-3.5 shrink-0 text-ink-subtle" />
+                                        <span className="truncate text-xs line-through">
+                                            {t.name}
+                                        </span>
+                                    </DropdownMenuItem>
+                                ))}
+                            </>
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </div>
         );
     }

@@ -1,4 +1,4 @@
-﻿import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { LoaderCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { index, show, sync } from '@/routes/divisions';
@@ -118,13 +118,13 @@ export default function Divisions(props: PageProps) {
                     </Alert>
                 )}
 
-                <div className="overflow-hidden rounded-lg border bg-card">
+                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
                     <Table>
                         <TableHeader>
-                            <TableRow className="hover:bg-transparent">
-                                <TableHead>Kode</TableHead>
+                            <TableRow>
+                                <TableHead className="pl-5">Kode</TableHead>
                                 <TableHead>Nama Divisi</TableHead>
-                                <TableHead>Department Induk</TableHead>
+                                <TableHead className="pr-5">Department Induk</TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>

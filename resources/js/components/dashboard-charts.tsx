@@ -116,21 +116,21 @@ export function WeeklyOperationalTrendChart({
         <section className="flex flex-col rounded-xl border border-border bg-card p-5 shadow-card">
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 className="text-sm font-semibold text-ink">
+                    <h2 className="text-[15px] font-semibold text-ink">
                         Tren Operasional Mingguan
                     </h2>
-                    <p className="mt-0.5 text-xs text-ink-subtle">
+                    <p className="mt-0.5 text-xs font-normal text-ink-muted">
                         7 hari terakhir · {totalOpened} WO dibuka, {totalResolved} WO selesai
                     </p>
                 </div>
 
-                <div className="flex items-center gap-4 text-xs font-medium">
-                    <span className="inline-flex items-center gap-1.5 text-ink-muted">
-                        <span className="size-2.5 rounded-full bg-[#1E3A8A] dark:bg-[#60A5FA]" />
+                <div className="flex items-center gap-4 text-xs font-normal text-ink-muted">
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="size-2 rounded-full bg-[#1E3A8A] dark:bg-[#60A5FA]" />
                         Dibuka
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-ink-muted">
-                        <span className="size-2.5 rounded-full bg-[#10B981]" />
+                    <span className="inline-flex items-center gap-1.5">
+                        <span className="size-2 rounded-full bg-[#10B981]" />
                         Selesai
                     </span>
                 </div>
@@ -146,11 +146,11 @@ export function WeeklyOperationalTrendChart({
                 >
                     <defs>
                         <linearGradient id="wis-grad-opened" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#2563EB" stopOpacity="0.18" />
+                            <stop offset="0%" stopColor="#2563EB" stopOpacity="0.12" />
                             <stop offset="100%" stopColor="#2563EB" stopOpacity="0.0" />
                         </linearGradient>
                         <linearGradient id="wis-grad-resolved" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stopColor="#10B981" stopOpacity="0.18" />
+                            <stop offset="0%" stopColor="#10B981" stopOpacity="0.12" />
                             <stop offset="100%" stopColor="#10B981" stopOpacity="0.0" />
                         </linearGradient>
                     </defs>
@@ -166,8 +166,7 @@ export function WeeklyOperationalTrendChart({
                                     y1={y}
                                     y2={y}
                                     stroke="currentColor"
-                                    className="text-border"
-                                    strokeDasharray={tick === 0 ? undefined : '3 3'}
+                                    className="text-slate-100 dark:text-slate-800"
                                     strokeWidth={1}
                                 />
                                 <text
@@ -193,7 +192,7 @@ export function WeeklyOperationalTrendChart({
                             fill="none"
                             stroke="#1E3A8A"
                             className="dark:stroke-[#60A5FA]"
-                            strokeWidth={2.25}
+                            strokeWidth={2}
                             strokeLinecap="round"
                         />
                     )}
@@ -202,7 +201,7 @@ export function WeeklyOperationalTrendChart({
                             d={resolvedLine}
                             fill="none"
                             stroke="#10B981"
-                            strokeWidth={2.25}
+                            strokeWidth={2}
                             strokeLinecap="round"
                         />
                     )}
@@ -323,10 +322,10 @@ export function WorkOrderDistributionChart({
         if (mode === 'category') {
             if (row.id === 'accident') return 'bg-red-500';
             if (row.id === 'owner') return 'bg-amber-500';
-            return 'bg-[#2563EB]';
+            return 'bg-gradient-to-r from-[#1E3A8A] to-[#2563EB]';
         }
         const shades = [
-            'bg-[#1E3A8A]',
+            'bg-gradient-to-r from-[#1E3A8A] to-[#2563EB]',
             'bg-[#1D4ED8]',
             'bg-[#2563EB]',
             'bg-[#3B82F6]',
@@ -337,27 +336,20 @@ export function WorkOrderDistributionChart({
 
     return (
         <section className="flex flex-col rounded-xl border border-border bg-card p-5 shadow-card">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                    <h2 className="text-sm font-semibold text-ink">
-                        Distribusi Work Order
-                    </h2>
-                    <p className="mt-0.5 text-xs text-ink-subtle">
-                        {mode === 'department'
-                            ? 'Sebaran beban kerja per departemen tujuan'
-                            : 'Proporsi berdasarkan tingkat urgensi kategori'}
-                    </p>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-[15px] font-semibold text-ink">
+                    Distribusi Work Order
+                </h2>
 
-                <div className="inline-flex rounded-lg border border-border bg-surface-sunken p-0.5 text-xs">
+                <div className="flex items-center gap-3 text-xs">
                     <button
                         type="button"
                         onClick={() => setMode('department')}
                         className={cn(
-                            'cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors',
+                            'cursor-pointer transition-colors',
                             mode === 'department'
-                                ? 'bg-card text-ink shadow-2xs'
-                                : 'text-ink-muted hover:text-ink',
+                                ? 'font-medium text-[#1E3A8A] underline underline-offset-4 dark:text-brand-strong'
+                                : 'font-normal text-ink-subtle hover:text-ink',
                         )}
                     >
                         Departemen
@@ -366,10 +358,10 @@ export function WorkOrderDistributionChart({
                         type="button"
                         onClick={() => setMode('category')}
                         className={cn(
-                            'cursor-pointer rounded-md px-2.5 py-1 font-medium transition-colors',
+                            'cursor-pointer transition-colors',
                             mode === 'category'
-                                ? 'bg-card text-ink shadow-2xs'
-                                : 'text-ink-muted hover:text-ink',
+                                ? 'font-medium text-[#1E3A8A] underline underline-offset-4 dark:text-brand-strong'
+                                : 'font-normal text-ink-subtle hover:text-ink',
                         )}
                     >
                         Kategori
@@ -382,7 +374,7 @@ export function WorkOrderDistributionChart({
                     Belum ada data distribusi Work Order di cabang ini.
                 </div>
             ) : (
-                <div className="mt-5 space-y-4">
+                <div className="mt-5 space-y-2.5">
                     {rows.map((row, idx) => {
                         const widthPct = Math.max(row.count > 0 ? 6 : 0, Math.round((row.count / maxCount) * 100));
                         const clickable = mode === 'department' && Boolean(onSelectDepartment);
@@ -392,28 +384,28 @@ export function WorkOrderDistributionChart({
                                 key={row.id}
                                 onClick={() => clickable && onSelectDepartment?.(row.id)}
                                 className={cn(
-                                    'group rounded-lg transition-colors',
-                                    clickable && 'cursor-pointer hover:bg-surface-raised -mx-2 px-2 py-1',
+                                    'grid grid-cols-[110px_minmax(0,1fr)_32px] items-center gap-3 rounded-md px-2 py-1.5 transition-colors duration-100',
+                                    clickable && 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40',
                                 )}
                             >
-                                <div className="flex items-center justify-between gap-3 text-xs">
-                                    <span className="truncate font-medium text-ink group-hover:text-brand">
-                                        {row.name}
-                                    </span>
-                                    <span className="shrink-0 font-mono text-xs text-ink-muted tabular-nums">
-                                        <strong className="font-semibold text-ink">{row.count}</strong>{' '}
-                                        <span className="text-ink-subtle">({row.percentage}%)</span>
-                                    </span>
-                                </div>
-                                <div className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-surface-sunken">
+                                <span
+                                    className="truncate text-xs font-normal text-ink-muted"
+                                    title={row.name}
+                                >
+                                    {row.name}
+                                </span>
+                                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                                     <div
                                         className={cn(
-                                            'h-full rounded-full transition-all duration-300',
+                                            'h-full rounded-full transition-[width] duration-300',
                                             barTone(row, idx),
                                         )}
                                         style={{ width: `${widthPct}%` }}
                                     />
                                 </div>
+                                <span className="text-right font-mono text-xs font-medium text-ink-muted tabular-nums">
+                                    {row.count}
+                                </span>
                             </div>
                         );
                     })}
