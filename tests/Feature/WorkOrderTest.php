@@ -435,7 +435,7 @@ it('registers only the work order routes backed by controller methods', function
         ->and(Route::has('work-orders.create'))->toBeTrue()
         ->and(Route::has('work-orders.store'))->toBeTrue()
         ->and(Route::has('work-orders.show'))->toBeTrue()
-        ->and(Route::has('work-orders.timeline'))->toBeTrue()
+        ->and(Route::has('work-orders.timeline'))->toBeFalse()
         ->and(Route::has('work-orders.assign'))->toBeTrue()
         ->and(Route::has('work-orders.edit'))->toBeTrue()
         ->and(Route::has('work-orders.update'))->toBeTrue()

@@ -5,7 +5,6 @@ import {
     BriefcaseBusiness,
     Building2,
     CalendarCheck2,
-    CalendarClock,
     ChevronDown,
     ClipboardList,
     FileClock,
@@ -61,7 +60,6 @@ import {
     extendApprovals as workOrdersExtendApprovals,
     index as workOrdersIndex,
     my as workOrdersMy,
-    timeline as workOrdersTimeline,
 } from '@/routes/work-orders';
 import type { NavItem } from '@/types';
 
@@ -278,7 +276,6 @@ export function AppTopNavbar() {
 
     const isWorkOrdersTabActive = activeTenant
         ? isCurrentOrParentUrl(workOrdersIndex({ tenant: activeTenant })) &&
-          !currentUrl.includes('/work-orders/timeline') &&
           !currentUrl.includes('/work-orders/my') &&
           !currentUrl.includes('/work-orders/approvals') &&
           !currentUrl.includes('/work-orders/extend-approvals')
@@ -648,11 +645,6 @@ export function AppTopNavbar() {
                                             items={dailyWorkItems}
                                         />
                                     ) : null}
-                                    <TopNavLink
-                                        href={workOrdersTimeline({ tenant: activeTenant })}
-                                        icon={CalendarClock}
-                                        label="Jadwal WO"
-                                    />
                                     {dispatchItems.length > 0 && (
                                         <TopNavDropdown
                                             icon={Wrench}

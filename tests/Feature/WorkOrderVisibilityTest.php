@@ -11,7 +11,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * D1 — visibilitas pelaksana (design .scratch/wo-review-decisions/design.md):
- * daftar WO dan timeline harus bisa diakses Requester, HOD/deputy dept
+ * daftar WO dan kalender dashboard harus bisa diakses Requester, HOD/deputy dept
  * tujuan, DAN pelaksana yang di-assign (assigned_employees) — pelaksana lintas
  * department sebelumnya hanya menjangkau WO miliknya lewat link notifikasi,
  * memblokir FR-1.7 submit.
@@ -79,7 +79,7 @@ it('lists assigned work orders for the cross-department assignee in the index', 
             ->where('workOrders.data.0.deadline_label', 'Deadline besok'));
 });
 
-it('keeps the timeline scoped the same way for the assignee', function () {
+it('keeps the dashboard calendar scoped the same way for the assignee', function () {
     $targetDepartment = Department::create([
         'kode_department' => 'DEP-IT',
         'nama_department' => 'IT',
@@ -95,6 +95,8 @@ it('keeps the timeline scoped the same way for the assignee', function () {
         'employee_id' => $assigneeEmployee->getKey(),
     ]);
 
+    $scheduledDate = Carbon::today()->toDateString();
+
     $workOrder = WorkOrder::create([
         'nomor_wo' => 'WO-TEST-'.fake()->unique()->numerify('####'),
         'requester_user_id' => $requester->getKey(),
@@ -104,19 +106,17 @@ it('keeps the timeline scoped the same way for the assignee', function () {
         'description' => 'Lampu gudang mati',
         'status' => WorkOrderStatus::Assigned,
         'hod_action' => 'schedule',
-        'scheduled_date' => Carbon::today()->startOfWeek(Carbon::MONDAY)->toDateString(),
+        'scheduled_date' => $scheduledDate,
         'assigned_employees' => [$assigneeEmployee->getKey()],
     ]);
 
     $this
         ->actingAs($assigneeUser)
-        ->get('/hq/work-orders/timeline')
+        ->get('/hq/dashboard')
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->component('work-orders/timeline')
-            // Redesign 2026-10-24: payload is a flat FullCalendar events array
-            // (docs/audit/workorder-timeline-design-decisions.md D3).
-            ->where('events.0.id', $workOrder->getKey()));
+            ->component('dashboard')
+            ->where('calendar.events.0.id', $workOrder->getKey()));
 });
 
 it('keeps an unrelated karyawan out of the index', function () {

@@ -3,7 +3,6 @@ import type { InertiaConfig } from '@inertiajs/core';
 import {
     ArrowRight,
     Building2,
-    CalendarClock,
     ClipboardList,
     CornerDownLeft,
     Database,
@@ -43,7 +42,6 @@ import {
     extendApprovals as workOrdersExtendApprovals,
     index as workOrdersIndex,
     my as workOrdersMy,
-    timeline as workOrdersTimeline,
 } from '@/routes/work-orders';
 
 type SearchWorkOrder = {
@@ -237,14 +235,6 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                           },
                       ]
                     : []),
-                {
-                    id: 'nav-timeline',
-                    group: 'Navigasi',
-                    title: 'Jadwal WO (Timeline)',
-                    subtitle: 'Kalender work order terjadwal',
-                    href: toUrl(workOrdersTimeline({ tenant })),
-                    icon: CalendarClock,
-                },
                 ...(can?.['work-order.approve-request']
                     ? [
                           {

@@ -1,7 +1,6 @@
 import {
     BriefcaseBusiness,
     Building2,
-    CalendarClock,
     ClipboardList,
     Database,
     FileClock,
@@ -35,7 +34,6 @@ import {
     approvals as workOrdersApprovals,
     extendApprovals as workOrdersExtendApprovals,
     my as workOrdersMy,
-    timeline as workOrdersTimeline,
 } from '@/routes/work-orders';
 import tenants from '@/routes/tenants';
 import type { NavItem } from '@/types';
@@ -272,16 +270,6 @@ export function navGroups({
                           ),
                       ]
                     : []),
-                tenantItem(
-                    {
-                        title: 'Terjadwal',
-                        shortTitle: 'Jadwal',
-                        icon: CalendarClock,
-                        tone: 'ops',
-                    },
-                    tenant,
-                    (t) => workOrdersTimeline({ tenant: t }),
-                ),
                 ...(canApproveRequests
                     ? [
                           tenantItem(

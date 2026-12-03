@@ -142,11 +142,6 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
     Route::get('dashboard', [TenantDashboardController::class, 'index'])->name('dashboard');
     Route::get('quick-search', [QuickSearchController::class, 'index'])->name('quick-search');
 
-    // Registered before the resource: the {workOrder} wildcard would otherwise
-    // swallow the literal "timeline" segment.
-    Route::get('work-orders/timeline', [WorkOrderController::class, 'timeline'])
-        ->name('work-orders.timeline');
-
     Route::get('work-orders/approvals', [WorkOrderController::class, 'approvals'])
         ->name('work-orders.approvals');
 
