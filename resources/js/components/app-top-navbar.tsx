@@ -2,7 +2,6 @@ import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
 import {
     BarChart3,
-    Bell,
     BriefcaseBusiness,
     Building2,
     CalendarCheck2,
@@ -12,7 +11,6 @@ import {
     FileClock,
     HelpCircle,
     Hourglass,
-    KeyRound,
     LayoutDashboard,
     ListChecks,
     ListTree,
@@ -20,7 +18,6 @@ import {
     Plus,
     Search,
     Settings,
-    ShieldCheck,
     Users,
     Wrench,
     type LucideIcon,
@@ -29,6 +26,7 @@ import { useState } from 'react';
 import AppLogo from '@/components/app-logo';
 import { BranchSwitcher } from '@/components/branch-switcher';
 import { CommandPalette } from '@/components/command-palette';
+import { NotificationPopover } from '@/components/notification-popover';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
     DropdownMenu,
@@ -51,12 +49,11 @@ import {
 import departments from '@/routes/departments';
 import divisions from '@/routes/divisions';
 import employees from '@/routes/employees';
-import { index as notificationsIndex } from '@/routes/notifications';
 import { index as permissionsIndex } from '@/routes/permissions';
 import positions, { tree as positionsTreeIndex } from '@/routes/positions';
-import { edit as profileEdit } from '@/routes/profile';
 import { index as rolesIndex } from '@/routes/roles';
 import tenants from '@/routes/tenants';
+import { index as whatsappIndex } from '@/routes/whatsapp';
 import { index as workDataIndex } from '@/routes/work-data';
 import {
     approvals as workOrdersApprovals,
@@ -274,7 +271,7 @@ function TopNavDropdown({
 
 export function AppTopNavbar() {
     const page = usePage<InertiaConfig['sharedPageProps']>();
-    const { auth, activeTenant, unreadNotificationsCount = 0, navCounts } = page.props;
+    const { auth, activeTenant, navCounts } = page.props;
     const { currentUrl, isCurrentOrParentUrl } = useCurrentUrl();
     const getInitials = useInitials();
     const [paletteOpen, setPaletteOpen] = useState(false);
@@ -292,6 +289,28 @@ export function AppTopNavbar() {
     const hasEmployeeLink = auth?.user?.employee_id != null;
     const canReadRoles = Boolean(can?.['role.read']);
     const canReadPermissions = Boolean(can?.['permission.read']);
+    const canReadWhatsApp = Boolean(can?.['whatsapp.read']);
+    const canReadGate = Boolean(can?.['gate.read']);
+    const canAccessSettings =
+        canReadRoles ||
+        canReadPermissions ||
+        canReadWhatsApp ||
+        canReadGate ||
+        isSuperAdmin;
+    const settingsHref = canReadRoles
+        ? rolesIndex()
+        : canReadPermissions
+          ? permissionsIndex()
+          : canReadWhatsApp
+            ? whatsappIndex()
+            : canReadGate
+              ? '/settings/gate'
+              : null;
+    const isSettingsTabActive =
+        currentUrl.startsWith('/hak-akses') ||
+        currentUrl.startsWith('/settings/permissions') ||
+        currentUrl.startsWith('/settings/whatsapp') ||
+        currentUrl.startsWith('/settings/gate');
     const canReadWorkData = Boolean(can?.['work-data.read']);
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
     const canManageDailyWork = Boolean(can?.['daily-work.create']);
@@ -427,36 +446,6 @@ export function AppTopNavbar() {
             : []),
     ];
 
-    // Hak Akses & Sistem dropdown
-    const systemItems: DropdownEntry[] = [
-        ...(canReadRoles
-            ? [
-                  {
-                      title: 'Peran (Role)',
-                      description: 'Kelola peran akses pengguna',
-                      href: rolesIndex(),
-                      icon: ShieldCheck,
-                  },
-              ]
-            : []),
-        ...(canReadPermissions
-            ? [
-                  {
-                      title: 'Izin (Permission)',
-                      description: 'Matriks izin fitur sistem',
-                      href: permissionsIndex(),
-                      icon: KeyRound,
-                  },
-              ]
-            : []),
-        {
-            title: 'Pengaturan',
-            description: 'Profil, keamanan & WhatsApp',
-            href: profileEdit(),
-            icon: Settings,
-        },
-    ];
-
     const dailyWorkQuickHref = activeTenant
         ? canReadDailyWork
             ? dailyWorkIndex({ tenant: activeTenant })
@@ -524,22 +513,8 @@ export function AppTopNavbar() {
                                 <BranchSwitcher variant="compact" className="max-w-[140px]" />
                             </div>
 
-                            {/* Notifications Bell */}
-                            <Link
-                                href={notificationsIndex()}
-                                prefetch
-                                aria-label={
-                                    unreadNotificationsCount > 0
-                                        ? `Notifikasi (${unreadNotificationsCount} belum dibaca)`
-                                        : 'Notifikasi'
-                                }
-                                className="relative inline-flex size-9 items-center justify-center rounded-lg text-ink-muted transition-colors duration-150 hover:bg-slate-100 hover:text-ink focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none dark:hover:bg-slate-800"
-                            >
-                                <Bell className="size-[18px]" aria-hidden="true" />
-                                {unreadNotificationsCount > 0 && (
-                                    <span className="absolute top-1.5 right-1.5 inline-flex size-2 rounded-full bg-[#EF4444] ring-2 ring-card" />
-                                )}
-                            </Link>
+                            {/* Notifications Bell Popover */}
+                            <NotificationPopover />
 
                             {/* Help / SLA Legend Popover */}
                             <DropdownMenu modal={false}>
@@ -704,11 +679,12 @@ export function AppTopNavbar() {
                                 />
                             )}
 
-                            {(canReadRoles || canReadPermissions || isSuperAdmin) && (
-                                <TopNavDropdown
+                            {canAccessSettings && settingsHref && (
+                                <TopNavLink
+                                    href={settingsHref}
                                     icon={Settings}
-                                    label="Sistem"
-                                    items={systemItems}
+                                    label="Pengaturan"
+                                    isActiveOverride={isSettingsTabActive}
                                 />
                             )}
                         </nav>

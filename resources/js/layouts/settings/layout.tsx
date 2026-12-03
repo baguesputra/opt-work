@@ -1,129 +1,158 @@
-import { MessageCircle, Palette, RefreshCw, Shield, User } from 'lucide-react';
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
+import { MessageCircle, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
-import Heading from '@/components/heading';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
-import { edit as editAppearance } from '@/routes/appearance';
-import { edit } from '@/routes/profile';
-import { edit as editSecurity } from '@/routes/security';
-import { index as indexWhatsapp } from '@/routes/whatsapp';
+import { index as permissionsIndex } from '@/routes/permissions';
+import { index as rolesIndex } from '@/routes/roles';
+import { index as whatsappIndex } from '@/routes/whatsapp';
 import type { NavItem } from '@/types';
 
-const sidebarNavItems: NavItem[] = [
-    {
-        title: 'Profil',
-        href: edit(),
-    },
-    {
-        title: 'Keamanan',
-        href: editSecurity(),
-    },
-    {
-        title: 'Tampilan',
-        href: editAppearance(),
-    },
-];
+type SettingsNavEntry = {
+    title: string;
+    description: string;
+    href: NavItem['href'];
+    icon: LucideIcon;
+    isActive: boolean;
+};
 
-const navIconMap: Record<
-    string,
-    React.ComponentType<{ className?: string }>
-> = {
-    Profil: User,
-    Keamanan: Shield,
-    Tampilan: Palette,
-    WhatsApp: MessageCircle,
-    'OptiGate & Sync': RefreshCw,
+type SettingsNavSection = {
+    id: string;
+    label: string;
+    items: SettingsNavEntry[];
 };
 
 export default function SettingsLayout({ children }: PropsWithChildren) {
     const { isCurrentOrParentUrl } = useCurrentUrl();
-
-    // Gateway WhatsApp (ADR-0009) & Sinkronisasi OptiGate.
     const { auth } = usePage<InertiaConfig['sharedPageProps']>().props;
+
+    const canSeeRoles = Boolean(auth?.can?.['role.read']);
+    const canSeePermissions = Boolean(auth?.can?.['permission.read']);
+    const canSeeAccess = canSeeRoles || canSeePermissions;
     const canSeeWhatsApp = Boolean(auth?.can?.['whatsapp.read']);
     const canSeeGate = Boolean(auth?.can?.['gate.read']);
 
-    const navItems: NavItem[] = [
-        ...sidebarNavItems,
-        ...(canSeeWhatsApp
-            ? [{ title: 'WhatsApp', href: indexWhatsapp() }]
-            : []),
-        ...(canSeeGate
-            ? [{ title: 'OptiGate & Sync', href: '/settings/gate' }]
-            : []),
-    ];
+    const sections: SettingsNavSection[] = [
+        {
+            id: 'access',
+            label: 'Hak Akses',
+            items: canSeeAccess
+                ? [
+                      {
+                          title: 'Peran & Izin',
+                          description: 'Peran pengguna & matriks izin',
+                          href: canSeeRoles ? rolesIndex() : permissionsIndex(),
+                          icon: ShieldCheck,
+                          isActive:
+                              isCurrentOrParentUrl('/hak-akses') ||
+                              isCurrentOrParentUrl('/settings/permissions'),
+                      },
+                  ]
+                : [],
+        },
+        {
+            id: 'integration',
+            label: 'Integrasi & Sistem',
+            items: [
+                ...(canSeeWhatsApp
+                    ? [
+                          {
+                              title: 'WhatsApp Gateway',
+                              description: 'Sesi WAHA & notifikasi WA',
+                              href: whatsappIndex(),
+                              icon: MessageCircle,
+                              isActive:
+                                  isCurrentOrParentUrl('/settings/whatsapp'),
+                          } satisfies SettingsNavEntry,
+                      ]
+                    : []),
+                ...(canSeeGate
+                    ? [
+                          {
+                              title: 'OptiGate & Sync',
+                              description: 'SSO & sinkronisasi master',
+                              href: '/settings/gate',
+                              icon: RefreshCw,
+                              isActive: isCurrentOrParentUrl('/settings/gate'),
+                          } satisfies SettingsNavEntry,
+                      ]
+                    : []),
+            ],
+        },
+    ].filter((section) => section.items.length > 0);
 
     return (
         <div className="space-y-6">
-            <Heading
-                title="Pengaturan"
-                description="Kelola profil dan pengaturan akun Anda"
-            />
+            <div className="border-b border-border/80 pb-4">
+                <h1 className="text-xl font-bold tracking-tight text-ink">
+                    Pengaturan Sistem
+                </h1>
+                <p className="mt-1 text-sm text-ink-muted">
+                    Kelola hak akses pengguna, gateway WhatsApp, dan integrasi OptiGate.
+                </p>
+            </div>
 
-            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-8">
-                {/* Sidebar navigation card */}
+            <div className="grid grid-cols-1 gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-7">
+                {/* Sticky Enterprise Settings Rail */}
                 <aside className="self-start lg:sticky lg:top-28">
-                    <div className="rounded-xl border border-border bg-card shadow-card">
-                        <div className="border-b border-border px-4 py-3">
-                            <p className="text-xs font-semibold tracking-wide text-ink-muted uppercase">
-                                Menu Pengaturan
-                            </p>
-                        </div>
-                        <nav aria-label="Pengaturan" className="p-2">
-                            {navItems.map((item) => {
-                                const hrefUrl = toUrl(item.href);
-                                const isActive = isCurrentOrParentUrl(hrefUrl);
-                                const Icon = navIconMap[item.title];
-                                return (
-                                    <Link
-                                        key={hrefUrl}
-                                        href={item.href}
-                                        aria-current={
-                                            isActive ? 'page' : undefined
-                                        }
-                                        className={cn(
-                                            'group flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none',
-                                            isActive
-                                                ? 'bg-brand/10 font-semibold text-brand'
-                                                : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
-                                        )}
-                                    >
-                                        <span
+                    <nav
+                        aria-label="Navigasi pengaturan sistem"
+                        className="space-y-3 rounded-xl border border-border bg-card p-2.5 shadow-card"
+                    >
+                        {sections.map((section) => (
+                            <div key={section.id} className="space-y-1">
+                                <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                    {section.label}
+                                </p>
+                                {section.items.map((item) => {
+                                    const hrefUrl = toUrl(item.href);
+                                    const Icon = item.icon;
+
+                                    return (
+                                        <Link
+                                            key={hrefUrl}
+                                            href={item.href}
+                                            aria-current={
+                                                item.isActive ? 'page' : undefined
+                                            }
                                             className={cn(
-                                                'inline-flex rounded-xl p-2 ring-1 transition',
-                                                isActive
-                                                    ? 'bg-brand/15 text-brand ring-brand/20'
-                                                    : 'bg-surface-raised text-ink-muted ring-border group-hover:ring-border-strong',
+                                                'group flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none',
+                                                item.isActive
+                                                    ? 'bg-brand-soft/80 font-semibold text-brand ring-1 ring-brand/15'
+                                                    : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
                                             )}
                                         >
-                                            {Icon ? (
-                                                <Icon
-                                                    className="h-[18px] w-[18px]"
-                                                    aria-hidden="true"
-                                                />
-                                            ) : null}
-                                        </span>
-                                        <span className="truncate">
-                                            {item.title}
-                                        </span>
-                                        {isActive && (
                                             <span
-                                                className="ml-auto h-1.5 w-1.5 rounded-full bg-brand"
                                                 aria-hidden="true"
-                                            />
-                                        )}
-                                    </Link>
-                                );
-                            })}
-                        </nav>
-                    </div>
+                                                className={cn(
+                                                    'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors',
+                                                    item.isActive
+                                                        ? 'border-brand/20 bg-card text-brand shadow-2xs'
+                                                        : 'border-border bg-surface-raised text-ink-muted group-hover:border-border-strong group-hover:text-ink',
+                                                )}
+                                            >
+                                                <Icon className="size-4" />
+                                            </span>
+                                            <div className="min-w-0 flex-1 leading-tight">
+                                                <span className="block truncate">
+                                                    {item.title}
+                                                </span>
+                                                <span className="mt-0.5 block truncate text-[11px] font-normal text-ink-subtle">
+                                                    {item.description}
+                                                </span>
+                                            </div>
+                                        </Link>
+                                    );
+                                })}
+                            </div>
+                        ))}
+                    </nav>
                 </aside>
 
-                {/* Content column — pages own their card surfaces. */}
+                {/* Active Settings Content */}
                 <section className="min-w-0">
-                    <div className="space-y-6 sm:p-1">{children}</div>
+                    <div className="space-y-5">{children}</div>
                 </section>
             </div>
         </div>

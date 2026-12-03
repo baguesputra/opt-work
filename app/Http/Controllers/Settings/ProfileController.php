@@ -6,25 +6,57 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Models\AuditEvent;
+use App\Models\Department;
+use App\Models\Employee;
 use App\Models\ExtendRequest;
+use App\Models\Position;
+use App\Models\Tenant;
 use App\Models\WorkOrder;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class ProfileController extends Controller
 {
     /**
-     * Show the user's profile settings page.
+     * Show the user's unified profile, security, and appearance page.
      */
     public function edit(Request $request): Response
     {
+        $user = $request->user();
+
+        $employee = $user->employee_id
+            ? Employee::withoutGlobalScope('tenant')->find($user->employee_id)
+            : null;
+
+        $departmentName = $employee?->department_id
+            ? Department::withoutGlobalScope('tenant')->whereKey($employee->department_id)->value('name')
+            : null;
+
+        $positionName = $employee?->position_id
+            ? Position::withoutGlobalScope('tenant')->whereKey($employee->position_id)->value('name')
+            : null;
+
+        $tenantId = $employee?->tenant_id ?? $user->tenant_id;
+        $homeTenant = $tenantId ? Tenant::query()->find($tenantId) : null;
+
         return Inertia::render('settings/profile', [
-            'mustVerifyEmail' => $request->user() instanceof MustVerifyEmail,
+            'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            'accountMeta' => [
+                'isSso' => filled($user->optigate_user_id),
+                'nik' => $employee?->nik,
+                'department' => $departmentName,
+                'position' => $positionName,
+                'branchName' => $homeTenant?->name,
+                'branchCode' => $homeTenant?->code,
+                'emailVerified' => $user->email_verified_at !== null,
+            ],
         ]);
     }
 

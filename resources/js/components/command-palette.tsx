@@ -15,6 +15,7 @@ import {
     Plus,
     Search,
     Settings,
+    User,
     Users,
     Wrench,
     type LucideIcon,
@@ -31,7 +32,10 @@ import { dashboard } from '@/routes';
 import { index as dailyWorkIndex } from '@/routes/daily-work';
 import departments from '@/routes/departments';
 import employees from '@/routes/employees';
+import { index as permissionsIndex } from '@/routes/permissions';
 import { edit as profileEdit } from '@/routes/profile';
+import { index as rolesIndex } from '@/routes/roles';
+import { index as whatsappIndex } from '@/routes/whatsapp';
 import { index as workDataIndex } from '@/routes/work-data';
 import {
     approvals as workOrdersApprovals,
@@ -297,13 +301,34 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         }
 
         list.push({
-            id: 'nav-settings',
+            id: 'nav-profile',
             group: 'Navigasi',
-            title: 'Pengaturan Akun',
-            subtitle: 'Profil, keamanan, dan tampilan aplikasi',
+            title: 'Profil & Keamanan',
+            subtitle: 'Data diri, kata sandi, dan tampilan aplikasi',
             href: toUrl(profileEdit()),
-            icon: Settings,
+            icon: User,
         });
+
+        const settingsTarget = can?.['role.read']
+            ? toUrl(rolesIndex())
+            : can?.['permission.read']
+              ? toUrl(permissionsIndex())
+              : can?.['whatsapp.read']
+                ? toUrl(whatsappIndex())
+                : can?.['gate.read'] || auth?.isSuperAdmin
+                  ? '/settings/gate'
+                  : null;
+
+        if (settingsTarget) {
+            list.push({
+                id: 'nav-settings',
+                group: 'Navigasi',
+                title: 'Pengaturan Sistem',
+                subtitle: 'Peran & izin, WhatsApp Gateway, dan OptiGate',
+                href: settingsTarget,
+                icon: Settings,
+            });
+        }
 
         return list;
     }, [activeTenant, auth]);

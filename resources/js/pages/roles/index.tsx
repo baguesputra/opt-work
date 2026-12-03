@@ -28,6 +28,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { destroy, index, store, update } from '@/routes/roles';
 import { sync as syncRolePermissions } from '@/routes/roles/permissions';
+import { AccessControlHeader } from '@/components/settings/access-control-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -1229,9 +1230,14 @@ export default function Roles({
 
     return (
         <>
-            <Head title="Peran" />
+            <Head title="Peran & Izin" />
 
             <div className="space-y-5">
+                <AccessControlHeader
+                    activeTab="roles"
+                    action={<CreateRoleAction />}
+                />
+
                 {flash?.success && (
                     <Alert role="status">
                         <AlertDescription>{flash.success}</AlertDescription>
@@ -1289,7 +1295,7 @@ export default function Roles({
                     <div className="flex min-h-0 flex-col md:flex-row">
                         <aside
                             aria-label="Daftar peran"
-                            className="flex w-full shrink-0 flex-col md:w-72 md:border-r md:border-console-border"
+                            className="flex w-full shrink-0 flex-col md:w-60 xl:w-64 md:border-r md:border-console-border"
                         >
                             {roles.data.length === 0 ? (
                                 <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
@@ -1453,9 +1459,8 @@ export default function Roles({
 }
 
 Roles.layout = {
-    breadcrumbs: [{ title: 'Hak Akses' }, { title: 'Peran' }],
-    title: 'Peran',
-    description:
-        'Papan kendali peran dan izin: pilih peran, atur bank izinnya, lalu simpan sekali untuk semua perubahan.',
-    actions: CreateRoleAction,
+    breadcrumbs: [
+        { title: 'Pengaturan', href: '/settings' },
+        { title: 'Peran & Izin' },
+    ],
 };

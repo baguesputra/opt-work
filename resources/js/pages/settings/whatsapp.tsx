@@ -559,5 +559,8 @@ export default function WhatsApp({ configured, session }: Props) {
 }
 
 WhatsApp.layout = {
-    breadcrumbs: [{ title: 'Pengaturan WhatsApp', href: indexRoute() }],
+    breadcrumbs: [
+        { title: 'Pengaturan', href: '/settings' },
+        { title: 'WhatsApp Gateway', href: indexRoute() },
+    ],
 };

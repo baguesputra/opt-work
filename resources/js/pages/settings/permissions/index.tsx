@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { destroy, index, store, update } from '@/routes/permissions';
+import { AccessControlHeader } from '@/components/settings/access-control-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -513,9 +514,14 @@ export default function Permissions({
 
     return (
         <>
-            <Head title="Izin" />
+            <Head title="Peran & Izin" />
 
-            <div className="space-y-6">
+            <div className="space-y-5">
+                <AccessControlHeader
+                    activeTab="permissions"
+                    action={<CreatePermissionAction />}
+                />
+
                 {flash?.success && (
                     <Alert role="status">
                         <AlertDescription>{flash.success}</AlertDescription>
@@ -534,70 +540,82 @@ export default function Permissions({
                     </Alert>
                 )}
 
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <div className="relative w-full max-w-xs">
-                        <Search
-                            aria-hidden
-                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
-                        />
-                        <label className="sr-only" htmlFor="permission-search">
-                            Cari nama izin
-                        </label>
-                        <Input
-                            id="permission-search"
-                            type="search"
-                            placeholder="Cari izin…"
-                            value={searchTerm}
-                            onChange={(event) =>
-                                setSearchTerm(event.target.value)
-                            }
-                            className="h-11 pl-9"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="sr-only" htmlFor="permission-group">
-                            Filter grup resource
-                        </label>
-                        <Select
-                            value={groupTerm === '' ? 'all' : groupTerm}
-                            onValueChange={(value) =>
-                                setGroupTerm(value === 'all' ? '' : value)
-                            }
-                        >
-                            <SelectTrigger
-                                id="permission-group"
-                                className="h-11 w-full sm:w-48"
-                            >
-                                <SelectValue placeholder="Semua grup" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">Semua grup</SelectItem>
-                                {groups.map((group) => (
-                                    <SelectItem
-                                        key={group.name}
-                                        value={group.name}
-                                    >
-                                        {group.name} ({group.count})
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-
-                    <p
-                        className="text-sm text-ink-muted sm:ml-auto"
-                        aria-live="polite"
-                    >
-                        {permissions.total} izin terdaftar
-                    </p>
-                </div>
-
                 <Reveal>
                     <div
-                        className="overflow-hidden rounded-lg border bg-card transition-opacity duration-150 aria-busy:pointer-events-none aria-busy:opacity-60"
+                        className="overflow-hidden rounded-xl border border-border bg-card shadow-card transition-opacity duration-150 aria-busy:pointer-events-none aria-busy:opacity-60"
                         aria-busy={navigating}
                     >
+                        <div className="flex flex-col gap-3 border-b border-border bg-surface-raised/60 px-4 py-3 sm:flex-row sm:items-center">
+                            <div className="relative w-full sm:max-w-xs">
+                                <Search
+                                    aria-hidden
+                                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
+                                />
+                                <label
+                                    className="sr-only"
+                                    htmlFor="permission-search"
+                                >
+                                    Cari nama izin
+                                </label>
+                                <Input
+                                    id="permission-search"
+                                    type="search"
+                                    placeholder="Cari izin…"
+                                    value={searchTerm}
+                                    onChange={(event) =>
+                                        setSearchTerm(event.target.value)
+                                    }
+                                    className="h-9.5 pl-9"
+                                />
+                            </div>
+
+                            <div>
+                                <label
+                                    className="sr-only"
+                                    htmlFor="permission-group"
+                                >
+                                    Filter grup resource
+                                </label>
+                                <Select
+                                    value={
+                                        groupTerm === '' ? 'all' : groupTerm
+                                    }
+                                    onValueChange={(value) =>
+                                        setGroupTerm(
+                                            value === 'all' ? '' : value,
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger
+                                        id="permission-group"
+                                        className="h-9.5 w-full sm:w-48"
+                                    >
+                                        <SelectValue placeholder="Semua grup" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            Semua grup
+                                        </SelectItem>
+                                        {groups.map((group) => (
+                                            <SelectItem
+                                                key={group.name}
+                                                value={group.name}
+                                            >
+                                                {group.name} ({group.count})
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <p
+                                className="font-mono text-xs text-ink-muted tabular-nums sm:ml-auto"
+                                aria-live="polite"
+                            >
+                                {permissions.total} izin terdaftar
+                            </p>
+                        </div>
+
                         {permissions.data.length === 0 ? (
                             <EmptyState
                                 filtered={hasFilter}
@@ -642,7 +660,7 @@ export default function Permissions({
                                                 <TableCell className="py-3 text-right">
                                                     {(canUpdatePermissions ||
                                                         canDeletePermissions) && (
-                                                        <DropdownMenu>
+                                                        <DropdownMenu modal={false}>
                                                             <DropdownMenuTrigger
                                                                 asChild
                                                             >
@@ -791,9 +809,8 @@ export default function Permissions({
 }
 
 Permissions.layout = {
-    breadcrumbs: [{ title: 'Hak Akses' }, { title: 'Izin' }],
-    title: 'Izin',
-    description:
-        'Katalog izin per grup resource. Izin yang masih dipakai peran tidak dapat dihapus.',
-    actions: CreatePermissionAction,
+    breadcrumbs: [
+        { title: 'Pengaturan', href: '/settings' },
+        { title: 'Peran & Izin' },
+    ],
 };

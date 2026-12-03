@@ -17,12 +17,11 @@ void createInertiaApp({
     title: (title) => (title ? `${title} - ${appName}` : appName),
     layout: (name) => {
         switch (true) {
-            // Guest screens get their own chrome — never the dashboard shell.
-            case name.startsWith('auth/'):
+            case name.startsWith('auth/') || name.startsWith('saml/'):
                 return AuthSplitLayout;
-            // Unit Bisnis pages set their own `.layout` metadata (breadcrumbs,
-            // title, actions) resolved against the plain AppLayout shell.
-            case name.startsWith('settings/'):
+            case name === 'settings/profile':
+                return AppLayout;
+            case name.startsWith('settings/') || name === 'roles/index':
                 return [AppLayout, SettingsLayout];
             default:
                 return AppLayout;

@@ -1,53 +1,67 @@
 <?php
 
 use App\Models\User;
+use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
-use Laravel\Fortify\Features;
 
-test('security page is displayed', function () {
-    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
-
-    Features::twoFactorAuthentication([
-        'confirm' => true,
-        'confirmPassword' => true,
-    ]);
-
+test('legacy security route redirects to unified profile page', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user)
         ->get(route('security.edit'))
-        ->assertInertia(fn (Assert $page) => $page
-            ->component('settings/security')
-            ->where('canManageTwoFactor', true)
-            ->where('twoFactorEnabled', false),
-        );
+        ->assertRedirect(route('profile.edit'));
 });
 
-test('security page renders without two factor when feature is disabled', function () {
-    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
-
-    config(['fortify.features' => []]);
-
+test('legacy appearance route redirects to unified profile page', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user)
-        ->get(route('security.edit'))
+        ->get(route('appearance.edit'))
+        ->assertRedirect(route('profile.edit'));
+});
+
+test('unified profile page includes security password rules and account metadata', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('profile.edit'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('settings/security')
-            ->where('canManageTwoFactor', false)
-            ->missing('twoFactorEnabled')
-            ->missing('requiresConfirmation'),
+            ->component('settings/profile')
+            ->has('passwordRules')
+            ->has('accountMeta.isSso')
+            ->has('accountMeta.emailVerified'),
         );
 });
 
-test('password can be updated', function () {
+test('settings index routes user to first permitted settings module or falls back to profile', function () {
+    (new RoleAndPermissionSeeder)->run();
+
+    $plainUser = User::factory()->create();
+    $this->actingAs($plainUser)
+        ->get(route('settings.index'))
+        ->assertRedirect(route('profile.edit'));
+
+    $permUser = User::factory()->create();
+    $permUser->givePermissionTo('permission.read');
+    $this->actingAs($permUser)
+        ->get(route('settings.index'))
+        ->assertRedirect(route('permissions.index'));
+
+    $roleUser = User::factory()->create();
+    $roleUser->givePermissionTo(['role.read', 'permission.read']);
+    $this->actingAs($roleUser)
+        ->get(route('settings.index'))
+        ->assertRedirect(route('roles.index'));
+});
+
+test('password can be updated from unified profile page', function () {
     $user = User::factory()->create();
 
     $response = $this
         ->actingAs($user)
-        ->from(route('security.edit'))
+        ->from(route('profile.edit'))
         ->put(route('user-password.update'), [
             'current_password' => 'password',
             'password' => 'new-password',
@@ -56,7 +70,7 @@ test('password can be updated', function () {
 
     $response
         ->assertSessionHasNoErrors()
-        ->assertRedirect(route('security.edit'));
+        ->assertRedirect(route('profile.edit'));
 
     expect(Hash::check('new-password', $user->refresh()->password))->toBeTrue();
 });
@@ -66,7 +80,7 @@ test('correct password must be provided to update password', function () {
 
     $response = $this
         ->actingAs($user)
-        ->from(route('security.edit'))
+        ->from(route('profile.edit'))
         ->put(route('user-password.update'), [
             'current_password' => 'wrong-password',
             'password' => 'new-password',
@@ -75,5 +89,5 @@ test('correct password must be provided to update password', function () {
 
     $response
         ->assertSessionHasErrors('current_password')
-        ->assertRedirect(route('security.edit'));
+        ->assertRedirect(route('profile.edit'));
 });

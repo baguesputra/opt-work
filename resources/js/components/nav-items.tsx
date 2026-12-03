@@ -1,5 +1,4 @@
 import {
-    Bell,
     BriefcaseBusiness,
     Building2,
     CalendarClock,
@@ -8,13 +7,11 @@ import {
     FileClock,
     House,
     Hourglass,
-    KeyRound,
     LayoutGrid,
     LifeBuoy,
     ListChecks,
     ListTree,
     Network,
-    Settings,
     ShieldCheck,
     Users,
     Wrench,
@@ -28,13 +25,11 @@ import {
     index as dailyWorkIndex,
     templates as dailyWorkTemplates,
 } from '@/routes/daily-work';
-import { index as notificationsIndex } from '@/routes/notifications';
 import { index as permissionsIndex } from '@/routes/permissions';
 import { index as rolesIndex } from '@/routes/roles';
 import { index as workDataIndex } from '@/routes/work-data';
 import positions from '@/routes/positions';
 import { tree as positionsTreeIndex } from '@/routes/positions';
-import { edit as profileEdit } from '@/routes/profile';
 import {
     index as workOrdersIndex,
     approvals as workOrdersApprovals,
@@ -377,14 +372,6 @@ export function navGroups({
                               'Work Data',
                           ),
                       ]),
-                {
-                    title: 'Notifikasi',
-                    shortTitle: 'Notif',
-                    icon: Bell,
-                    tone: 'ops',
-                    badge: 'notifications',
-                    href: notificationsIndex(),
-                },
             ],
         },
         {
@@ -394,51 +381,23 @@ export function navGroups({
             items: masterItems,
         },
         {
-            // Akses — first-class module, deliberately outside Sistem and the
-            // settings section (routes/hak-akses.php).
-            id: 'access',
-            label: 'Hak Akses',
+            id: 'system',
+            label: 'Pengaturan',
             tone: 'system',
-            items: [
-                ...(canReadRoles
+            items:
+                canReadRoles || canReadPermissions || isSuperAdmin
                     ? [
                           {
-                              title: 'Peran',
-                              shortTitle: 'Peran',
-                              href: rolesIndex(),
+                              title: 'Peran & Izin',
+                              shortTitle: 'Akses',
+                              href: canReadRoles
+                                  ? rolesIndex()
+                                  : permissionsIndex(),
                               icon: ShieldCheck,
                               tone: 'system',
                           } satisfies OptiNavItem,
                       ]
-                    : []),
-                ...(canReadPermissions
-                    ? [
-                          {
-                              title: 'Izin',
-                              shortTitle: 'Izin',
-                              href: permissionsIndex(),
-                              icon: KeyRound,
-                              tone: 'system',
-                          } satisfies OptiNavItem,
-                      ]
-                    : []),
-            ],
-        },
-        {
-            id: 'system',
-            label: 'Sistem',
-            tone: 'system',
-            items: isSuperAdmin
-                ? [
-                      {
-                          title: 'Pengaturan',
-                          shortTitle: 'Atur',
-                          href: profileEdit(),
-                          icon: Settings,
-                          tone: 'system',
-                      } satisfies OptiNavItem,
-                  ]
-                : [],
+                    : [],
         },
     ];
 

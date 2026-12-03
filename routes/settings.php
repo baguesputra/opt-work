@@ -5,10 +5,31 @@ use App\Http\Controllers\Settings\PermissionController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use App\Http\Controllers\Settings\WhatsAppController;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->group(function () {
-    Route::redirect('settings', '/settings/profile');
+    Route::get('settings', function (Request $request) {
+        $user = $request->user();
+
+        if ($user?->can('role.read')) {
+            return to_route('roles.index');
+        }
+
+        if ($user?->can('permission.read')) {
+            return to_route('permissions.index');
+        }
+
+        if ($user?->can('whatsapp.read')) {
+            return to_route('whatsapp.index');
+        }
+
+        if ($user?->can('gate.read')) {
+            return to_route('gate.index');
+        }
+
+        return to_route('profile.edit');
+    })->name('settings.index');
 
     Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
@@ -24,7 +45,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:6,1')
         ->name('user-password.update');
 
-    Route::inertia('settings/appearance', 'settings/appearance')->name('appearance.edit');
+    Route::redirect('settings/appearance', '/settings/profile')->name('appearance.edit');
 });
 
 // Hak Akses (roles) moved out of the settings section: see routes/hak-akses.php.
