@@ -98,6 +98,7 @@ export function IconRail() {
                     canReadPermissions: auth?.can?.['permission.read'],
         canReadDailyWork: auth?.can?.['daily-work.read'],
         canManageDailyWork: auth?.can?.['daily-work.create'],
+        canVerifyDailyWork: auth?.can?.['daily-work.verify'],
                 }).map((item) => (
                     <RailLink key={item.title} item={item} />
                 ))}

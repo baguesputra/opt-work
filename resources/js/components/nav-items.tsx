@@ -21,6 +21,7 @@ import divisions from '@/routes/divisions';
 import employees from '@/routes/employees';
 import {
     index as dailyWorkIndex,
+    team as dailyWorkTeam,
     templates as dailyWorkTemplates,
 } from '@/routes/daily-work';
 import { index as permissionsIndex } from '@/routes/permissions';
@@ -108,6 +109,7 @@ type NavContext = {
      */
     canReadDailyWork?: boolean;
     canManageDailyWork?: boolean;
+    canVerifyDailyWork?: boolean;
     /**
      * ADR-0011: Approval inbox — permintaan WO lintas-department dari
      * department pengaju, gated `can('work-order.approve-request')`.
@@ -183,6 +185,7 @@ export function navGroups({
     canReadPermissions = false,
     canReadDailyWork = false,
     canManageDailyWork = false,
+    canVerifyDailyWork = false,
     canApproveRequests = false,
     hasEmployeeLink = false,
     canDecideExtends = false,
@@ -333,17 +336,21 @@ export function navGroups({
                               (t) => dailyWorkIndex({ tenant: t }),
                           ),
                       ]
-                    : [
-                          modulePending(
+                    : []),
+                ...(canManageDailyWork || canVerifyDailyWork
+                    ? [
+                          tenantItem(
                               {
-                                  title: 'Daily Work',
-                                  shortTitle: 'Harian',
-                                  icon: LayoutGrid,
+                                  title: 'Pantau Tim Harian',
+                                  shortTitle: 'Tim Harian',
+                                  icon: Users,
                                   tone: 'ops',
                               },
-                              'Daily Work',
+                              tenant,
+                              (t) => dailyWorkTeam({ tenant: t }),
                           ),
-                      ]),
+                      ]
+                    : []),
                 ...(canManageDailyWork
                     ? [
                           tenantItem(

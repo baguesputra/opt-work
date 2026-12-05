@@ -23,6 +23,9 @@ class DailyWorkFactory extends Factory
             'title' => fake()->sentence(3),
             'description' => fake()->optional()->sentence(),
             'location' => fake()->optional()->city(),
+            'due_time' => null,
+            'require_photo' => false,
+            'require_verification' => true,
             'status' => 'pending',
             'done_at' => null,
             'source' => 'adhoc',
@@ -32,8 +35,8 @@ class DailyWorkFactory extends Factory
     }
 
     /**
-     * Instance materialize dari template — mewarisi title/description
-     * template dan menunjuk lineage-nya.
+     * Instance materialize dari template — mewarisi konfigurasi template
+     * dan menunjuk lineage-nya.
      */
     public function forTemplate(DailyWorkTemplate $template, string $workDate): static
     {
@@ -42,6 +45,10 @@ class DailyWorkFactory extends Factory
             'work_date' => $workDate,
             'title' => $template->title,
             'description' => $template->description,
+            'location' => $template->default_location,
+            'due_time' => $template->due_time,
+            'require_photo' => (bool) $template->require_photo,
+            'require_verification' => (bool) $template->require_verification,
             'source' => 'template',
             'template_id' => $template->getKey(),
         ]);

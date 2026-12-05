@@ -731,8 +731,12 @@ class DashboardController extends Controller
     }
 
     /**
+     * Hitung metrik Daily Work hari ini secara anti-bias:
+     * menggabungkan baris daily_works yang sudah ada dengan template aktif
+     * hari ini yang belum ter-materialize, serta mengecualikan status `excused`.
+     *
      * @param  Collection<int, string>  $reviewableDepartmentIds
-     * @return array{completionRate: int, done: int, inProgress: int, pending: int, total: int, source: string}
+     * @return array{completionRate: int, done: int, inProgress: int, pending: int, submitted: int, excused: int, total: int, source: string}
      */
     private function computeDailyWorkMetrics(
         User $user,
@@ -747,6 +751,7 @@ class DashboardController extends Controller
         if (! $hasBranchOversight) {
             if ($reviewableDepartmentIds->isNotEmpty()) {
                 $employeeFilterIds = Employee::query()
+                    ->whereNull('banned_at')
                     ->whereIn('department_id', $reviewableDepartmentIds)
                     ->pluck('id');
                 if ($user->employee_id !== null) {
@@ -761,26 +766,12 @@ class DashboardController extends Controller
             }
         }
 
-        $todayItems = $dailyQuery->get(['status']);
-
-        if ($todayItems->isNotEmpty()) {
-            $total = $todayItems->count();
-            $done = $todayItems->where('status', 'done')->count();
-            $inProgress = $todayItems->where('status', 'in_progress')->count();
-            $pending = $todayItems->where('status', 'pending')->count();
-
-            return [
-                'completionRate' => (int) round(($done / $total) * 100),
-                'done' => $done,
-                'inProgress' => $inProgress,
-                'pending' => $pending,
-                'total' => $total,
-                'source' => 'daily_works',
-            ];
-        }
+        $todayItems = $dailyQuery->get(['id', 'status', 'template_id', 'employee_id']);
 
         $weekday = $today->dayOfWeek;
-        $templateQuery = DailyWorkTemplate::query()->where('is_active', true);
+        $templateQuery = DailyWorkTemplate::query()
+            ->where('is_active', true)
+            ->whereHas('employee', fn (Builder $emp) => $emp->whereNull('banned_at'));
 
         if ($employeeFilterIds !== null) {
             $templateQuery->whereIn('employee_id', $employeeFilterIds);
@@ -788,17 +779,35 @@ class DashboardController extends Controller
             $templateQuery->whereRaw('1 = 0');
         }
 
-        $scheduledTemplates = $templateQuery->get(['weekdays'])
-            ->filter(fn (DailyWorkTemplate $tpl) => is_array($tpl->weekdays) && in_array($weekday, $tpl->weekdays, true))
+        $scheduledTemplates = $templateQuery->get(['id', 'weekdays'])
+            ->filter(fn (DailyWorkTemplate $tpl) => is_array($tpl->weekdays) && in_array($weekday, $tpl->weekdays, true));
+
+        $materializedTemplateIds = $todayItems->pluck('template_id')->filter()->flip();
+        $unmaterializedCount = $scheduledTemplates
+            ->filter(fn (DailyWorkTemplate $tpl) => ! isset($materializedTemplateIds[$tpl->getKey()]))
             ->count();
 
+        $done = $todayItems->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE])->count();
+        $submitted = $todayItems->where('status', DailyWork::STATUS_SUBMITTED)->count();
+        $inProgress = $todayItems->whereIn('status', [DailyWork::STATUS_IN_PROGRESS, DailyWork::STATUS_SUBMITTED])->count();
+        $excused = $todayItems->where('status', DailyWork::STATUS_EXCUSED)->count();
+        $pending = $todayItems->whereIn('status', [DailyWork::STATUS_PENDING, DailyWork::STATUS_REJECTED])->count()
+            + $unmaterializedCount;
+
+        $effectiveTotal = $done + $inProgress + $pending;
+        $completionRate = $effectiveTotal > 0
+            ? (int) round(($done / $effectiveTotal) * 100)
+            : 0;
+
         return [
-            'completionRate' => 0,
-            'done' => 0,
-            'inProgress' => 0,
-            'pending' => $scheduledTemplates,
-            'total' => $scheduledTemplates,
-            'source' => 'templates',
+            'completionRate' => $completionRate,
+            'done' => $done,
+            'inProgress' => $inProgress,
+            'pending' => $pending,
+            'submitted' => $submitted,
+            'excused' => $excused,
+            'total' => $effectiveTotal,
+            'source' => $todayItems->isNotEmpty() ? 'daily_works' : 'templates',
         ];
     }
 

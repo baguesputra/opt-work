@@ -64,6 +64,13 @@ return Application::configure(basePath: dirname(__DIR__))
             ->withoutOverlapping()
             ->onOneServer();
 
+        // Materialisasi rutin harian Daily Work tiap awal hari (00:05 WITA)
+        // agar metrik KPI harian mencakup seluruh jadwal meski staf belum membuka aplikasi.
+        $schedule->command('app:materialize-daily-work')
+            ->dailyAt('00:05')
+            ->withoutOverlapping()
+            ->onOneServer();
+
         // Check overdue work orders and send staged escalations (H+3/5/6).
         $schedule->command('app:check-deadline-escalation')->dailyAt('09:00');
 

@@ -51,6 +51,8 @@ type DashboardProps = {
             done: number;
             inProgress: number;
             pending: number;
+            submitted?: number;
+            excused?: number;
             total: number;
             source: 'daily_works' | 'templates';
         };
@@ -373,8 +375,13 @@ export default function Dashboard({
                                 </div>
                                 <p className="mt-1.5 text-xs text-ink-muted">
                                     {kpis.dailyWork.source === 'daily_works'
-                                        ? `${kpis.dailyWork.done}/${kpis.dailyWork.total} tugas selesai hari ini`
+                                        ? `${kpis.dailyWork.done}/${kpis.dailyWork.total} terverifikasi hari ini`
                                         : `${kpis.dailyWork.total} tugas rutin terjadwal`}
+                                    {(kpis.dailyWork.submitted ?? 0) > 0 && (
+                                        <span className="ml-1 text-amber-600 dark:text-amber-400">
+                                            ({kpis.dailyWork.submitted} menunggu verifikasi)
+                                        </span>
+                                    )}
                                 </p>
                             </div>
                         </div>

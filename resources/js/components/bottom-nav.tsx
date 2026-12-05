@@ -99,6 +99,7 @@ export function BottomNav() {
         canReadPermissions: auth?.can?.['permission.read'],
         canReadDailyWork: auth?.can?.['daily-work.read'],
         canManageDailyWork: auth?.can?.['daily-work.create'],
+        canVerifyDailyWork: auth?.can?.['daily-work.verify'],
         canApproveRequests: auth?.can?.['work-order.approve-request'],
         hasEmployeeLink: auth?.user?.employee_id != null,
         canDecideExtends:

@@ -43,6 +43,7 @@ import {
     index as dailyWorkIndex,
     team as dailyWorkTeam,
     templates as dailyWorkTemplates,
+    verification as dailyWorkVerification,
 } from '@/routes/daily-work';
 import departments from '@/routes/departments';
 import divisions from '@/routes/divisions';
@@ -308,6 +309,7 @@ export function AppTopNavbar() {
         currentUrl.startsWith('/settings/gate');
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
     const canManageDailyWork = Boolean(can?.['daily-work.create']);
+    const canVerifyDailyWork = Boolean(can?.['daily-work.verify']);
     const canApproveRequests = Boolean(can?.['work-order.approve-request']);
     const canDecideExtends =
         Boolean(can?.['work-order.extend-approve']) ||
@@ -317,11 +319,12 @@ export function AppTopNavbar() {
     const openWoCount = navCounts?.openWorkOrders ?? 0;
     const pendingApprovalsCount = navCounts?.pendingApprovals ?? 0;
     const pendingExtendsCount = navCounts?.pendingExtends ?? 0;
+    const pendingDailyVerifications = navCounts?.pendingDailyVerifications ?? 0;
     const dispatchBadgeCount = pendingApprovalsCount + pendingExtendsCount;
 
     const brandHref = activeTenant ? dashboard({ tenant: activeTenant }) : '/admin/dashboard';
 
-    // Daily Work dropdown items (for HOD who can manage templates/team)
+    // Daily Work dropdown items (untuk staf, HOD, TL, GM, Super Admin)
     const dailyWorkItems: DropdownEntry[] = activeTenant
         ? [
               ...(canReadDailyWork
@@ -334,19 +337,34 @@ export function AppTopNavbar() {
                         },
                     ]
                   : []),
+              ...(canManageDailyWork || canVerifyDailyWork
+                  ? [
+                        {
+                            title: 'Pantau Tim Harian',
+                            description: 'Progres tugas harian departemen & divisi',
+                            href: dailyWorkTeam({ tenant: activeTenant }),
+                            icon: Users,
+                        },
+                    ]
+                  : []),
+              ...(canVerifyDailyWork
+                  ? [
+                        {
+                            title: 'Antrean Verifikasi',
+                            description: 'Setujui atau revisi hasil tugas tim',
+                            href: dailyWorkVerification({ tenant: activeTenant }),
+                            icon: ListChecks,
+                            badge: pendingDailyVerifications,
+                        },
+                    ]
+                  : []),
               ...(canManageDailyWork
                   ? [
                         {
-                            title: 'Template Daily',
-                            description: 'Atur tugas rutin berulang',
+                            title: 'Template & Ad-hoc',
+                            description: 'Atur tugas rutin & tambahan',
                             href: dailyWorkTemplates({ tenant: activeTenant }),
                             icon: ListChecks,
-                        },
-                        {
-                            title: 'Pantau Tim Harian',
-                            description: 'Progres tugas harian departemen',
-                            href: dailyWorkTeam({ tenant: activeTenant }),
-                            icon: Users,
                         },
                     ]
                   : []),
@@ -657,12 +675,14 @@ export function AppTopNavbar() {
                                             href={dailyWorkItems[0].href}
                                             icon={CalendarCheck2}
                                             label="Daily Work"
+                                            badge={pendingDailyVerifications}
                                         />
                                     ) : dailyWorkItems.length > 1 ? (
                                         <TopNavDropdown
                                             icon={CalendarCheck2}
                                             label="Daily Work"
                                             items={dailyWorkItems}
+                                            badge={pendingDailyVerifications}
                                         />
                                     ) : null}
                                     {dispatchItems.length > 0 && (

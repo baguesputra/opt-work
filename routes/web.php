@@ -228,22 +228,10 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
     Route::post('work-planning/{workPlanning}/reject', [WorkPlanningController::class, 'reject'])
         ->name('work-planning.reject');
 
-    // FR-5.x Daily Work - daftar harian karyawan (materialize-on-view)
-    // + update status/lokasi item milik sendiri.
+    // FR-5.x Daily Work - template rutin per karyawan/divisi, ad-hoc, pantau
+    // tim & antrean verifikasi. Rute statis ditempatkan SEBELUM parameter
+    // `{dailyWork}` agar tidak tertangkap sebagai UUID.
     Route::get('daily-work', [DailyWorkController::class, 'index'])->name('daily-work.index');
-    Route::patch('daily-work/{dailyWork}', [DailyWorkController::class, 'update'])
-        ->name('daily-work.update');
-    Route::post('daily-work/{dailyWork}/submit', [DailyWorkController::class, 'submit'])
-        ->name('daily-work.submit');
-    Route::post('daily-work/{dailyWork}/verify', [DailyWorkController::class, 'verify'])
-        ->name('daily-work.verify');
-    Route::post('daily-work/{dailyWork}/reject', [DailyWorkController::class, 'reject'])
-        ->name('daily-work.reject');
-    Route::get('daily-work/{dailyWork}/attachments/{index}', [DailyWorkController::class, 'attachment'])
-        ->name('daily-work.attachment');
-
-    // FR-5.x Daily Work Task 3 - template rutin per karyawan (HOD) +
-    // tugas tambahan adhoc (FR-5.2) + pratinjau harian bawahan (team).
     Route::get('daily-work/templates', [DailyWorkController::class, 'templatesIndex'])
         ->name('daily-work.templates');
     Route::post('daily-work/templates', [DailyWorkController::class, 'templateStore'])
@@ -256,8 +244,25 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('daily-work.adhoc.store');
     Route::get('daily-work/team', [DailyWorkController::class, 'teamIndex'])
         ->name('daily-work.team');
+    Route::post('daily-work/team/excuse-day', [DailyWorkController::class, 'excuseDay'])
+        ->name('daily-work.team.excuse-day');
     Route::get('daily-work/verification', [DailyWorkController::class, 'verificationIndex'])
         ->name('daily-work.verification');
+    Route::post('daily-work/bulk-verify', [DailyWorkController::class, 'bulkVerify'])
+        ->name('daily-work.bulk-verify');
+
+    Route::patch('daily-work/{dailyWork}', [DailyWorkController::class, 'update'])
+        ->name('daily-work.update');
+    Route::post('daily-work/{dailyWork}/submit', [DailyWorkController::class, 'submit'])
+        ->name('daily-work.submit');
+    Route::post('daily-work/{dailyWork}/verify', [DailyWorkController::class, 'verify'])
+        ->name('daily-work.verify');
+    Route::post('daily-work/{dailyWork}/reject', [DailyWorkController::class, 'reject'])
+        ->name('daily-work.reject');
+    Route::post('daily-work/{dailyWork}/excuse', [DailyWorkController::class, 'excuse'])
+        ->name('daily-work.excuse');
+    Route::get('daily-work/{dailyWork}/attachments/{index}', [DailyWorkController::class, 'attachment'])
+        ->name('daily-work.attachment');
 
     Route::get('divisions', [DivisionController::class, 'index'])->name('divisions.index');
     Route::get('divisions/{division}', [DivisionController::class, 'show'])->name('divisions.show');

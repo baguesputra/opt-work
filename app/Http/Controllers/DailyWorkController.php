@@ -4,27 +4,34 @@ namespace App\Http\Controllers;
 
 use App\Models\DailyWork;
 use App\Models\DailyWorkTemplate;
-use App\Models\Department;
 use App\Models\Employee;
 use App\Models\User;
 use App\Notifications\DailyWorkAssigned;
+use App\Notifications\DailyWorkRejected;
 use App\Services\DailyWorkService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * FR-5.3–5.4: daftar harian Daily Work milik karyawan yang login
- * (materialize-on-view dulu, lalu render), plus update status/lokasi
- * item miliknya sendiri (FR-5.4). Template CRUD + adhoc + team view
- * ada di controller ini juga (Task 3).
+ * FR-5.x Daily Work v2:
+ * - Daftar harian karyawan + submit foto bukti/catatan dengan date-lock
+ * - Template rutin (per karyawan, multi-karyawan, atau 1 divisi) + tugas ad-hoc
+ * - Pantau tim harian (rekap 1 layar lintas divisi/departemen) & antrean
+ *   verifikasi / revisi / excuse (cuti/libur/sakit).
  */
 class DailyWorkController extends Controller
 {
+    private const ALL_STATUSES = 'pending,in_progress,submitted,verified,done,rejected,excused';
+
     public function __construct(private readonly DailyWorkService $dailyWorkService) {}
 
     public function index(Request $request): Response
@@ -34,13 +41,15 @@ class DailyWorkController extends Controller
         $validated = $request->validate([
             'date' => ['nullable', 'date_format:Y-m-d'],
             'search' => ['nullable', 'string', 'max:255'],
-            'status' => ['nullable', 'in:pending,in_progress,done'],
+            'status' => ['nullable', 'in:'.self::ALL_STATUSES],
         ]);
 
-        // "Hari ini" mengikuti timezone app (Asia/Makassar — D2).
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $now = CarbonImmutable::now($tz);
+        $today = $now->startOfDay();
         $date = isset($validated['date'])
-            ? CarbonImmutable::parse($validated['date'])
-            : CarbonImmutable::today();
+            ? CarbonImmutable::parse($validated['date'], $tz)->startOfDay()
+            : $today;
 
         $user = $request->user();
         $employee = $user->employee_id ? Employee::find($user->employee_id) : null;
@@ -49,30 +58,48 @@ class DailyWorkController extends Controller
             $this->dailyWorkService->materializeFor($employee, $date);
         }
 
-        $dailyWork = DailyWork::query()
+        $baseQuery = DailyWork::query()
             ->when(
                 $employee !== null,
-                // Daftar harian milik karyawan yang login (FR-5.3)…
                 fn ($query) => $query->where('employee_id', $employee->getKey()),
-                // …dan HANYA miliknya: akun tanpa link karyawan tidak boleh
-                // melihat daftar seluruh tenant (kebocoran lintas-karyawan).
                 fn ($query) => $query->whereRaw('1 = 0'),
             )
-            // Batas begin/end hari (bukan whereDate yang membungkus kolom
-            // dengan DATE() dan mematikan index work_date); DATE MySQL dan
-            // string sqlite sama-sama benar dengan batas begin/end.
-            ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()])
+            ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()]);
+
+        $allDayRows = (clone $baseQuery)->get(['status']);
+        $daySummary = $this->summarizeRows($allDayRows);
+
+        $dailyWork = (clone $baseQuery)
+            ->with(['verifier', 'rejecter', 'excuser'])
             ->when($validated['search'] ?? null, fn ($query, $search) => $query->where('title', 'like', "%{$search}%"))
-            ->when($validated['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
+            ->when($validated['status'] ?? null, function ($query, $status): void {
+                if ($status === DailyWork::STATUS_VERIFIED) {
+                    $query->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE]);
+                } else {
+                    $query->where('status', $status);
+                }
+            })
             ->orderBy('created_at')
             ->paginate(20)
             ->withQueryString()
             ->through(fn (DailyWork $work) => $this->workEntry($work));
 
+        $isEditableDate = $date->isSameDay($today)
+            || ($date->isSameDay($today->subDay()) && $now->hour < 9);
+
         return Inertia::render('daily-work/index', [
             'dailyWork' => $dailyWork,
+            'daySummary' => $daySummary,
             'date' => $date->toDateString(),
+            'today' => $today->toDateString(),
+            'is_editable_date' => $employee !== null && $isEditableDate,
             'can_update' => $employee !== null && $user->can('daily-work.update'),
+            'can_manage' => $user->can('daily-work.create'),
+            'can_verify' => $user->can('daily-work.verify'),
+            'filters' => [
+                'search' => $validated['search'] ?? '',
+                'status' => $validated['status'] ?? 'all',
+            ],
         ]);
     }
 
@@ -80,41 +107,328 @@ class DailyWorkController extends Controller
     {
         Gate::authorize('daily-work.update');
 
-        // Resolusi manual (bukan implicit binding): binding model jalan
-        // sebelum IdentifyTenant → scope BelongsToTenant gagal saat Tenant
-        // belum current (pola resolveWorkOrderFromRoute).
-        $dailyWork = DailyWork::query()
-            ->where('id', (string) $request->route('dailyWork'))
-            ->firstOrFail();
+        $dailyWork = $this->resolveDailyWorkFromRoute($request);
 
-        // FR-5.4: karyawan hanya mengubah item miliknya sendiri.
         abort_unless($dailyWork->employee_id === $request->user()->employee_id, 403);
+
+        $this->ensureOwnerCanMutate($dailyWork);
 
         $validated = $request->validate([
             'status' => ['required', 'in:pending,in_progress,done'],
             'location' => ['nullable', 'string', 'max:255'],
+            'result_notes' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $dailyWork->update([
-            'status' => $validated['status'],
-            'location' => $validated['location'] ?? null,
-            'done_at' => $validated['status'] === 'done' ? now() : null,
-        ]);
+        $nextLocation = array_key_exists('location', $validated)
+            ? $validated['location']
+            : $dailyWork->location;
 
-        // Kembali ke daftar tanggal item itu; tanpa query `date` bila item
-        // adalah hari ini (default index sudah hari ini) — URL tetap bersih.
-        $parameters = ['tenant' => tenant()?->code];
+        if ($validated['status'] === 'done') {
+            if ($dailyWork->require_photo && empty($dailyWork->attachments)) {
+                throw ValidationException::withMessages([
+                    'attachments' => 'Foto bukti wajib dilampirkan untuk tugas ini. Gunakan tombol Serahkan Hasil.',
+                ]);
+            }
 
-        if (! $dailyWork->work_date->isSameDay(CarbonImmutable::today())) {
-            $parameters['date'] = $dailyWork->work_date->toDateString();
+            $now = now();
+            $requiresVerification = (bool) $dailyWork->require_verification;
+
+            $dailyWork->update([
+                'status' => $requiresVerification ? DailyWork::STATUS_SUBMITTED : DailyWork::STATUS_VERIFIED,
+                'location' => $nextLocation,
+                'result_notes' => $validated['result_notes'] ?? $dailyWork->result_notes,
+                'done_at' => $now,
+                'submitted_at' => $now,
+                'verified_at' => $requiresVerification ? null : $now,
+                'verified_by' => null,
+                'rejection_reason' => null,
+            ]);
+        } else {
+            $dailyWork->update([
+                'status' => $validated['status'],
+                'location' => $nextLocation,
+                'done_at' => null,
+                'submitted_at' => $validated['status'] === DailyWork::STATUS_PENDING ? null : $dailyWork->submitted_at,
+            ]);
         }
 
-        return redirect()->route('daily-work.index', $parameters);
+        return $this->redirectToDate($dailyWork->work_date);
     }
 
     /**
-     * Task 3 (FR-5.1) — daftar template rutin per karyawan untuk HOD.
-     * Filter: employee_id (bawahan), is_active, search judul.
+     * Karyawan menyerahkan hasil Daily Work beserta lokasi, catatan, dan
+     * hingga 3 foto bukti. Menuju `submitted` (jika perlu verifikasi) atau
+     * langsung `verified` (jika require_verification = false).
+     */
+    public function submit(Request $request): RedirectResponse
+    {
+        Gate::authorize('daily-work.update');
+
+        $dailyWork = $this->resolveDailyWorkFromRoute($request);
+
+        abort_unless($dailyWork->employee_id === $request->user()->employee_id, 403);
+
+        $this->ensureOwnerCanMutate($dailyWork);
+
+        $validated = $request->validate([
+            'location' => ['nullable', 'string', 'max:255'],
+            'result_notes' => ['nullable', 'string', 'max:2000'],
+            'attachments' => ['nullable', 'array', 'max:3'],
+            'attachments.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+            'keep_existing' => ['nullable', 'boolean'],
+        ]);
+
+        $keepExisting = filter_var($validated['keep_existing'] ?? true, FILTER_VALIDATE_BOOLEAN);
+        $paths = $keepExisting && is_array($dailyWork->attachments)
+            ? array_values($dailyWork->attachments)
+            : [];
+
+        $disk = $this->dailyWorkService->attachmentDisk();
+        $directory = 'daily-works/'.$dailyWork->tenant_id.'/'.$dailyWork->getKey();
+
+        foreach ($request->file('attachments', []) as $file) {
+            if (count($paths) >= 3) {
+                break;
+            }
+
+            $stored = Storage::disk($disk)->putFile($directory, $file);
+            if ($stored !== false) {
+                $paths[] = $stored;
+            }
+        }
+
+        if ($dailyWork->require_photo && $paths === []) {
+            throw ValidationException::withMessages([
+                'attachments' => 'Minimal 1 foto bukti wajib diunggah untuk tugas ini.',
+            ]);
+        }
+
+        $now = now();
+        $requiresVerification = (bool) $dailyWork->require_verification;
+
+        $dailyWork->update([
+            'status' => $requiresVerification ? DailyWork::STATUS_SUBMITTED : DailyWork::STATUS_VERIFIED,
+            'location' => array_key_exists('location', $validated) ? $validated['location'] : $dailyWork->location,
+            'result_notes' => $validated['result_notes'] ?? $dailyWork->result_notes,
+            'attachments' => $paths,
+            'done_at' => $dailyWork->done_at ?? $now,
+            'submitted_at' => $now,
+            'verified_at' => $requiresVerification ? null : $now,
+            'verified_by' => null,
+            'rejection_reason' => null,
+        ]);
+
+        return $this->redirectToDate($dailyWork->work_date)
+            ->with('flash.toast', [
+                'type' => 'success',
+                'message' => $requiresVerification
+                    ? 'Tugas harian diserahkan untuk verifikasi atasan.'
+                    : 'Tugas harian selesai dicatat.',
+            ]);
+    }
+
+    public function verify(Request $request): RedirectResponse
+    {
+        Gate::authorize('daily-work.verify');
+
+        $dailyWork = $this->resolveDailyWorkFromRoute($request);
+        $user = $request->user();
+
+        abort_unless($this->dailyWorkService->canManageEmployee($user, $dailyWork->employee_id), 403);
+
+        if ($dailyWork->status !== DailyWork::STATUS_SUBMITTED) {
+            throw ValidationException::withMessages([
+                'status' => 'Hanya tugas berstatus Menunggu Verifikasi yang dapat disetujui.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'verification_notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $now = now();
+        $dailyWork->update([
+            'status' => DailyWork::STATUS_VERIFIED,
+            'verified_by' => $user->getKey(),
+            'verified_at' => $now,
+            'done_at' => $dailyWork->done_at ?? $now,
+            'verification_notes' => $validated['verification_notes'] ?? null,
+            'rejection_reason' => null,
+        ]);
+
+        return back()->with('flash.toast', [
+            'type' => 'success',
+            'message' => 'Tugas harian diverifikasi selesai.',
+        ]);
+    }
+
+    public function reject(Request $request): RedirectResponse
+    {
+        Gate::authorize('daily-work.verify');
+
+        $dailyWork = $this->resolveDailyWorkFromRoute($request);
+        $user = $request->user();
+
+        abort_unless($this->dailyWorkService->canManageEmployee($user, $dailyWork->employee_id), 403);
+
+        if ($dailyWork->status !== DailyWork::STATUS_SUBMITTED) {
+            throw ValidationException::withMessages([
+                'status' => 'Hanya tugas berstatus Menunggu Verifikasi yang dapat ditolak.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'rejection_reason' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $dailyWork->update([
+            'status' => DailyWork::STATUS_REJECTED,
+            'rejected_by' => $user->getKey(),
+            'rejected_at' => now(),
+            'rejection_reason' => $validated['rejection_reason'],
+            'rejection_count' => $dailyWork->rejection_count + 1,
+        ]);
+
+        $recipient = $dailyWork->employee?->user;
+        if ($recipient !== null) {
+            $recipient->notify(new DailyWorkRejected($dailyWork->fresh()));
+        }
+
+        return back()->with('flash.toast', [
+            'type' => 'success',
+            'message' => 'Tugas dikembalikan ke karyawan untuk diperbaiki.',
+        ]);
+    }
+
+    public function bulkVerify(Request $request): RedirectResponse
+    {
+        Gate::authorize('daily-work.verify');
+
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1', 'max:100'],
+            'ids.*' => ['uuid'],
+        ]);
+
+        $user = $request->user();
+        $managedEmployeeIds = $this->dailyWorkService->managedEmployeeQuery($user)->select('id');
+
+        $updated = DailyWork::query()
+            ->whereIn('id', $validated['ids'])
+            ->where('status', DailyWork::STATUS_SUBMITTED)
+            ->whereIn('employee_id', $managedEmployeeIds)
+            ->update([
+                'status' => DailyWork::STATUS_VERIFIED,
+                'verified_by' => $user->getKey(),
+                'verified_at' => now(),
+                'rejection_reason' => null,
+            ]);
+
+        return back()->with('flash.toast', [
+            'type' => 'success',
+            'message' => "{$updated} tugas harian berhasil diverifikasi sekaligus.",
+        ]);
+    }
+
+    public function excuse(Request $request): RedirectResponse
+    {
+        Gate::authorize('daily-work.verify');
+
+        $dailyWork = $this->resolveDailyWorkFromRoute($request);
+        $user = $request->user();
+
+        abort_unless($this->dailyWorkService->canManageEmployee($user, $dailyWork->employee_id), 403);
+
+        if ($dailyWork->isCompleted()) {
+            throw ValidationException::withMessages([
+                'status' => 'Tugas yang sudah selesai tidak dapat dikecualikan.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'excuse_reason' => ['required', 'string', 'max:255'],
+        ]);
+
+        $dailyWork->update([
+            'status' => DailyWork::STATUS_EXCUSED,
+            'excused_by' => $user->getKey(),
+            'excused_at' => now(),
+            'excuse_reason' => $validated['excuse_reason'],
+        ]);
+
+        return back()->with('flash.toast', [
+            'type' => 'success',
+            'message' => 'Tugas ditandai dikecualikan (tidak memotong KPI).',
+        ]);
+    }
+
+    public function excuseDay(Request $request): RedirectResponse
+    {
+        Gate::authorize('daily-work.verify');
+
+        $validated = $request->validate([
+            'employee_id' => ['required', 'uuid'],
+            'work_date' => ['required', 'date_format:Y-m-d'],
+            'excuse_reason' => ['required', 'string', 'max:255'],
+        ]);
+
+        $user = $request->user();
+        $employee = Employee::query()->findOrFail($validated['employee_id']);
+
+        abort_unless($this->dailyWorkService->canManageEmployee($user, $employee->getKey()), 403);
+
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $date = CarbonImmutable::parse($validated['work_date'], $tz)->startOfDay();
+
+        $this->dailyWorkService->materializeFor($employee, $date);
+
+        $affected = DailyWork::query()
+            ->where('employee_id', $employee->getKey())
+            ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()])
+            ->whereIn('status', [
+                DailyWork::STATUS_PENDING,
+                DailyWork::STATUS_IN_PROGRESS,
+                DailyWork::STATUS_REJECTED,
+            ])
+            ->update([
+                'status' => DailyWork::STATUS_EXCUSED,
+                'excused_by' => $user->getKey(),
+                'excused_at' => now(),
+                'excuse_reason' => $validated['excuse_reason'],
+            ]);
+
+        return back()->with('flash.toast', [
+            'type' => 'success',
+            'message' => "{$affected} tugas {$employee->nama_employee} pada {$date->toDateString()} dikecualikan ({$validated['excuse_reason']}).",
+        ]);
+    }
+
+    public function attachment(Request $request, string $index)
+    {
+        Gate::authorize('daily-work.read');
+
+        $dailyWork = $this->resolveDailyWorkFromRoute($request);
+        $user = $request->user();
+
+        $isAuthorized = $dailyWork->employee_id === $user->employee_id
+            || $this->dailyWorkService->canManageEmployee($user, $dailyWork->employee_id);
+
+        abort_unless($isAuthorized, 403);
+
+        $path = $dailyWork->attachments[(int) $index] ?? null;
+        abort_if(! is_string($path) || $path === '', 404);
+
+        $disk = $this->dailyWorkService->attachmentDisk();
+        abort_if(! Storage::disk($disk)->exists($path), 404);
+
+        if ($disk === 's3') {
+            return redirect(Storage::disk('s3')->url($path));
+        }
+
+        return Storage::disk($disk)->response($path);
+    }
+
+    /**
+     * FR-5.1 — daftar template rutin dalam scope manajerial (Super Admin/GM/DGM/HOD/TL).
      */
     public function templatesIndex(Request $request): Response
     {
@@ -122,20 +436,26 @@ class DailyWorkController extends Controller
 
         $validated = $request->validate([
             'employee_id' => ['nullable', 'uuid'],
+            'division_id' => ['nullable', 'uuid'],
             'search' => ['nullable', 'string', 'max:255'],
             'is_active' => ['nullable', 'in:0,1'],
         ]);
 
+        $user = $request->user();
+
         if (isset($validated['employee_id'])) {
-            // Karyawan di luar scope manajerial HOD tidak boleh disorot.
-            abort_unless($this->employeeIsManaged($request->user(), $validated['employee_id']), 403);
+            abort_unless($this->dailyWorkService->canManageEmployee($user, $validated['employee_id']), 403);
         }
 
+        $managedQuery = $this->dailyWorkService->managedEmployeeQuery($user);
+
         $templates = DailyWorkTemplate::query()
-            ->with('employee')
-            // Hanya karyawan dalam scope manajerial HOD (dept yang dipimpin).
-            ->whereIn('employee_id', $this->managedEmployeeQuery($request->user())->select('id'))
+            ->with(['employee.department', 'employee.division'])
+            ->whereIn('employee_id', (clone $managedQuery)->select('id'))
             ->when($validated['employee_id'] ?? null, fn ($query, $employeeId) => $query->where('employee_id', $employeeId))
+            ->when($validated['division_id'] ?? null, function ($query, $divisionId): void {
+                $query->whereHas('employee', fn ($emp) => $emp->where('division_id', $divisionId));
+            })
             ->when(isset($validated['is_active']), fn ($query) => $query->where('is_active', (bool) $validated['is_active']))
             ->when($validated['search'] ?? null, fn ($query, $search) => $query->where('title', 'like', "%{$search}%"))
             ->orderByDesc('created_at')
@@ -143,68 +463,183 @@ class DailyWorkController extends Controller
             ->withQueryString()
             ->through(fn (DailyWorkTemplate $template) => $this->templateEntry($template));
 
-        // Opsi filter karyawan (dropdown) + target form adhoc — karyawan
-        // dalam scope manajerial HOD saja, dibatasi agar payload wajar.
-        $employees = $this->managedEmployeeQuery($request->user())
-            ->with('department')
+        $employees = (clone $managedQuery)
+            ->with(['department', 'division'])
             ->orderBy('nama_employee')
-            ->limit(200)
+            ->limit(300)
             ->get()
             ->map(fn (Employee $employee) => [
                 'id' => $employee->getKey(),
                 'nama_employee' => $employee->nama_employee,
+                'department_id' => $employee->department_id,
                 'department_name' => $employee->department?->nama_department,
+                'division_id' => $employee->division_id,
+                'division_name' => $employee->division?->nama_division,
             ]);
+
+        $divisions = $employees
+            ->filter(fn (array $e) => filled($e['division_id']))
+            ->groupBy('division_id')
+            ->map(fn (Collection $group, string $divisionId) => [
+                'id' => $divisionId,
+                'name' => (string) $group->first()['division_name'],
+                'employee_count' => $group->count(),
+            ])
+            ->sortBy('name')
+            ->values();
 
         return Inertia::render('daily-work/templates', [
             'templates' => $templates,
             'employees' => $employees,
+            'divisions' => $divisions,
+            'filters' => [
+                'search' => $validated['search'] ?? '',
+                'employee_id' => $validated['employee_id'] ?? 'all',
+                'division_id' => $validated['division_id'] ?? 'all',
+                'is_active' => $validated['is_active'] ?? 'all',
+            ],
         ]);
     }
 
     /**
-     * Task 3 (FR-5.1) — simpan template rutin baru untuk satu karyawan
-     * bawahan. HOD department tujuan (atau deputy) saja.
+     * FR-5.1 — buat template rutin (single employee, multi-employee, atau 1 divisi).
      */
     public function templateStore(Request $request): RedirectResponse
     {
         Gate::authorize('daily-work.create');
 
-        $validated = $this->validateTemplate($request);
-
-        abort_unless($this->employeeIsManaged($request->user(), $validated['employee_id']), 403);
-
-        DailyWorkTemplate::query()->create([
-            'employee_id' => $validated['employee_id'],
-            'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'weekdays' => $validated['weekdays'],
-            'is_active' => $validated['is_active'] ?? true,
-            'created_by' => $request->user()->getKey(),
+        $validated = $request->validate([
+            'target_mode' => ['nullable', 'in:single,multiple,division'],
+            'employee_id' => ['nullable', 'uuid'],
+            'employee_ids' => ['nullable', 'array'],
+            'employee_ids.*' => ['uuid'],
+            'division_id' => ['nullable', 'uuid'],
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'default_location' => ['nullable', 'string', 'max:255'],
+            'weekdays' => ['required', 'array', 'min:1', 'max:7'],
+            'weekdays.*' => ['integer', 'between:0,6'],
+            'due_time' => ['nullable', 'date_format:H:i'],
+            'require_photo' => ['nullable', 'boolean'],
+            'require_verification' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', 'boolean'],
         ]);
+
+        $user = $request->user();
+        $mode = (string) ($validated['target_mode'] ?? 'single');
+        $weekdays = array_values(array_unique(array_map('intval', $validated['weekdays'])));
+
+        $targetIds = collect();
+
+        if ($mode === 'division') {
+            $divisionId = $validated['division_id'] ?? null;
+            if (! filled($divisionId)) {
+                throw ValidationException::withMessages(['division_id' => 'Pilih divisi tujuan.']);
+            }
+
+            $targetIds = $this->dailyWorkService->managedEmployeeQuery($user)
+                ->where('division_id', $divisionId)
+                ->pluck('id');
+
+            if ($targetIds->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'division_id' => 'Tidak ada karyawan aktif dalam scope manajerial pada divisi ini.',
+                ]);
+            }
+        } elseif ($mode === 'multiple') {
+            $ids = collect($validated['employee_ids'] ?? [])->filter()->unique()->values();
+            if ($ids->isEmpty()) {
+                throw ValidationException::withMessages(['employee_ids' => 'Pilih minimal 1 karyawan.']);
+            }
+
+            foreach ($ids as $id) {
+                abort_unless($this->dailyWorkService->canManageEmployee($user, (string) $id), 403);
+            }
+            $targetIds = $ids;
+        } else {
+            $employeeId = $validated['employee_id'] ?? null;
+            if (! filled($employeeId)) {
+                throw ValidationException::withMessages(['employee_id' => 'Pilih karyawan.']);
+            }
+            abort_unless($this->dailyWorkService->canManageEmployee($user, (string) $employeeId), 403);
+            $targetIds = collect([(string) $employeeId]);
+        }
+
+        $isActive = (bool) ($validated['is_active'] ?? true);
+        $requirePhoto = (bool) ($validated['require_photo'] ?? false);
+        $requireVerification = array_key_exists('require_verification', $validated)
+            ? (bool) $validated['require_verification']
+            : true;
+
+        DB::transaction(function () use (
+            $targetIds,
+            $validated,
+            $weekdays,
+            $isActive,
+            $requirePhoto,
+            $requireVerification,
+            $user
+        ): void {
+            foreach ($targetIds as $employeeId) {
+                DailyWorkTemplate::query()->create([
+                    'employee_id' => $employeeId,
+                    'title' => $validated['title'],
+                    'description' => $validated['description'] ?? null,
+                    'default_location' => $validated['default_location'] ?? null,
+                    'weekdays' => $weekdays,
+                    'due_time' => $validated['due_time'] ?? null,
+                    'require_photo' => $requirePhoto,
+                    'require_verification' => $requireVerification,
+                    'is_active' => $isActive,
+                    'created_by' => $user->getKey(),
+                ]);
+            }
+        });
+
+        if ($isActive) {
+            $tz = config('app.timezone', 'Asia/Makassar');
+            $this->dailyWorkService->materializeForEmployees($targetIds, CarbonImmutable::today($tz));
+        }
+
+        $count = $targetIds->count();
 
         return redirect()
             ->route('daily-work.templates', ['tenant' => tenant()?->code])
-            ->with('flash.toast', ['type' => 'success', 'message' => 'Template Daily Work dibuat.']);
+            ->with('flash.toast', [
+                'type' => 'success',
+                'message' => $count > 1
+                    ? "Template Daily Work dibuat untuk {$count} karyawan."
+                    : 'Template Daily Work dibuat.',
+            ]);
     }
 
-    /**
-     * Task 3 (FR-5.1) — perbarui template rutin milik bawahan. Karyawan
-     * pemilik template tidak berubah (lineage materialize mengikuti).
-     */
     public function templateUpdate(Request $request): RedirectResponse
     {
         Gate::authorize('daily-work.update');
 
         $template = $this->resolveTemplateFromRoute($request);
-        abort_unless($this->employeeIsManaged($request->user(), $template->employee_id), 403);
+        abort_unless($this->dailyWorkService->canManageEmployee($request->user(), $template->employee_id), 403);
 
-        $validated = $this->validateTemplate($request);
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'default_location' => ['nullable', 'string', 'max:255'],
+            'weekdays' => ['required', 'array', 'min:1', 'max:7'],
+            'weekdays.*' => ['integer', 'between:0,6'],
+            'due_time' => ['nullable', 'date_format:H:i'],
+            'require_photo' => ['nullable', 'boolean'],
+            'require_verification' => ['nullable', 'boolean'],
+            'is_active' => ['nullable', 'boolean'],
+        ]);
 
         $template->update([
             'title' => $validated['title'],
             'description' => $validated['description'] ?? null,
-            'weekdays' => $validated['weekdays'],
+            'default_location' => $validated['default_location'] ?? null,
+            'weekdays' => array_values(array_unique(array_map('intval', $validated['weekdays']))),
+            'due_time' => $validated['due_time'] ?? null,
+            'require_photo' => $validated['require_photo'] ?? $template->require_photo,
+            'require_verification' => $validated['require_verification'] ?? $template->require_verification,
             'is_active' => $validated['is_active'] ?? $template->is_active,
         ]);
 
@@ -213,16 +648,12 @@ class DailyWorkController extends Controller
             ->with('flash.toast', ['type' => 'success', 'message' => 'Template Daily Work diperbarui.']);
     }
 
-    /**
-     * Task 3 (FR-5.1) — hapus template. Instance harian terlanjur
-     * ter-materialize tetap ada (template_id nullOnDelete = riwayat).
-     */
     public function templateDestroy(Request $request): RedirectResponse
     {
         Gate::authorize('daily-work.delete');
 
         $template = $this->resolveTemplateFromRoute($request);
-        abort_unless($this->employeeIsManaged($request->user(), $template->employee_id), 403);
+        abort_unless($this->dailyWorkService->canManageEmployee($request->user(), $template->employee_id), 403);
 
         $template->delete();
 
@@ -232,127 +663,348 @@ class DailyWorkController extends Controller
     }
 
     /**
-     * Task 3 (FR-5.2) — tugas tambahan HOD untuk karyawan pada tanggal
-     * tertentu → notifikasi (database + broadcast + WA outbox) ke akun
-     * yang ter-link (pola WorkOrderAssigned; tanpa akun → log warning).
+     * FR-5.2 — tugas tambahan (ad-hoc) untuk 1 atau banyak karyawan pada tanggal tertentu.
      */
     public function adhocStore(Request $request): RedirectResponse
     {
         Gate::authorize('daily-work.create');
 
         $validated = $request->validate([
-            'employee_id' => ['required', 'uuid'],
+            'employee_id' => ['nullable', 'uuid', 'required_without:employee_ids'],
+            'employee_ids' => ['nullable', 'array', 'min:1', 'required_without:employee_id'],
+            'employee_ids.*' => ['uuid'],
             'work_date' => ['required', 'date_format:Y-m-d'],
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'location' => ['nullable', 'string', 'max:255'],
+            'due_time' => ['nullable', 'date_format:H:i'],
+            'require_photo' => ['nullable', 'boolean'],
+            'require_verification' => ['nullable', 'boolean'],
         ]);
 
-        $employee = Employee::query()->findOrFail($validated['employee_id']);
-        abort_unless($this->employeeIsManaged($request->user(), $employee->getKey()), 403);
+        $user = $request->user();
+        $ids = collect($validated['employee_ids'] ?? []);
+        if ($ids->isEmpty() && filled($validated['employee_id'] ?? null)) {
+            $ids = collect([(string) $validated['employee_id']]);
+        }
+        $ids = $ids->filter()->unique()->values();
 
-        $dailyWork = DailyWork::query()->create([
-            'employee_id' => $employee->getKey(),
-            'work_date' => $validated['work_date'],
-            'title' => $validated['title'],
-            'description' => $validated['description'] ?? null,
-            'location' => $validated['location'] ?? null,
-            'source' => 'adhoc',
-            'created_by' => $request->user()->getKey(),
-        ]);
+        foreach ($ids as $id) {
+            abort_unless($this->dailyWorkService->canManageEmployee($user, (string) $id), 403);
+        }
 
-        $recipient = $employee->user;
+        $employees = Employee::query()->with('user')->whereIn('id', $ids)->get();
+        $requirePhoto = (bool) ($validated['require_photo'] ?? false);
+        $requireVerification = array_key_exists('require_verification', $validated)
+            ? (bool) $validated['require_verification']
+            : true;
 
-        if ($recipient === null) {
-            Log::warning('Daily Work adhoc assigned to an employee without a linked akun; no in-app notification possible.', [
-                'daily_work_id' => $dailyWork->getKey(),
+        foreach ($employees as $employee) {
+            $dailyWork = DailyWork::query()->create([
                 'employee_id' => $employee->getKey(),
+                'work_date' => $validated['work_date'],
+                'title' => $validated['title'],
+                'description' => $validated['description'] ?? null,
+                'location' => $validated['location'] ?? null,
+                'due_time' => $validated['due_time'] ?? null,
+                'require_photo' => $requirePhoto,
+                'require_verification' => $requireVerification,
+                'source' => 'adhoc',
+                'created_by' => $user->getKey(),
             ]);
-        } else {
-            $recipient->notify(new DailyWorkAssigned($dailyWork));
+
+            $recipient = $employee->user;
+            if ($recipient === null) {
+                Log::warning('Daily Work adhoc assigned to an employee without a linked akun; no in-app notification possible.', [
+                    'daily_work_id' => $dailyWork->getKey(),
+                    'employee_id' => $employee->getKey(),
+                ]);
+            } else {
+                $recipient->notify(new DailyWorkAssigned($dailyWork));
+            }
+        }
+
+        if ($employees->count() === 1 && filled($validated['employee_id'] ?? null)) {
+            return redirect()
+                ->route('daily-work.team', [
+                    'tenant' => tenant()?->code,
+                    'employee' => $employees->first()->getKey(),
+                    'date' => $validated['work_date'],
+                ])
+                ->with('flash.toast', ['type' => 'success', 'message' => 'Tugas tambahan dikirim ke karyawan.']);
         }
 
         return redirect()
             ->route('daily-work.team', [
                 'tenant' => tenant()?->code,
-                'employee' => $employee->getKey(),
                 'date' => $validated['work_date'],
             ])
-            ->with('flash.toast', ['type' => 'success', 'message' => 'Tugas tambahan dikirim ke karyawan.']);
+            ->with('flash.toast', [
+                'type' => 'success',
+                'message' => "Tugas tambahan dikirim ke {$employees->count()} karyawan.",
+            ]);
     }
 
     /**
-     * Task 3 — pratinjau HOD: daftar harian satu karyawan bawahan pada
-     * satu tanggal (sama seperti yang dilihat karyawan; materialize dulu).
+     * Pantau Tim Harian:
+     * - Tanpa `?employee=`: Team Hub (rekap progres tim 1 layar + antrean verifikasi)
+     * - Dengan `?employee=UUID`: detail tugas harian satu karyawan pada tanggal terpilih.
      */
     public function teamIndex(Request $request): Response
     {
         Gate::authorize('daily-work.read');
 
         $validated = $request->validate([
-            'employee' => ['required', 'uuid'],
+            'employee' => ['nullable', 'uuid'],
             'date' => ['nullable', 'date_format:Y-m-d'],
+            'tab' => ['nullable', 'in:summary,verification'],
+            'department_id' => ['nullable', 'uuid'],
+            'division_id' => ['nullable', 'uuid'],
             'search' => ['nullable', 'string', 'max:255'],
-            'status' => ['nullable', 'in:pending,in_progress,done'],
+            'status' => ['nullable', 'in:'.self::ALL_STATUSES],
+            'verification_scope' => ['nullable', 'in:date,all'],
         ]);
 
-        $employee = Employee::query()->findOrFail($validated['employee']);
-        abort_unless($this->employeeIsManaged($request->user(), $employee->getKey()), 403);
-
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $today = CarbonImmutable::today($tz);
         $date = isset($validated['date'])
-            ? CarbonImmutable::parse($validated['date'])
-            : CarbonImmutable::today();
+            ? CarbonImmutable::parse($validated['date'], $tz)->startOfDay()
+            : $today;
 
-        $this->dailyWorkService->materializeFor($employee, $date);
+        $user = $request->user();
+        $canVerify = $user->can('daily-work.verify');
 
-        $dailyWork = DailyWork::query()
-            ->where('employee_id', $employee->getKey())
-            ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()])
-            ->when($validated['search'] ?? null, fn ($query, $search) => $query->where('title', 'like', "%{$search}%"))
-            ->when($validated['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
-            ->orderBy('created_at')
-            ->paginate(20)
-            ->withQueryString()
-            ->through(fn (DailyWork $work) => $this->workEntry($work));
+        if (filled($validated['employee'] ?? null)) {
+            $employee = Employee::query()->with(['department', 'division'])->findOrFail($validated['employee']);
+            abort_unless($this->dailyWorkService->canManageEmployee($user, $employee->getKey()), 403);
+
+            $this->dailyWorkService->materializeFor($employee, $date);
+
+            $baseQuery = DailyWork::query()
+                ->where('employee_id', $employee->getKey())
+                ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()]);
+
+            $daySummary = $this->summarizeRows((clone $baseQuery)->get(['status']));
+
+            $dailyWork = (clone $baseQuery)
+                ->with(['verifier', 'rejecter', 'excuser'])
+                ->when($validated['search'] ?? null, fn ($query, $search) => $query->where('title', 'like', "%{$search}%"))
+                ->when($validated['status'] ?? null, function ($query, $status): void {
+                    if ($status === DailyWork::STATUS_VERIFIED) {
+                        $query->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE]);
+                    } else {
+                        $query->where('status', $status);
+                    }
+                })
+                ->orderBy('created_at')
+                ->paginate(20)
+                ->withQueryString()
+                ->through(fn (DailyWork $work) => $this->workEntry($work));
+
+            return Inertia::render('daily-work/team', [
+                'mode' => 'detail',
+                'dailyWork' => $dailyWork,
+                'daySummary' => $daySummary,
+                'employee' => [
+                    'id' => $employee->getKey(),
+                    'nama_employee' => $employee->nama_employee,
+                    'department_name' => $employee->department?->nama_department,
+                    'division_name' => $employee->division?->nama_division,
+                ],
+                'date' => $date->toDateString(),
+                'today' => $today->toDateString(),
+                'can_verify' => $canVerify,
+                'can_manage' => $user->can('daily-work.create'),
+                'filters' => [
+                    'search' => $validated['search'] ?? '',
+                    'status' => $validated['status'] ?? 'all',
+                ],
+            ]);
+        }
+
+        // Team Overview Mode
+        $managedBaseQuery = $this->dailyWorkService->managedEmployeeQuery($user);
+
+        $allManagedEmployees = (clone $managedBaseQuery)
+            ->with(['department', 'division'])
+            ->orderBy('nama_employee')
+            ->get(['id', 'nama_employee', 'department_id', 'division_id']);
+
+        $departments = $allManagedEmployees
+            ->filter(fn (Employee $emp) => $emp->department_id !== null && $emp->department !== null)
+            ->map(fn (Employee $emp) => [
+                'id' => $emp->department_id,
+                'name' => $emp->department->nama_department,
+            ])
+            ->unique('id')
+            ->sortBy('name')
+            ->values();
+
+        $divisions = $allManagedEmployees
+            ->filter(fn (Employee $emp) => $emp->division_id !== null && $emp->division !== null)
+            ->map(fn (Employee $emp) => [
+                'id' => $emp->division_id,
+                'name' => $emp->division->nama_division,
+            ])
+            ->unique('id')
+            ->sortBy('name')
+            ->values();
+
+        $searchLower = mb_strtolower(trim((string) ($validated['search'] ?? '')));
+        $filteredEmployees = $allManagedEmployees->filter(function (Employee $emp) use ($validated, $searchLower): bool {
+            if (filled($validated['department_id'] ?? null) && $emp->department_id !== $validated['department_id']) {
+                return false;
+            }
+            if (filled($validated['division_id'] ?? null) && $emp->division_id !== $validated['division_id']) {
+                return false;
+            }
+            if ($searchLower !== '' && ! str_contains(mb_strtolower($emp->nama_employee), $searchLower)) {
+                return false;
+            }
+
+            return true;
+        })->values();
+
+        $filteredIds = $filteredEmployees->pluck('id');
+        $this->dailyWorkService->materializeForEmployees($filteredIds, $date);
+
+        $rowsByEmployee = $filteredIds->isEmpty()
+            ? collect()
+            : DailyWork::query()
+                ->whereIn('employee_id', $filteredIds)
+                ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()])
+                ->get(['id', 'employee_id', 'status'])
+                ->groupBy('employee_id');
+
+        $employeeSummaries = $filteredEmployees->map(function (Employee $emp) use ($rowsByEmployee): array {
+            $rows = $rowsByEmployee->get($emp->getKey(), collect());
+            $summary = $this->summarizeRows($rows);
+
+            return [
+                'employee_id' => $emp->getKey(),
+                'nama_employee' => $emp->nama_employee,
+                'department_name' => $emp->department?->nama_department,
+                'division_name' => $emp->division?->nama_division,
+                ...$summary,
+            ];
+        })->values();
+
+        $teamTotals = [
+            'employees_count' => $filteredEmployees->count(),
+            'total' => $employeeSummaries->sum('total'),
+            'completed' => $employeeSummaries->sum('completed'),
+            'submitted' => $employeeSummaries->sum('submitted'),
+            'in_progress' => $employeeSummaries->sum('in_progress'),
+            'pending' => $employeeSummaries->sum('pending'),
+            'rejected' => $employeeSummaries->sum('rejected'),
+            'excused' => $employeeSummaries->sum('excused'),
+            'effective_total' => $employeeSummaries->sum('effective_total'),
+        ];
+        $teamTotals['completion_rate'] = $teamTotals['effective_total'] > 0
+            ? (int) round(($teamTotals['completed'] / $teamTotals['effective_total']) * 100)
+            : 0;
+
+        $verificationScope = (string) ($validated['verification_scope'] ?? 'all');
+        $allManagedIds = $allManagedEmployees->pluck('id');
+
+        $verificationQuery = DailyWork::query()
+            ->with(['employee.department', 'employee.division'])
+            ->where('status', DailyWork::STATUS_SUBMITTED)
+            ->when(
+                $allManagedIds->isNotEmpty(),
+                fn ($query) => $query->whereIn('employee_id', $allManagedIds),
+                fn ($query) => $query->whereRaw('1 = 0'),
+            )
+            ->when(filled($validated['department_id'] ?? null), function ($query) use ($validated): void {
+                $query->whereHas('employee', fn ($emp) => $emp->where('department_id', $validated['department_id']));
+            })
+            ->when(filled($validated['division_id'] ?? null), function ($query) use ($validated): void {
+                $query->whereHas('employee', fn ($emp) => $emp->where('division_id', $validated['division_id']));
+            })
+            ->when($verificationScope === 'date', function ($query) use ($date): void {
+                $query->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()]);
+            })
+            ->orderByDesc('work_date')
+            ->orderBy('submitted_at');
+
+        $pendingVerificationTotal = (clone $verificationQuery)->count();
+        $verificationQueue = $verificationQuery
+            ->limit(100)
+            ->get()
+            ->map(fn (DailyWork $work) => $this->verificationEntry($work))
+            ->values();
 
         return Inertia::render('daily-work/team', [
-            'dailyWork' => $dailyWork,
-            'employee' => [
-                'id' => $employee->getKey(),
-                'nama_employee' => $employee->nama_employee,
-                'department_name' => $employee->department?->nama_department,
-            ],
+            'mode' => 'overview',
+            'tab' => $validated['tab'] ?? 'summary',
             'date' => $date->toDateString(),
+            'today' => $today->toDateString(),
+            'teamStats' => [
+                ...$teamTotals,
+                'pending_verifications' => $pendingVerificationTotal,
+            ],
+            'employeeSummaries' => $employeeSummaries,
+            'verificationQueue' => $verificationQueue,
+            'departments' => $departments,
+            'divisions' => $divisions,
+            'can_verify' => $canVerify,
+            'can_manage' => $user->can('daily-work.create'),
+            'filters' => [
+                'search' => $validated['search'] ?? '',
+                'department_id' => $validated['department_id'] ?? 'all',
+                'division_id' => $validated['division_id'] ?? 'all',
+                'verification_scope' => $verificationScope,
+            ],
         ]);
     }
 
-    /**
-     * Validasi payload template (store & update). `employee_id` wajib saat
-     * store; saat update, pemilik template tidak berubah.
-     *
-     * @return array{employee_id?: string, title: string, description?: string|null, weekdays: list<int>, is_active?: bool}
-     */
-    private function validateTemplate(Request $request): array
+    public function verificationIndex(Request $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'employee_id' => ['nullable', 'uuid'],
-            'title' => ['required', 'string', 'max:255'],
-            'description' => ['nullable', 'string', 'max:2000'],
-            'weekdays' => ['required', 'array', 'min:1', 'max:7'],
-            'weekdays.*' => ['integer', 'between:0,6'],
-            'is_active' => ['nullable', 'boolean'],
-        ]);
+        Gate::authorize('daily-work.read');
 
-        return [
-            ...$validated,
-            'weekdays' => array_values(array_unique(array_map('intval', $validated['weekdays']))),
-        ];
+        return redirect()->route('daily-work.team', [
+            'tenant' => tenant()?->code,
+            'tab' => 'verification',
+            'date' => $request->query('date'),
+        ]);
     }
 
-    /**
-     * Resolusi manual template (pola resolveWorkOrderFromRoute): implicit
-     * binding berjalan sebelum IdentifyTenant, scope tenant gagal.
-     */
+    private function ensureOwnerCanMutate(DailyWork $dailyWork): void
+    {
+        if ($dailyWork->isLocked()) {
+            throw ValidationException::withMessages([
+                'status' => 'Tugas yang sudah diverifikasi atau dikecualikan tidak dapat diubah.',
+            ]);
+        }
+
+        if (! $dailyWork->isEditableDate()) {
+            throw ValidationException::withMessages([
+                'work_date' => 'Tugas harian hanya dapat diisi untuk hari ini (atau kemarin sebelum pukul 09:00 WITA).',
+            ]);
+        }
+    }
+
+    private function redirectToDate($workDate): RedirectResponse
+    {
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $today = CarbonImmutable::today($tz);
+        $itemDate = CarbonImmutable::instance($workDate)->setTimezone($tz);
+
+        $parameters = ['tenant' => tenant()?->code];
+        if (! $itemDate->isSameDay($today)) {
+            $parameters['date'] = $itemDate->toDateString();
+        }
+
+        return redirect()->route('daily-work.index', $parameters);
+    }
+
+    private function resolveDailyWorkFromRoute(Request $request): DailyWork
+    {
+        return DailyWork::query()
+            ->where('id', (string) $request->route('dailyWork'))
+            ->firstOrFail();
+    }
+
     private function resolveTemplateFromRoute(Request $request): DailyWorkTemplate
     {
         return DailyWorkTemplate::query()
@@ -361,28 +1013,74 @@ class DailyWorkController extends Controller
     }
 
     /**
-     * Query karyawan dalam scope manajerial user: semua karyawan pada
-     * department yang dipimpin (hod_user_id) atau dideputikan
-     * (manager_user_id) — mirror scoping review WO. Dipakai sebagai
-     * subquery whereIn agar tenant scope tetap aktif.
+     * @param  Collection<int, DailyWork>  $rows
+     * @return array{total: int, completed: int, submitted: int, in_progress: int, pending: int, rejected: int, excused: int, effective_total: int, completion_rate: int}
      */
-    private function managedEmployeeQuery(User $user)
+    private function summarizeRows(Collection $rows): array
     {
-        $departmentIds = Department::query()
-            ->where('hod_user_id', $user->getKey())
-            ->orWhere('manager_user_id', $user->getKey())
-            ->pluck('id');
+        $total = $rows->count();
+        $completed = $rows->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE])->count();
+        $submitted = $rows->where('status', DailyWork::STATUS_SUBMITTED)->count();
+        $inProgress = $rows->where('status', DailyWork::STATUS_IN_PROGRESS)->count();
+        $pending = $rows->where('status', DailyWork::STATUS_PENDING)->count();
+        $rejected = $rows->where('status', DailyWork::STATUS_REJECTED)->count();
+        $excused = $rows->where('status', DailyWork::STATUS_EXCUSED)->count();
+        $effectiveTotal = max(0, $total - $excused);
+        $completionRate = $effectiveTotal > 0 ? (int) round(($completed / $effectiveTotal) * 100) : 0;
 
-        return Employee::query()->whereIn('department_id', $departmentIds);
+        return [
+            'total' => $total,
+            'completed' => $completed,
+            'submitted' => $submitted,
+            'in_progress' => $inProgress,
+            'pending' => $pending,
+            'rejected' => $rejected,
+            'excused' => $excused,
+            'effective_total' => $effectiveTotal,
+            'completion_rate' => $completionRate,
+        ];
     }
 
-    private function employeeIsManaged(User $user, ?string $employeeId): bool
+    /**
+     * @return list<string>
+     */
+    private function buildAttachmentUrls(DailyWork $work): array
     {
-        if ($employeeId === null) {
+        $tenantCode = tenant()?->code;
+        if (! is_array($work->attachments) || ! filled($tenantCode)) {
+            return [];
+        }
+
+        return collect($work->attachments)
+            ->values()
+            ->map(fn ($path, int $index) => route('daily-work.attachment', [
+                'tenant' => $tenantCode,
+                'dailyWork' => $work->getKey(),
+                'index' => $index,
+            ], false))
+            ->all();
+    }
+
+    private function formatDueTime(?string $dueTime): ?string
+    {
+        if (! filled($dueTime)) {
+            return null;
+        }
+
+        return substr((string) $dueTime, 0, 5);
+    }
+
+    private function isSubmittedLate(DailyWork $work): bool
+    {
+        if (! filled($work->due_time) || $work->submitted_at === null) {
             return false;
         }
 
-        return $this->managedEmployeeQuery($user)->whereKey($employeeId)->exists();
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $dueStr = $work->work_date->toDateString().' '.substr((string) $work->due_time, 0, 5);
+        $deadline = CarbonImmutable::parse($dueStr, $tz);
+
+        return CarbonImmutable::instance($work->submitted_at)->setTimezone($tz)->gt($deadline);
     }
 
     /**
@@ -396,10 +1094,42 @@ class DailyWorkController extends Controller
             'title' => $work->title,
             'description' => $work->description,
             'location' => $work->location,
+            'due_time' => $this->formatDueTime($work->due_time),
+            'require_photo' => (bool) $work->require_photo,
+            'require_verification' => (bool) $work->require_verification,
             'status' => $work->status,
-            'done_at' => $work->done_at?->toDateTimeString(),
+            'done_at' => $work->done_at?->toIso8601String(),
+            'result_notes' => $work->result_notes,
+            'attachments_urls' => $this->buildAttachmentUrls($work),
+            'attachments_count' => is_array($work->attachments) ? count($work->attachments) : 0,
+            'submitted_at' => $work->submitted_at?->toIso8601String(),
+            'verified_at' => $work->verified_at?->toIso8601String(),
+            'verifier_name' => $work->verifier?->name,
+            'verification_notes' => $work->verification_notes,
+            'rejected_at' => $work->rejected_at?->toIso8601String(),
+            'rejecter_name' => $work->rejecter?->name,
+            'rejection_reason' => $work->rejection_reason,
+            'rejection_count' => (int) $work->rejection_count,
+            'excused_at' => $work->excused_at?->toIso8601String(),
+            'excuser_name' => $work->excuser?->name,
+            'excuse_reason' => $work->excuse_reason,
+            'is_late' => $this->isSubmittedLate($work),
             'source' => $work->source,
             'template_id' => $work->template_id,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function verificationEntry(DailyWork $work): array
+    {
+        return [
+            ...$this->workEntry($work),
+            'employee_id' => $work->employee_id,
+            'employee_name' => $work->employee?->nama_employee ?? '—',
+            'department_name' => $work->employee?->department?->nama_department,
+            'division_name' => $work->employee?->division?->nama_division,
         ];
     }
 
@@ -412,9 +1142,15 @@ class DailyWorkController extends Controller
             'id' => $template->id,
             'employee_id' => $template->employee_id,
             'employee_name' => $template->employee?->nama_employee,
+            'department_name' => $template->employee?->department?->nama_department,
+            'division_name' => $template->employee?->division?->nama_division,
             'title' => $template->title,
             'description' => $template->description,
+            'default_location' => $template->default_location,
             'weekdays' => $template->weekdays,
+            'due_time' => $this->formatDueTime($template->due_time),
+            'require_photo' => (bool) $template->require_photo,
+            'require_verification' => (bool) $template->require_verification,
             'is_active' => $template->is_active,
         ];
     }

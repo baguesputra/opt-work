@@ -1,26 +1,42 @@
+import type { InertiaConfig } from '@inertiajs/core';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
-    Head,
-    router,
-    useForm,
-} from '@inertiajs/react';
-import {
+    AlertTriangle,
     CalendarDays,
+    CalendarOff,
+    Camera,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
-    Circle,
-    CircleDot,
+    Clock,
+    ImagePlus,
+    ListChecks,
+    Lock,
     MapPin,
+    Play,
     RefreshCw,
     Search,
+    Send,
+    ShieldCheck,
     Sparkles,
+    Trash2,
+    Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { InertiaConfig } from '@inertiajs/core';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -29,27 +45,64 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { Textarea } from '@/components/ui/textarea';
+import {
+    DAILY_WORK_STATUS_META,
+    type DailyWorkStatus,
+    formatDateId,
+    formatTimeShort,
+    shiftDateLocal,
+} from '@/lib/daily-work-date';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
-import { index, update } from '@/routes/daily-work';
+import {
+    index,
+    submit as submitAction,
+    team as teamRoute,
+    templates as templatesRoute,
+    update,
+} from '@/routes/daily-work';
 
-/**
- * FR-5.3–5.4 — daftar harian Daily Work milik karyawan (materialize-on-view
- * di server), plus update status/lokasi item miliknya sendiri. Desain
- * .scratch/daily-work/design.md: card list (bukan tabel), navigasi tanggal,
- * search + filter status, paginasi server-side.
- */
 type DailyWorkItem = {
     id: string;
     work_date: string;
     title: string;
     description: string | null;
     location: string | null;
-    status: 'pending' | 'in_progress' | 'done';
+    due_time: string | null;
+    require_photo: boolean;
+    require_verification: boolean;
+    status: DailyWorkStatus;
     done_at: string | null;
+    result_notes: string | null;
+    attachments_urls: string[];
+    attachments_count: number;
+    submitted_at: string | null;
+    verified_at: string | null;
+    verifier_name: string | null;
+    verification_notes: string | null;
+    rejected_at: string | null;
+    rejecter_name: string | null;
+    rejection_reason: string | null;
+    rejection_count: number;
+    excused_at: string | null;
+    excuser_name: string | null;
+    excuse_reason: string | null;
+    is_late: boolean;
     source: 'template' | 'adhoc';
     template_id: string | null;
+};
+
+type DaySummary = {
+    total: number;
+    completed: number;
+    submitted: number;
+    in_progress: number;
+    pending: number;
+    rejected: number;
+    excused: number;
+    effective_total: number;
+    completion_rate: number;
 };
 
 type Pagination = {
@@ -62,104 +115,319 @@ type Pagination = {
 
 type PageProps = InertiaConfig['sharedPageProps'] & {
     dailyWork: Pagination & { data: DailyWorkItem[] };
+    daySummary: DaySummary;
     date: string;
+    today: string;
+    is_editable_date: boolean;
     can_update: boolean;
+    can_manage: boolean;
+    can_verify: boolean;
+    filters: {
+        search: string;
+        status: string;
+    };
 };
 
-const STATUS_LABELS: Record<DailyWorkItem['status'], string> = {
-    pending: 'Belum',
-    in_progress: 'Proses',
-    done: 'Selesai',
-};
-
-const STATUS_ORDER: DailyWorkItem['status'][] = [
-    'pending',
-    'in_progress',
-    'done',
-];
-
-/** Tiga sinyal: teks label + ikon + warna (WCAG 1.4.1 — bukan warna saja). */
-const STATUS_STYLES: Record<
-    DailyWorkItem['status'],
-    { icon: typeof Circle; badge: string }
-> = {
-    pending: {
-        icon: Circle,
-        badge: 'bg-surface-raised text-ink-muted border-border',
-    },
-    in_progress: {
-        icon: CircleDot,
-        badge: 'bg-info-subtle text-info border-transparent',
-    },
-    done: {
-        icon: CheckCircle2,
-        badge: 'bg-success-subtle text-success border-transparent',
-    },
-};
-
-function formatDateId(value: string): string {
-    return new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-    });
-}
-
-function shiftDate(value: string, days: number): string {
-    const next = new Date(`${value}T00:00:00`);
-    next.setDate(next.getDate() + days);
-    return next.toISOString().slice(0, 10);
-}
-
-/** Format lokal 'YYYY-MM-DD' untuk hari ini — tanpa geser timezone. */
-function todayLocal(): string {
-    return new Date().toLocaleDateString('sv-SE');
-}
-
-function StatusChip({ status }: { status: DailyWorkItem['status'] }) {
-    const style = STATUS_STYLES[status];
-    const Icon = style.icon;
+function StatusChip({ status }: { status: DailyWorkStatus }) {
+    const meta = DAILY_WORK_STATUS_META[status] ?? DAILY_WORK_STATUS_META.pending;
+    const Icon = meta.icon;
 
     return (
         <span
             className={cn(
-                'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold',
-                style.badge,
+                'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                meta.badge,
             )}
         >
-            <Icon aria-hidden="true" className="size-3" />
-            {STATUS_LABELS[status]}
+            <Icon aria-hidden="true" className="size-3.5" />
+            {meta.label}
         </span>
+    );
+}
+
+function SubmitDailyWorkDialog({
+    item,
+    open,
+    onOpenChange,
+}: {
+    item: DailyWorkItem | null;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}) {
+    const tenant = useRequiredTenant('daily-work.index');
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [previews, setPreviews] = useState<string[]>([]);
+
+    const form = useForm<{
+        location: string;
+        result_notes: string;
+        attachments: File[];
+        keep_existing: boolean;
+    }>({
+        location: item?.location ?? '',
+        result_notes: item?.result_notes ?? '',
+        attachments: [],
+        keep_existing: true,
+    });
+
+    useEffect(() => {
+        if (open && item) {
+            form.setData({
+                location: item.location ?? '',
+                result_notes: item.result_notes ?? '',
+                attachments: [],
+                keep_existing: true,
+            });
+            form.clearErrors();
+            setPreviews([]);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, item?.id]);
+
+    useEffect(() => {
+        const urls = form.data.attachments.map((file) => URL.createObjectURL(file));
+        setPreviews(urls);
+        return () => urls.forEach((url) => URL.revokeObjectURL(url));
+    }, [form.data.attachments]);
+
+    if (!item) {
+        return null;
+    }
+
+    const existingCount = form.data.keep_existing ? item.attachments_urls.length : 0;
+    const remainingSlots = Math.max(0, 3 - existingCount - form.data.attachments.length);
+
+    const handleFilesSelected = (files: FileList | null) => {
+        if (!files || files.length === 0) {
+            return;
+        }
+        const maxAdd = Math.max(0, 3 - existingCount);
+        const merged = [...form.data.attachments, ...Array.from(files)].slice(0, maxAdd);
+        form.setData('attachments', merged);
+    };
+
+    const handleSubmit = (event: React.FormEvent) => {
+        event.preventDefault();
+        form.post(submitAction.url({ tenant, dailyWork: item.id }), {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                onOpenChange(false);
+                form.reset();
+                form.clearErrors();
+            },
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+                <DialogHeader>
+                    <DialogTitle>Serahkan Hasil Tugas Harian</DialogTitle>
+                    <DialogDescription>
+                        {item.title}
+                        {item.require_verification
+                            ? ' — Akan dikirim ke atasan untuk diverifikasi.'
+                            : ' — Langsung tercatat selesai tanpa verifikasi manual.'}
+                    </DialogDescription>
+                </DialogHeader>
+
+                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                    {item.status === 'rejected' && item.rejection_reason && (
+                        <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-700 dark:text-red-300">
+                            <p className="font-semibold">Catatan Revisi Atasan:</p>
+                            <p className="mt-0.5">{item.rejection_reason}</p>
+                        </div>
+                    )}
+
+                    <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="submit-location">Lokasi Pelaksanaan</Label>
+                        <Input
+                            id="submit-location"
+                            placeholder="Mis. Lantai 2 Atrium Timur / Ruang Chiller"
+                            value={form.data.location}
+                            onChange={(event) => form.setData('location', event.target.value)}
+                        />
+                        {form.errors.location && (
+                            <p className="text-xs text-danger">{form.errors.location}</p>
+                        )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="submit-notes">Catatan Hasil (opsional)</Label>
+                        <Textarea
+                            id="submit-notes"
+                            rows={3}
+                            placeholder="Ringkasan hasil pengecekan atau temuan lapangan…"
+                            value={form.data.result_notes}
+                            onChange={(event) => form.setData('result_notes', event.target.value)}
+                        />
+                        {form.errors.result_notes && (
+                            <p className="text-xs text-danger">{form.errors.result_notes}</p>
+                        )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between">
+                            <Label>
+                                Foto Bukti{' '}
+                                {item.require_photo ? (
+                                    <span className="text-danger">* (Wajib, maks 3)</span>
+                                ) : (
+                                    <span className="text-ink-muted">(Opsional, maks 3)</span>
+                                )}
+                            </Label>
+                            {item.attachments_urls.length > 0 && form.data.keep_existing && (
+                                <button
+                                    type="button"
+                                    onClick={() => form.setData('keep_existing', false)}
+                                    className="text-xs text-danger hover:underline"
+                                >
+                                    Ganti foto lama
+                                </button>
+                            )}
+                        </div>
+
+                        {form.data.keep_existing && item.attachments_urls.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                {item.attachments_urls.map((url, idx) => (
+                                    <img
+                                        key={url}
+                                        src={url}
+                                        alt={`Lampiran lama ${idx + 1}`}
+                                        className="size-16 rounded-lg border border-border object-cover"
+                                    />
+                                ))}
+                            </div>
+                        )}
+
+                        {previews.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                {previews.map((url, idx) => (
+                                    <div key={url} className="relative">
+                                        <img
+                                            src={url}
+                                            alt={`Foto baru ${idx + 1}`}
+                                            className="size-16 rounded-lg border border-brand/40 object-cover"
+                                        />
+                                        <button
+                                            type="button"
+                                            aria-label="Hapus foto"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'attachments',
+                                                    form.data.attachments.filter((_, i) => i !== idx),
+                                                )
+                                            }
+                                            className="absolute -top-1.5 -right-1.5 rounded-full bg-danger p-1 text-white shadow"
+                                        >
+                                            <Trash2 className="size-3" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {remainingSlots > 0 && (
+                            <>
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    multiple
+                                    className="hidden"
+                                    onChange={(event) => {
+                                        handleFilesSelected(event.target.files);
+                                        event.target.value = '';
+                                    }}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="h-10 border-dashed"
+                                >
+                                    <ImagePlus aria-hidden="true" className="size-4" />
+                                    Pilih / Ambil Foto ({remainingSlots} slot tersisa)
+                                </Button>
+                            </>
+                        )}
+
+                        {(form.errors.attachments || form.errors['attachments.0']) && (
+                            <p className="text-xs text-danger">
+                                {form.errors.attachments || form.errors['attachments.0']}
+                            </p>
+                        )}
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => onOpenChange(false)}
+                        >
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={form.processing}>
+                            <Send aria-hidden="true" className="size-4" />
+                            {item.require_verification ? 'Serahkan ke Atasan' : 'Selesaikan Tugas'}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
     );
 }
 
 function DailyWorkCard({
     item,
     canUpdate,
+    isEditableDate,
+    onOpenSubmit,
+    onOpenPhoto,
 }: {
     item: DailyWorkItem;
     canUpdate: boolean;
+    isEditableDate: boolean;
+    onOpenSubmit: (item: DailyWorkItem) => void;
+    onOpenPhoto: (url: string) => void;
 }) {
     const tenant = useRequiredTenant('daily-work.index');
     const [location, setLocation] = useState(item.location ?? '');
     const form = useForm<{
-        status: DailyWorkItem['status'];
+        status: 'pending' | 'in_progress' | 'done';
         location: string;
     }>({
-        status: item.status,
+        status: item.status === 'in_progress' ? 'in_progress' : 'pending',
         location: item.location ?? '',
     });
 
-    const patch = (status: DailyWorkItem['status'], nextLocation?: string) => {
-        form.setData({ status, location: nextLocation ?? location });
+    useEffect(() => {
+        setLocation(item.location ?? '');
+    }, [item.id, item.location]);
+
+    const isLocked =
+        item.status === 'verified' || item.status === 'done' || item.status === 'excused';
+    const canAct = canUpdate && isEditableDate && !isLocked;
+
+    const patchStatus = (nextStatus: 'pending' | 'in_progress' | 'done', nextLocation?: string) => {
+        form.setData({ status: nextStatus, location: nextLocation ?? location });
         form.patch(update.url({ tenant, dailyWork: item.id }), {
             preserveScroll: true,
         });
     };
 
+    const statusForChip: DailyWorkStatus = item.status;
+
     return (
-        <Card className="gap-0 border-border py-4 shadow-card">
+        <Card
+            className={cn(
+                'gap-0 border-border py-4 shadow-card transition-colors',
+                item.status === 'rejected' && 'border-red-500/40',
+                item.status === 'submitted' && 'border-amber-500/35',
+                (item.status === 'verified' || item.status === 'done') && 'border-emerald-500/30',
+            )}
+        >
             <CardContent className="flex flex-col gap-3 px-4">
                 <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -167,14 +435,13 @@ function DailyWorkCard({
                             {item.title}
                         </p>
                         {item.description && (
-                            <p className="mt-1 text-sm text-ink-muted">
-                                {item.description}
-                            </p>
+                            <p className="mt-1 text-sm text-ink-muted">{item.description}</p>
                         )}
                     </div>
-                    <StatusChip status={form.data.status} />
+                    <StatusChip status={statusForChip} />
                 </div>
 
+                {/* Metadata badges */}
                 <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                     {item.source === 'adhoc' ? (
                         <Badge className="gap-1 border-transparent bg-owner-urgent-subtle text-owner-urgent">
@@ -187,24 +454,107 @@ function DailyWorkCard({
                             Rutin
                         </Badge>
                     )}
-                    {(form.data.location || item.location) && (
-                        <span className="inline-flex items-center gap-1">
-                            <MapPin aria-hidden="true" className="size-3.5" />
-                            {form.data.location || item.location}
+
+                    {item.due_time && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
+                            <Clock aria-hidden="true" className="size-3 text-ink-subtle" />
+                            Target {item.due_time}
                         </span>
                     )}
-                    {item.done_at && (
-                        <span>
-                            Selesai{' '}
-                            {new Date(item.done_at).toLocaleTimeString('id-ID', {
-                                hour: '2-digit',
-                                minute: '2-digit',
-                            })}
+
+                    {item.require_photo && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                            <Camera aria-hidden="true" className="size-3" />
+                            Wajib Foto
+                        </span>
+                    )}
+
+                    {!item.require_verification && (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
+                            Langsung Selesai
+                        </span>
+                    )}
+
+                    {item.location && (
+                        <span className="inline-flex items-center gap-1">
+                            <MapPin aria-hidden="true" className="size-3.5" />
+                            {item.location}
+                        </span>
+                    )}
+
+                    {item.submitted_at && (
+                        <span>Diserahkan {formatTimeShort(item.submitted_at)}</span>
+                    )}
+
+                    {item.verified_at && item.verifier_name && (
+                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
+                            <ShieldCheck aria-hidden="true" className="size-3.5" />
+                            Diverifikasi {item.verifier_name} ({formatTimeShort(item.verified_at)})
                         </span>
                     )}
                 </div>
 
-                {canUpdate && (
+                {/* Rejection banner */}
+                {item.status === 'rejected' && item.rejection_reason && (
+                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                            <span className="inline-flex items-center gap-1">
+                                <AlertTriangle aria-hidden="true" className="size-3.5" />
+                                Dikembalikan untuk Revisi
+                                {item.rejection_count > 1 ? ` (Revisi ke-${item.rejection_count})` : ''}
+                            </span>
+                            {item.rejecter_name && <span>oleh {item.rejecter_name}</span>}
+                        </div>
+                        <p className="mt-1">{item.rejection_reason}</p>
+                    </div>
+                )}
+
+                {/* Excuse banner */}
+                {item.status === 'excused' && (
+                    <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
+                        <CalendarOff aria-hidden="true" className="size-4 shrink-0" />
+                        <span>
+                            Dikecualikan dari KPI: <strong>{item.excuse_reason}</strong>
+                            {item.excuser_name ? ` (oleh ${item.excuser_name})` : ''}
+                        </span>
+                    </div>
+                )}
+
+                {/* Result notes + photo thumbnails */}
+                {(item.result_notes || item.attachments_urls.length > 0) && (
+                    <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface-sunken/60 p-3">
+                        {item.result_notes && (
+                            <p className="text-xs text-ink">{item.result_notes}</p>
+                        )}
+                        {item.attachments_urls.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                {item.attachments_urls.map((url, idx) => (
+                                    <button
+                                        key={url}
+                                        type="button"
+                                        onClick={() => onOpenPhoto(url)}
+                                        className="group overflow-hidden rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-brand/50"
+                                    >
+                                        <img
+                                            src={url}
+                                            alt={`Bukti ${idx + 1} - ${item.title}`}
+                                            className="size-16 object-cover transition-transform duration-150 group-hover:scale-105"
+                                        />
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
+                )}
+
+                {item.verification_notes && (item.status === 'verified' || item.status === 'done') && (
+                    <p className="text-xs text-emerald-700 dark:text-emerald-300">
+                        Catatan verifikator: {item.verification_notes}
+                    </p>
+                )}
+
+                {/* Action bar for editable owner */}
+                {canAct && (
                     <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
                         <Input
                             aria-label={`Lokasi untuk ${item.title}`}
@@ -212,34 +562,56 @@ function DailyWorkCard({
                             value={location}
                             onChange={(event) => setLocation(event.target.value)}
                             onBlur={() => {
-                                if (location !== (item.location ?? '')) {
-                                    patch(form.data.status, location);
+                                if (
+                                    location !== (item.location ?? '') &&
+                                    item.status !== 'submitted'
+                                ) {
+                                    const safeStatus =
+                                        item.status === 'in_progress' ? 'in_progress' : 'pending';
+                                    patchStatus(safeStatus, location);
                                 }
                             }}
-                            className="h-11 flex-1"
+                            className="h-10 flex-1"
                         />
-                        <div
-                            role="group"
-                            aria-label={`Status ${item.title}`}
-                            className="flex gap-1.5"
-                        >
-                            {STATUS_ORDER.map((status) => {
-                                const active = form.data.status === status;
-                                return (
-                                    <Button
-                                        key={status}
-                                        type="button"
-                                        size="sm"
-                                        variant={active ? 'default' : 'outline'}
-                                        aria-pressed={active}
-                                        disabled={form.processing}
-                                        onClick={() => patch(status)}
-                                        className="min-h-11 flex-1 sm:flex-none"
-                                    >
-                                        {STATUS_LABELS[status]}
-                                    </Button>
-                                );
-                            })}
+                        <div className="flex flex-wrap gap-1.5">
+                            {item.status !== 'in_progress' && item.status !== 'submitted' && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={form.processing}
+                                    onClick={() => patchStatus('in_progress')}
+                                    className="h-10"
+                                >
+                                    <Play aria-hidden="true" className="size-3.5" />
+                                    Mulai
+                                </Button>
+                            )}
+                            {item.status !== 'submitted' && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={form.processing}
+                                    onClick={() => onOpenSubmit(item)}
+                                    className="h-10"
+                                >
+                                    <Send aria-hidden="true" className="size-3.5" />
+                                    {item.status === 'rejected'
+                                        ? 'Serahkan Ulang'
+                                        : 'Serahkan Hasil'}
+                                </Button>
+                            )}
+                            {item.status === 'submitted' && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onOpenSubmit(item)}
+                                    className="h-10"
+                                >
+                                    Perbarui Bukti
+                                </Button>
+                            )}
                         </div>
                     </div>
                 )}
@@ -250,17 +622,24 @@ function DailyWorkCard({
 
 export default function DailyWorkIndex({
     dailyWork,
+    daySummary,
     date,
+    today,
+    is_editable_date,
     can_update,
+    can_manage,
+    can_verify,
+    filters,
 }: PageProps) {
     const tenant = useRequiredTenant('daily-work.index');
-    const [searchTerm, setSearchTerm] = useState('');
-    const [appliedSearch, setAppliedSearch] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
+    const [searchTerm, setSearchTerm] = useState(filters?.search ?? '');
+    const [appliedSearch, setAppliedSearch] = useState(filters?.search ?? '');
+    const [statusFilter, setStatusFilter] = useState(filters?.status ?? 'all');
     const [navigating, setNavigating] = useState(false);
+    const [submittingItem, setSubmittingItem] = useState<DailyWorkItem | null>(null);
+    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
     const skipFirstQuery = useRef(true);
 
-    // Debounce 300ms — pola employees/index.tsx (server-side search).
     useEffect(() => {
         const timer = setTimeout(() => setAppliedSearch(searchTerm), 300);
         return () => clearTimeout(timer);
@@ -271,15 +650,13 @@ export default function DailyWorkIndex({
     ): Record<string, string | undefined> => ({
         search: appliedSearch || undefined,
         status: statusFilter !== 'all' ? statusFilter : undefined,
-        // Pertahankan tanggal yang sedang dilihat — filter jangan me-reset
-        // konteks hari ke hari ini.
-        date: date !== todayLocal() ? date : undefined,
+        date: date !== today ? date : undefined,
         ...overrides,
     });
 
     const goTo = (overrides: Record<string, string | undefined>) => {
         setNavigating(true);
-        router.get(index({ tenant }), buildParams(overrides), {
+        router.get(index.url({ tenant }), buildParams(overrides), {
             preserveState: true,
             preserveScroll: true,
             onStart: () => setNavigating(true),
@@ -287,14 +664,12 @@ export default function DailyWorkIndex({
         });
     };
 
-    // Sinkronisasi URL untuk filter (search ter-debounce + status) —
-    // skip pada render pertama agar tidak menimpa query tanggal dari URL.
     useEffect(() => {
         if (skipFirstQuery.current) {
             skipFirstQuery.current = false;
             return;
         }
-        router.get(index({ tenant }), buildParams({ page: '1' }), {
+        router.get(index.url({ tenant }), buildParams({ page: '1' }), {
             preserveState: true,
             preserveScroll: true,
             replace: true,
@@ -305,20 +680,21 @@ export default function DailyWorkIndex({
     }, [appliedSearch, statusFilter]);
 
     const hasItems = dailyWork.data.length > 0;
+    const isFutureDate = date > today;
 
     return (
         <>
             <Head title="Daily Work" />
 
             <div className="flex flex-col gap-4">
-                {/* Navigasi tanggal */}
+                {/* Top navigation bar + quick links for HOD/TL */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-1.5">
                         <Button
                             variant="outline"
                             size="icon"
                             aria-label="Hari sebelumnya"
-                            onClick={() => goTo({ date: shiftDate(date, -1) })}
+                            onClick={() => goTo({ date: shiftDateLocal(date, -1) })}
                         >
                             <ChevronLeft aria-hidden="true" className="size-4" />
                         </Button>
@@ -326,18 +702,15 @@ export default function DailyWorkIndex({
                             variant="outline"
                             size="icon"
                             aria-label="Hari berikutnya"
-                            onClick={() => goTo({ date: shiftDate(date, 1) })}
+                            onClick={() => goTo({ date: shiftDateLocal(date, 1) })}
                         >
                             <ChevronRight aria-hidden="true" className="size-4" />
                         </Button>
                         <p className="ml-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
-                            <CalendarDays
-                                aria-hidden="true"
-                                className="size-4 text-ink-muted"
-                            />
+                            <CalendarDays aria-hidden="true" className="size-4 text-ink-muted" />
                             {formatDateId(date)}
                         </p>
-                        {date !== todayLocal() && (
+                        {date !== today && (
                             <Button
                                 variant="ghost"
                                 size="sm"
@@ -349,12 +722,82 @@ export default function DailyWorkIndex({
                         )}
                     </div>
 
-                    <p className="text-xs text-ink-muted">
-                        {dailyWork.total} tugas
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                        {(can_manage || can_verify) && (
+                            <Button asChild variant="outline" size="sm">
+                                <Link href={teamRoute({ tenant })}>
+                                    <Users aria-hidden="true" className="size-4" />
+                                    Pantau Tim
+                                </Link>
+                            </Button>
+                        )}
+                        {can_manage && (
+                            <Button asChild variant="outline" size="sm">
+                                <Link href={templatesRoute({ tenant })}>
+                                    <ListChecks aria-hidden="true" className="size-4" />
+                                    Kelola Template
+                                </Link>
+                            </Button>
+                        )}
+                    </div>
                 </div>
 
-                {/* Filter bar: search + status */}
+                {/* Day Progress Strip */}
+                <Card className="border-border py-3.5 shadow-card">
+                    <CardContent className="flex flex-col gap-2.5 px-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                                <span className="text-xs font-medium text-ink-muted">
+                                    Progres Terverifikasi Hari Ini
+                                </span>
+                                <span className="font-mono text-base font-bold text-ink tabular-nums">
+                                    {daySummary.completion_rate}%
+                                </span>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                                <span>
+                                    <strong className="text-emerald-600 dark:text-emerald-400">
+                                        {daySummary.completed}
+                                    </strong>{' '}
+                                    / {daySummary.effective_total} selesai
+                                </span>
+                                {daySummary.submitted > 0 && (
+                                    <span className="text-amber-600 dark:text-amber-400">
+                                        {daySummary.submitted} menunggu verifikasi
+                                    </span>
+                                )}
+                                {daySummary.rejected > 0 && (
+                                    <span className="font-medium text-danger">
+                                        {daySummary.rejected} perlu revisi
+                                    </span>
+                                )}
+                                {daySummary.excused > 0 && (
+                                    <span>{daySummary.excused} dikecualikan</span>
+                                )}
+                            </div>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-sunken">
+                            <div
+                                className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                                style={{ width: `${daySummary.completion_rate}%` }}
+                            />
+                        </div>
+                    </CardContent>
+                </Card>
+
+                {/* Date-Lock Banner */}
+                {!is_editable_date && can_update && (
+                    <div className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-800 dark:text-amber-200">
+                        <Lock aria-hidden="true" className="size-4 shrink-0" />
+                        <span>
+                            {isFutureDate
+                                ? 'Tanggal masa depan terkunci — tugas rutin baru aktif pada hari pelaksanaannya.'
+                                : 'Tanggal ini sudah terkunci (read-only). Tugas harian hanya dapat diisi pada hari pelaksanaan atau kemarin sebelum 09:00 WITA.'}
+                        </span>
+                    </div>
+                )}
+
+                {/* Filter bar */}
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <div className="relative sm:max-w-xs sm:flex-1">
                         <Search
@@ -366,34 +809,22 @@ export default function DailyWorkIndex({
                             aria-label="Cari judul tugas"
                             placeholder="Cari tugas…"
                             value={searchTerm}
-                            onChange={(event) =>
-                                setSearchTerm(event.target.value)
-                            }
-                            className="h-11 pl-9"
+                            onChange={(event) => setSearchTerm(event.target.value)}
+                            className="h-10 pl-9"
                         />
                     </div>
-                    <Select
-                        value={statusFilter}
-                        onValueChange={(value) => {
-                            // Navigasi dipicu efek sinkronisasi URL di atas
-                            // (single driver) — goTo di sini akan mendobel
-                            // request yang identik.
-                            setStatusFilter(value);
-                        }}
-                    >
-                        <SelectTrigger
-                            aria-label="Filter status"
-                            className="h-11 sm:w-44"
-                        >
+                    <Select value={statusFilter} onValueChange={setStatusFilter}>
+                        <SelectTrigger aria-label="Filter status" className="h-10 sm:w-52">
                             <SelectValue placeholder="Semua status" />
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="all">Semua status</SelectItem>
-                            {STATUS_ORDER.map((status) => (
-                                <SelectItem key={status} value={status}>
-                                    {STATUS_LABELS[status]}
-                                </SelectItem>
-                            ))}
+                            <SelectItem value="pending">Belum Dikerjakan</SelectItem>
+                            <SelectItem value="in_progress">Sedang Dikerjakan</SelectItem>
+                            <SelectItem value="submitted">Menunggu Verifikasi</SelectItem>
+                            <SelectItem value="verified">Terverifikasi / Selesai</SelectItem>
+                            <SelectItem value="rejected">Perlu Revisi</SelectItem>
+                            <SelectItem value="excused">Dikecualikan</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>
@@ -411,6 +842,9 @@ export default function DailyWorkIndex({
                                 key={item.id}
                                 item={item}
                                 canUpdate={can_update}
+                                isEditableDate={is_editable_date}
+                                onOpenSubmit={setSubmittingItem}
+                                onOpenPhoto={setLightboxUrl}
                             />
                         ))}
                     </div>
@@ -418,11 +852,14 @@ export default function DailyWorkIndex({
                     <EmptyState
                         icon={CalendarDays}
                         title="Belum ada tugas untuk tanggal ini"
-                        description="Template rutin dari HOD akan muncul otomatis di sini setiap harinya."
+                        description={
+                            isFutureDate
+                                ? 'Tugas rutin tidak ditampilkan sebelum hari pelaksanaannya.'
+                                : 'Template rutin dari atasan akan muncul otomatis di sini setiap harinya.'
+                        }
                     />
                 )}
 
-                {/* Paginasi server-side (pola departments/index.tsx) */}
                 {dailyWork.last_page > 1 && (
                     <nav
                         aria-label="Paginasi daftar tugas"
@@ -432,43 +869,48 @@ export default function DailyWorkIndex({
                             variant="outline"
                             size="sm"
                             disabled={dailyWork.current_page <= 1}
-                            onClick={() =>
-                                goTo({
-                                    page: String(dailyWork.current_page - 1),
-                                })
-                            }
+                            onClick={() => goTo({ page: String(dailyWork.current_page - 1) })}
                         >
                             <ChevronLeft aria-hidden="true" className="size-4" />
                             Sebelumnya
                         </Button>
-                        <p
-                            aria-live="polite"
-                            className="text-xs text-ink-muted"
-                        >
-                            Halaman {dailyWork.current_page} dari{' '}
-                            {dailyWork.last_page}
+                        <p aria-live="polite" className="text-xs text-ink-muted">
+                            Halaman {dailyWork.current_page} dari {dailyWork.last_page}
                         </p>
                         <Button
                             variant="outline"
                             size="sm"
-                            disabled={
-                                dailyWork.current_page >= dailyWork.last_page
-                            }
-                            onClick={() =>
-                                goTo({
-                                    page: String(dailyWork.current_page + 1),
-                                })
-                            }
+                            disabled={dailyWork.current_page >= dailyWork.last_page}
+                            onClick={() => goTo({ page: String(dailyWork.current_page + 1) })}
                         >
                             Berikutnya
-                            <ChevronRight
-                                aria-hidden="true"
-                                className="size-4"
-                            />
+                            <ChevronRight aria-hidden="true" className="size-4" />
                         </Button>
                     </nav>
                 )}
             </div>
+
+            <SubmitDailyWorkDialog
+                item={submittingItem}
+                open={submittingItem !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setSubmittingItem(null);
+                    }
+                }}
+            />
+
+            <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
+                <DialogContent className="max-w-2xl p-3">
+                    {lightboxUrl && (
+                        <img
+                            src={lightboxUrl}
+                            alt="Pratinjau foto bukti"
+                            className="max-h-[80vh] w-full rounded-lg object-contain"
+                        />
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
@@ -476,5 +918,5 @@ export default function DailyWorkIndex({
 DailyWorkIndex.layout = {
     breadcrumbs: [{ title: 'Daily Work' }],
     title: 'Daily Work',
-    description: 'Tugas harian rutin dan tambahan untuk Anda',
+    description: 'Tugas harian rutin dan tambahan beserta bukti pelaksanaan',
 };

@@ -1,23 +1,41 @@
-import { Head, router } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
+import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
+    AlertTriangle,
+    ArrowLeft,
     CalendarDays,
+    CalendarOff,
+    Check,
+    CheckCheck,
     ChevronLeft,
     ChevronRight,
-    Circle,
-    CircleDot,
-    CheckCircle2,
+    Clock,
+    ListChecks,
     MapPin,
     RefreshCw,
     Search,
+    ShieldCheck,
     Sparkles,
     UserRound,
+    Users,
+    X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import {
     Select,
     SelectContent,
@@ -26,122 +44,1064 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { EmptyState } from '@/components/ui/EmptyState';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import {
+    DAILY_WORK_STATUS_META,
+    EXCUSE_PRESETS,
+    type DailyWorkStatus,
+    formatDateId,
+    formatTimeShort,
+    shiftDateLocal,
+} from '@/lib/daily-work-date';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
-import { team, index as dailyWorkIndex } from '@/routes/daily-work';
+import {
+    bulkVerify,
+    excuse,
+    index as dailyWorkIndex,
+    reject,
+    team,
+    templates as templatesRoute,
+    verify,
+} from '@/routes/daily-work';
+import { excuseDay } from '@/routes/daily-work/team';
 
-/**
- * Pratinjau HOD (Task 3) — daftar harian satu karyawan bawahan pada satu
- * tanggal; server menjalankan materialize-on-view yang sama sehingga yang
- * dilihat HOD = yang dilihat karyawan (FR-5.3). Read-only: status dikelola
- * karyawan pemilik item (FR-5.4).
- */
 type DailyWorkItem = {
     id: string;
     work_date: string;
     title: string;
     description: string | null;
     location: string | null;
-    status: 'pending' | 'in_progress' | 'done';
+    due_time: string | null;
+    require_photo: boolean;
+    require_verification: boolean;
+    status: DailyWorkStatus;
     done_at: string | null;
+    result_notes: string | null;
+    attachments_urls: string[];
+    attachments_count: number;
+    submitted_at: string | null;
+    verified_at: string | null;
+    verifier_name: string | null;
+    verification_notes: string | null;
+    rejected_at: string | null;
+    rejecter_name: string | null;
+    rejection_reason: string | null;
+    rejection_count: number;
+    excused_at: string | null;
+    excuser_name: string | null;
+    excuse_reason: string | null;
+    is_late: boolean;
     source: 'template' | 'adhoc';
     template_id: string | null;
 };
 
-type Pagination = {
-    current_page: number;
-    last_page: number;
-    total: number;
-    from: number | null;
-    to: number | null;
+type VerificationEntry = DailyWorkItem & {
+    employee_id: string;
+    employee_name: string;
+    department_name: string | null;
+    division_name: string | null;
 };
 
-type PageProps = {
-    dailyWork: Pagination & { data: DailyWorkItem[] };
+type EmployeeSummary = {
+    employee_id: string;
+    nama_employee: string;
+    department_name: string | null;
+    division_name: string | null;
+    total: number;
+    completed: number;
+    submitted: number;
+    in_progress: number;
+    pending: number;
+    rejected: number;
+    excused: number;
+    effective_total: number;
+    completion_rate: number;
+};
+
+type FilterOption = { id: string; name: string };
+
+type OverviewProps = InertiaConfig['sharedPageProps'] & {
+    mode: 'overview';
+    tab: 'summary' | 'verification';
+    date: string;
+    today: string;
+    teamStats: {
+        employees_count: number;
+        total: number;
+        completed: number;
+        submitted: number;
+        in_progress: number;
+        pending: number;
+        rejected: number;
+        excused: number;
+        effective_total: number;
+        completion_rate: number;
+        pending_verifications: number;
+    };
+    employeeSummaries: EmployeeSummary[];
+    verificationQueue: VerificationEntry[];
+    departments: FilterOption[];
+    divisions: FilterOption[];
+    can_verify: boolean;
+    can_manage: boolean;
+    filters: {
+        search: string;
+        department_id: string;
+        division_id: string;
+        verification_scope: 'all' | 'date';
+    };
+};
+
+type DetailProps = InertiaConfig['sharedPageProps'] & {
+    mode: 'detail';
+    dailyWork: {
+        current_page: number;
+        last_page: number;
+        total: number;
+        from: number | null;
+        to: number | null;
+        data: DailyWorkItem[];
+    };
+    daySummary: {
+        total: number;
+        completed: number;
+        submitted: number;
+        in_progress: number;
+        pending: number;
+        rejected: number;
+        excused: number;
+        effective_total: number;
+        completion_rate: number;
+    };
     employee: {
         id: string;
         nama_employee: string;
         department_name: string | null;
+        division_name: string | null;
     };
     date: string;
+    today: string;
+    can_verify: boolean;
+    can_manage: boolean;
+    filters: {
+        search: string;
+        status: string;
+    };
 };
 
-const STATUS_LABELS: Record<DailyWorkItem['status'], string> = {
-    pending: 'Belum',
-    in_progress: 'Proses',
-    done: 'Selesai',
-};
+type PageProps = OverviewProps | DetailProps;
 
-const STATUS_STYLES: Record<
-    DailyWorkItem['status'],
-    { icon: typeof Circle; badge: string }
-> = {
-    pending: {
-        icon: Circle,
-        badge: 'bg-surface-raised text-ink-muted border-border',
-    },
-    in_progress: {
-        icon: CircleDot,
-        badge: 'bg-info-subtle text-info border-transparent',
-    },
-    done: {
-        icon: CheckCircle2,
-        badge: 'bg-success-subtle text-success border-transparent',
-    },
-};
-
-function formatDateId(value: string): string {
-    return new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-    });
-}
-
-function shiftDate(value: string, days: number): string {
-    const next = new Date(`${value}T00:00:00`);
-    next.setDate(next.getDate() + days);
-    return next.toISOString().slice(0, 10);
-}
-
-function todayLocal(): string {
-    return new Date().toLocaleDateString('sv-SE');
-}
-
-function StatusChip({ status }: { status: DailyWorkItem['status'] }) {
-    const style = STATUS_STYLES[status];
-    const Icon = style.icon;
+function StatusChip({ status }: { status: DailyWorkStatus }) {
+    const meta = DAILY_WORK_STATUS_META[status] ?? DAILY_WORK_STATUS_META.pending;
+    const Icon = meta.icon;
 
     return (
         <span
             className={cn(
-                'inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold',
-                style.badge,
+                'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
+                meta.badge,
             )}
         >
-            <Icon aria-hidden="true" className="size-3" />
-            {STATUS_LABELS[status]}
+            <Icon aria-hidden="true" className="size-3.5" />
+            {meta.shortLabel}
         </span>
     );
 }
 
-export default function DailyWorkTeam({
-    dailyWork,
-    employee,
-    date,
-}: PageProps) {
+function RejectDialog({
+    target,
+    open,
+    onOpenChange,
+}: {
+    target: { id: string; title: string; employee_name?: string } | null;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}) {
     const tenant = useRequiredTenant('daily-work.team');
-    const [searchTerm, setSearchTerm] = useState('');
-    const [statusFilter, setStatusFilter] = useState('all');
-    const [navigating, setNavigating] = useState(false);
+    const form = useForm({ rejection_reason: '' });
 
-    const goTo = (overrides: Record<string, string | undefined>) => {
+    useEffect(() => {
+        if (open) {
+            form.setData('rejection_reason', '');
+            form.clearErrors();
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open, target?.id]);
+
+    if (!target) {
+        return null;
+    }
+
+    const submit = (event: React.FormEvent) => {
+        event.preventDefault();
+        form.post(reject.url({ tenant, dailyWork: target.id }), {
+            preserveScroll: true,
+            onSuccess: () => onOpenChange(false),
+        });
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Tolak & Minta Revisi</DialogTitle>
+                    <DialogDescription>
+                        {target.title}
+                        {target.employee_name ? ` — ${target.employee_name}` : ''}
+                    </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={submit} className="flex flex-col gap-4">
+                    <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="reject-reason">Alasan Revisi (Wajib)</Label>
+                        <Textarea
+                            id="reject-reason"
+                            rows={3}
+                            required
+                            placeholder="Mis. Foto terlalu buram / area koridor selatan belum dicek…"
+                            value={form.data.rejection_reason}
+                            onChange={(event) =>
+                                form.setData('rejection_reason', event.target.value)
+                            }
+                        />
+                        {form.errors.rejection_reason && (
+                            <p className="text-xs text-danger">{form.errors.rejection_reason}</p>
+                        )}
+                    </div>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" variant="destructive" disabled={form.processing}>
+                            Kirim Revisi
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function ExcuseDialog({
+    target,
+    date,
+    open,
+    onOpenChange,
+}: {
+    target:
+        | { mode: 'day'; employee_id: string; employee_name: string }
+        | { mode: 'item'; id: string; title: string }
+        | null;
+    date: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}) {
+    const tenant = useRequiredTenant('daily-work.team');
+    const [reason, setReason] = useState<string>(EXCUSE_PRESETS[0]);
+    const [processing, setProcessing] = useState(false);
+
+    useEffect(() => {
+        if (open) {
+            setReason(EXCUSE_PRESETS[0]);
+        }
+    }, [open]);
+
+    if (!target) {
+        return null;
+    }
+
+    const handleSubmit = (event: React.FormEvent) => {
+        event.preventDefault();
+        setProcessing(true);
+
+        if (target.mode === 'day') {
+            router.post(
+                excuseDay.url({ tenant }),
+                {
+                    employee_id: target.employee_id,
+                    work_date: date,
+                    excuse_reason: reason,
+                },
+                {
+                    preserveScroll: true,
+                    onSuccess: () => onOpenChange(false),
+                    onFinish: () => setProcessing(false),
+                },
+            );
+        } else {
+            router.post(
+                excuse.url({ tenant, dailyWork: target.id }),
+                { excuse_reason: reason },
+                {
+                    preserveScroll: true,
+                    onSuccess: () => onOpenChange(false),
+                    onFinish: () => setProcessing(false),
+                },
+            );
+        }
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>
+                        {target.mode === 'day'
+                            ? `Kecualikan Tugas Sehari — ${target.employee_name}`
+                            : 'Kecualikan Tugas dari KPI'}
+                    </DialogTitle>
+                    <DialogDescription>
+                        {target.mode === 'day'
+                            ? `Tugas tanggal ${formatDateId(date)} yang belum selesai akan ditandai dikecualikan agar tidak memotong KPI.`
+                            : target.title}
+                    </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+                    <div className="flex flex-wrap gap-1.5">
+                        {EXCUSE_PRESETS.map((preset) => (
+                            <Button
+                                key={preset}
+                                type="button"
+                                size="sm"
+                                variant={reason === preset ? 'default' : 'outline'}
+                                onClick={() => setReason(preset)}
+                            >
+                                {preset}
+                            </Button>
+                        ))}
+                    </div>
+                    <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="excuse-reason">Keterangan</Label>
+                        <Input
+                            id="excuse-reason"
+                            required
+                            value={reason}
+                            onChange={(event) => setReason(event.target.value)}
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={processing || !reason.trim()}>
+                            Simpan Pengecualian
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+function OverviewView(props: OverviewProps) {
+    const tenant = useRequiredTenant('daily-work.team');
+    const {
+        tab,
+        date,
+        today,
+        teamStats,
+        employeeSummaries,
+        verificationQueue,
+        departments,
+        divisions,
+        can_verify,
+        can_manage,
+        filters,
+    } = props;
+
+    const [searchTerm, setSearchTerm] = useState(filters.search);
+    const [appliedSearch, setAppliedSearch] = useState(filters.search);
+    const [departmentId, setDepartmentId] = useState(filters.department_id);
+    const [divisionId, setDivisionId] = useState(filters.division_id);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
+    const [rejectTarget, setRejectTarget] = useState<{
+        id: string;
+        title: string;
+        employee_name?: string;
+    } | null>(null);
+    const [excuseTarget, setExcuseTarget] = useState<{
+        mode: 'day';
+        employee_id: string;
+        employee_name: string;
+    } | null>(null);
+    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+    const [busyId, setBusyId] = useState<string | null>(null);
+    const skipFirstQuery = useRef(true);
+
+    useEffect(() => {
+        const timer = setTimeout(() => setAppliedSearch(searchTerm), 300);
+        return () => clearTimeout(timer);
+    }, [searchTerm]);
+
+    useEffect(() => {
+        setSelectedIds((prev) =>
+            prev.filter((id) => verificationQueue.some((entry) => entry.id === id)),
+        );
+    }, [verificationQueue]);
+
+    const goTo = (overrides: Record<string, string | undefined> = {}) => {
+        router.get(
+            team.url({ tenant }),
+            {
+                tab,
+                date: date !== today ? date : undefined,
+                search: appliedSearch || undefined,
+                department_id: departmentId !== 'all' ? departmentId : undefined,
+                division_id: divisionId !== 'all' ? divisionId : undefined,
+                verification_scope:
+                    filters.verification_scope !== 'all' ? filters.verification_scope : undefined,
+                ...overrides,
+            },
+            { preserveState: true, preserveScroll: true },
+        );
+    };
+
+    useEffect(() => {
+        if (skipFirstQuery.current) {
+            skipFirstQuery.current = false;
+            return;
+        }
+        router.get(
+            team.url({ tenant }),
+            {
+                tab,
+                date: date !== today ? date : undefined,
+                search: appliedSearch || undefined,
+                department_id: departmentId !== 'all' ? departmentId : undefined,
+                division_id: divisionId !== 'all' ? divisionId : undefined,
+                verification_scope:
+                    filters.verification_scope !== 'all' ? filters.verification_scope : undefined,
+            },
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [appliedSearch, departmentId, divisionId]);
+
+    const handleVerifyOne = (id: string) => {
+        setBusyId(id);
+        router.post(
+            verify.url({ tenant, dailyWork: id }),
+            {},
+            { preserveScroll: true, onFinish: () => setBusyId(null) },
+        );
+    };
+
+    const handleBulkVerify = (ids: string[]) => {
+        if (ids.length === 0) {
+            return;
+        }
+        setBusyId('bulk');
+        router.post(
+            bulkVerify.url({ tenant }),
+            { ids },
+            {
+                preserveScroll: true,
+                onSuccess: () => setSelectedIds([]),
+                onFinish: () => setBusyId(null),
+            },
+        );
+    };
+
+    const allQueueIds = verificationQueue.map((item) => item.id);
+    const allSelected =
+        allQueueIds.length > 0 && allQueueIds.every((id) => selectedIds.includes(id));
+
+    return (
+        <>
+            <Head title="Pantau Tim Daily Work" />
+
+            <div className="flex flex-col gap-4">
+                {/* Date navigation + quick links */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            aria-label="Hari sebelumnya"
+                            onClick={() => goTo({ date: shiftDateLocal(date, -1) })}
+                        >
+                            <ChevronLeft aria-hidden="true" className="size-4" />
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            aria-label="Hari berikutnya"
+                            onClick={() => goTo({ date: shiftDateLocal(date, 1) })}
+                        >
+                            <ChevronRight aria-hidden="true" className="size-4" />
+                        </Button>
+                        <p className="ml-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
+                            <CalendarDays aria-hidden="true" className="size-4 text-ink-muted" />
+                            {formatDateId(date)}
+                        </p>
+                        {date !== today && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="ml-1"
+                                onClick={() => goTo({ date: undefined })}
+                            >
+                                Hari ini
+                            </Button>
+                        )}
+                    </div>
+
+                    {can_manage && (
+                        <Button asChild variant="outline" size="sm">
+                            <Link href={templatesRoute({ tenant })}>
+                                <ListChecks aria-hidden="true" className="size-4" />
+                                Kelola Template & Ad-hoc
+                            </Link>
+                        </Button>
+                    )}
+                </div>
+
+                {/* Stat Strip */}
+                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4">
+                    <div className="bg-card p-3.5">
+                        <p className="text-xs text-ink-muted">Kepatuhan Tim</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
+                            {teamStats.completion_rate}%
+                        </p>
+                        <p className="text-[11px] text-ink-subtle">
+                            {teamStats.completed}/{teamStats.effective_total} tugas selesai
+                        </p>
+                    </div>
+                    <div className="bg-card p-3.5">
+                        <p className="text-xs text-ink-muted">Karyawan Terpantau</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
+                            {teamStats.employees_count}
+                        </p>
+                        <p className="text-[11px] text-ink-subtle">
+                            {teamStats.pending + teamStats.in_progress} tugas berjalan/belum
+                        </p>
+                    </div>
+                    <div className="bg-card p-3.5">
+                        <p className="text-xs text-ink-muted">Menunggu Verifikasi</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-amber-600 tabular-nums dark:text-amber-400">
+                            {teamStats.pending_verifications}
+                        </p>
+                        <p className="text-[11px] text-ink-subtle">Antrean aktif semua tanggal</p>
+                    </div>
+                    <div className="bg-card p-3.5">
+                        <p className="text-xs text-ink-muted">Revisi / Dikecualikan</p>
+                        <p className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
+                            {teamStats.rejected} / {teamStats.excused}
+                        </p>
+                        <p className="text-[11px] text-ink-subtle">Revisi / Cuti & Libur</p>
+                    </div>
+                </div>
+
+                {/* Filters */}
+                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div className="relative sm:max-w-xs sm:flex-1">
+                        <Search
+                            aria-hidden="true"
+                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
+                        />
+                        <Input
+                            type="search"
+                            aria-label="Cari karyawan"
+                            placeholder="Cari nama karyawan…"
+                            value={searchTerm}
+                            onChange={(event) => setSearchTerm(event.target.value)}
+                            className="h-10 pl-9"
+                        />
+                    </div>
+                    {departments.length > 1 && (
+                        <Select value={departmentId} onValueChange={setDepartmentId}>
+                            <SelectTrigger aria-label="Filter departemen" className="h-10 sm:w-52">
+                                <SelectValue placeholder="Semua departemen" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua departemen</SelectItem>
+                                {departments.map((dept) => (
+                                    <SelectItem key={dept.id} value={dept.id}>
+                                        {dept.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
+                    {divisions.length > 0 && (
+                        <Select value={divisionId} onValueChange={setDivisionId}>
+                            <SelectTrigger aria-label="Filter divisi" className="h-10 sm:w-52">
+                                <SelectValue placeholder="Semua divisi" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">Semua divisi</SelectItem>
+                                {divisions.map((div) => (
+                                    <SelectItem key={div.id} value={div.id}>
+                                        {div.name}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
+                </div>
+
+                {/* Main Tabs */}
+                <Tabs
+                    value={tab}
+                    onValueChange={(nextTab) => goTo({ tab: nextTab })}
+                    className="flex flex-col gap-3"
+                >
+                    <TabsList className="w-fit">
+                        <TabsTrigger value="summary" className="gap-1.5">
+                            <Users aria-hidden="true" className="size-4" />
+                            Ringkasan Tim
+                        </TabsTrigger>
+                        <TabsTrigger value="verification" className="gap-1.5">
+                            <ShieldCheck aria-hidden="true" className="size-4" />
+                            Antrean Verifikasi
+                            {teamStats.pending_verifications > 0 && (
+                                <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                                    {teamStats.pending_verifications}
+                                </span>
+                            )}
+                        </TabsTrigger>
+                    </TabsList>
+
+                    <TabsContent value="summary" className="mt-0">
+                        {employeeSummaries.length > 0 ? (
+                            <Card className="overflow-hidden border-border py-0 shadow-card">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead>Karyawan</TableHead>
+                                            <TableHead>Unit / Divisi</TableHead>
+                                            <TableHead>Progres Harian</TableHead>
+                                            <TableHead>Rincian Status</TableHead>
+                                            <TableHead className="text-right">Aksi</TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {employeeSummaries.map((emp) => (
+                                            <TableRow key={emp.employee_id}>
+                                                <TableCell className="font-medium text-ink">
+                                                    {emp.nama_employee}
+                                                </TableCell>
+                                                <TableCell className="text-xs text-ink-muted">
+                                                    <div>{emp.department_name ?? '—'}</div>
+                                                    {emp.division_name && (
+                                                        <div className="text-ink-subtle">
+                                                            Div. {emp.division_name}
+                                                        </div>
+                                                    )}
+                                                </TableCell>
+                                                <TableCell className="min-w-[160px]">
+                                                    <div className="flex items-center gap-2">
+                                                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-sunken">
+                                                            <div
+                                                                className={cn(
+                                                                    'h-full rounded-full transition-all',
+                                                                    emp.completion_rate >= 90
+                                                                        ? 'bg-emerald-500'
+                                                                        : emp.completion_rate >= 50
+                                                                          ? 'bg-blue-500'
+                                                                          : 'bg-slate-400',
+                                                                )}
+                                                                style={{
+                                                                    width: `${emp.completion_rate}%`,
+                                                                }}
+                                                            />
+                                                        </div>
+                                                        <span className="w-10 text-right font-mono text-xs font-semibold tabular-nums">
+                                                            {emp.completion_rate}%
+                                                        </span>
+                                                    </div>
+                                                    <p className="mt-0.5 text-[11px] text-ink-subtle">
+                                                        {emp.completed}/{emp.effective_total} selesai
+                                                    </p>
+                                                </TableCell>
+                                                <TableCell>
+                                                    <div className="flex flex-wrap gap-1 text-[11px]">
+                                                        {emp.submitted > 0 && (
+                                                            <Badge className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
+                                                                {emp.submitted} tunggu
+                                                            </Badge>
+                                                        )}
+                                                        {emp.in_progress > 0 && (
+                                                            <Badge className="border-blue-500/25 bg-blue-500/10 text-blue-700 dark:text-blue-300">
+                                                                {emp.in_progress} proses
+                                                            </Badge>
+                                                        )}
+                                                        {emp.pending > 0 && (
+                                                            <Badge variant="outline">
+                                                                {emp.pending} belum
+                                                            </Badge>
+                                                        )}
+                                                        {emp.rejected > 0 && (
+                                                            <Badge className="border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300">
+                                                                {emp.rejected} revisi
+                                                            </Badge>
+                                                        )}
+                                                        {emp.excused > 0 && (
+                                                            <Badge className="border-border bg-surface-sunken text-ink-muted">
+                                                                {emp.excused} libur/cuti
+                                                            </Badge>
+                                                        )}
+                                                        {emp.total === 0 && (
+                                                            <span className="text-ink-subtle">
+                                                                Tidak ada jadwal
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="text-right">
+                                                    <div className="inline-flex items-center gap-1.5">
+                                                        {can_verify && emp.total > emp.completed + emp.excused && (
+                                                            <Button
+                                                                type="button"
+                                                                variant="ghost"
+                                                                size="sm"
+                                                                onClick={() =>
+                                                                    setExcuseTarget({
+                                                                        mode: 'day',
+                                                                        employee_id:
+                                                                            emp.employee_id,
+                                                                        employee_name:
+                                                                            emp.nama_employee,
+                                                                    })
+                                                                }
+                                                            >
+                                                                <CalendarOff
+                                                                    aria-hidden="true"
+                                                                    className="size-3.5"
+                                                                />
+                                                                Libur/Cuti
+                                                            </Button>
+                                                        )}
+                                                        <Button asChild variant="outline" size="sm">
+                                                            <Link
+                                                                href={team(
+                                                                    { tenant },
+                                                                    {
+                                                                        query: {
+                                                                            employee:
+                                                                                emp.employee_id,
+                                                                            date,
+                                                                        },
+                                                                    },
+                                                                )}
+                                                            >
+                                                                Detail
+                                                            </Link>
+                                                        </Button>
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </Card>
+                        ) : (
+                            <EmptyState
+                                icon={Users}
+                                title="Tidak ada karyawan dalam scope"
+                                description="Sesuaikan filter departemen/divisi atau pastikan Anda tercatat sebagai penanggung jawab tim."
+                            />
+                        )}
+                    </TabsContent>
+
+                    <TabsContent value="verification" className="mt-0 flex flex-col gap-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5">
+                            <div className="flex items-center gap-3">
+                                {can_verify && verificationQueue.length > 0 && (
+                                    <label className="flex items-center gap-2 text-xs font-medium text-ink">
+                                        <Checkbox
+                                            checked={allSelected}
+                                            onCheckedChange={(checked) =>
+                                                setSelectedIds(checked ? allQueueIds : [])
+                                            }
+                                        />
+                                        Pilih semua ({verificationQueue.length})
+                                    </label>
+                                )}
+                                <Select
+                                    value={filters.verification_scope}
+                                    onValueChange={(value) =>
+                                        goTo({
+                                            tab: 'verification',
+                                            verification_scope: value,
+                                        })
+                                    }
+                                >
+                                    <SelectTrigger className="h-8 w-48 text-xs">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            Semua tanggal pending
+                                        </SelectItem>
+                                        <SelectItem value="date">Hanya tanggal terpilih</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            {can_verify && verificationQueue.length > 0 && (
+                                <div className="flex items-center gap-2">
+                                    {selectedIds.length > 0 && (
+                                        <Button
+                                            size="sm"
+                                            disabled={busyId === 'bulk'}
+                                            onClick={() => handleBulkVerify(selectedIds)}
+                                        >
+                                            <CheckCheck aria-hidden="true" className="size-4" />
+                                            Setujui Terpilih ({selectedIds.length})
+                                        </Button>
+                                    )}
+                                    <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={busyId === 'bulk'}
+                                        onClick={() => handleBulkVerify(allQueueIds)}
+                                    >
+                                        Setujui Semua ({allQueueIds.length})
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+
+                        {verificationQueue.length > 0 ? (
+                            <div className="flex flex-col gap-3">
+                                {verificationQueue.map((item) => {
+                                    const checked = selectedIds.includes(item.id);
+                                    return (
+                                        <Card key={item.id} className="border-border py-4 shadow-card">
+                                            <CardContent className="flex flex-col gap-3 px-4">
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div className="flex items-start gap-3">
+                                                        {can_verify && (
+                                                            <Checkbox
+                                                                checked={checked}
+                                                                className="mt-1"
+                                                                onCheckedChange={(val) =>
+                                                                    setSelectedIds((prev) =>
+                                                                        val
+                                                                            ? [...prev, item.id]
+                                                                            : prev.filter(
+                                                                                  (id) =>
+                                                                                      id !==
+                                                                                      item.id,
+                                                                              ),
+                                                                    )
+                                                                }
+                                                            />
+                                                        )}
+                                                        <div>
+                                                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
+                                                                <span className="font-semibold text-ink">
+                                                                    {item.employee_name}
+                                                                </span>
+                                                                {item.department_name && (
+                                                                    <span>
+                                                                        · {item.department_name}
+                                                                    </span>
+                                                                )}
+                                                                {item.division_name && (
+                                                                    <span>
+                                                                        · Div. {item.division_name}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            <p className="mt-0.5 text-base font-semibold text-ink">
+                                                                {item.title}
+                                                            </p>
+                                                        </div>
+                                                    </div>
+
+                                                    <div className="flex items-center gap-1.5">
+                                                        {item.due_time && item.submitted_at && (
+                                                            <Badge
+                                                                className={cn(
+                                                                    'border-transparent',
+                                                                    item.is_late
+                                                                        ? 'bg-red-500/10 text-red-700 dark:text-red-300'
+                                                                        : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                                                                )}
+                                                            >
+                                                                {item.is_late
+                                                                    ? `Lewat ${item.due_time}`
+                                                                    : `Tepat waktu`}
+                                                            </Badge>
+                                                        )}
+                                                        <StatusChip status={item.status} />
+                                                    </div>
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                                                    <span>
+                                                        Tanggal: {formatDateId(item.work_date)}
+                                                    </span>
+                                                    {item.submitted_at && (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <Clock
+                                                                aria-hidden="true"
+                                                                className="size-3.5"
+                                                            />
+                                                            Diserahkan{' '}
+                                                            {formatTimeShort(item.submitted_at)}
+                                                        </span>
+                                                    )}
+                                                    {item.location && (
+                                                        <span className="inline-flex items-center gap-1">
+                                                            <MapPin
+                                                                aria-hidden="true"
+                                                                className="size-3.5"
+                                                            />
+                                                            {item.location}
+                                                        </span>
+                                                    )}
+                                                </div>
+
+                                                {(item.result_notes ||
+                                                    item.attachments_urls.length > 0) && (
+                                                    <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface-sunken/60 p-3">
+                                                        {item.result_notes && (
+                                                            <p className="text-xs text-ink">
+                                                                {item.result_notes}
+                                                            </p>
+                                                        )}
+                                                        {item.attachments_urls.length > 0 && (
+                                                            <div className="flex flex-wrap gap-2">
+                                                                {item.attachments_urls.map(
+                                                                    (url, idx) => (
+                                                                        <button
+                                                                            key={url}
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setLightboxUrl(url)
+                                                                            }
+                                                                            className="overflow-hidden rounded-lg border border-border"
+                                                                        >
+                                                                            <img
+                                                                                src={url}
+                                                                                alt={`Bukti ${idx + 1}`}
+                                                                                className="size-18 object-cover"
+                                                                            />
+                                                                        </button>
+                                                                    ),
+                                                                )}
+                                                            </div>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {can_verify && (
+                                                    <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            disabled={busyId === item.id}
+                                                            onClick={() =>
+                                                                setRejectTarget({
+                                                                    id: item.id,
+                                                                    title: item.title,
+                                                                    employee_name:
+                                                                        item.employee_name,
+                                                                })
+                                                            }
+                                                        >
+                                                            <X
+                                                                aria-hidden="true"
+                                                                className="size-3.5 text-danger"
+                                                            />
+                                                            Tolak / Revisi
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            disabled={busyId === item.id}
+                                                            onClick={() => handleVerifyOne(item.id)}
+                                                        >
+                                                            <Check
+                                                                aria-hidden="true"
+                                                                className="size-3.5"
+                                                            />
+                                                            Setujui Selesai
+                                                        </Button>
+                                                    </div>
+                                                )}
+                                            </CardContent>
+                                        </Card>
+                                    );
+                                })}
+                            </div>
+                        ) : (
+                            <EmptyState
+                                icon={ShieldCheck}
+                                title="Antrean verifikasi kosong"
+                                description="Semua tugas harian yang sudah diserahkan telah selesai ditinjau."
+                            />
+                        )}
+                    </TabsContent>
+                </Tabs>
+            </div>
+
+            <RejectDialog
+                target={rejectTarget}
+                open={rejectTarget !== null}
+                onOpenChange={(open) => !open && setRejectTarget(null)}
+            />
+
+            <ExcuseDialog
+                target={excuseTarget}
+                date={date}
+                open={excuseTarget !== null}
+                onOpenChange={(open) => !open && setExcuseTarget(null)}
+            />
+
+            <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
+                <DialogContent className="max-w-2xl p-3">
+                    {lightboxUrl && (
+                        <img
+                            src={lightboxUrl}
+                            alt="Pratinjau foto bukti"
+                            className="max-h-[80vh] w-full rounded-lg object-contain"
+                        />
+                    )}
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+function DetailView(props: DetailProps) {
+    const tenant = useRequiredTenant('daily-work.team');
+    const { dailyWork, daySummary, employee, date, today, can_verify, filters } = props;
+    const [searchTerm, setSearchTerm] = useState(filters.search);
+    const [statusFilter, setStatusFilter] = useState(filters.status);
+    const [navigating, setNavigating] = useState(false);
+    const [rejectTarget, setRejectTarget] = useState<{
+        id: string;
+        title: string;
+        employee_name?: string;
+    } | null>(null);
+    const [excuseTarget, setExcuseTarget] = useState<
+        | { mode: 'day'; employee_id: string; employee_name: string }
+        | { mode: 'item'; id: string; title: string }
+        | null
+    >(null);
+    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+    const [busyId, setBusyId] = useState<string | null>(null);
+
+    const goTo = (overrides: Record<string, string | undefined> = {}) => {
         setNavigating(true);
         router.get(
-            team({ tenant }, { query: { employee: employee.id } }),
+            team.url({ tenant }),
             {
+                employee: employee.id,
                 search: searchTerm || undefined,
                 status: statusFilter !== 'all' ? statusFilter : undefined,
                 date,
@@ -156,6 +1116,15 @@ export default function DailyWorkTeam({
         );
     };
 
+    const handleVerifyOne = (id: string) => {
+        setBusyId(id);
+        router.post(
+            verify.url({ tenant, dailyWork: id }),
+            {},
+            { preserveScroll: true, onFinish: () => setBusyId(null) },
+        );
+    };
+
     const hasItems = dailyWork.data.length > 0;
 
     return (
@@ -163,68 +1132,84 @@ export default function DailyWorkTeam({
             <Head title={`Harian — ${employee.nama_employee}`} />
 
             <div className="flex flex-col gap-4">
-                {/* Identitas karyawan + navigasi tanggal */}
-                <div className="flex flex-col gap-3">
-                    <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
-                        <UserRound
-                            aria-hidden="true"
-                            className="size-4 text-ink-muted"
-                        />
-                        {employee.nama_employee}
-                        {employee.department_name && (
-                            <span className="text-ink-muted">
-                                · {employee.department_name}
-                            </span>
-                        )}
-                    </p>
-
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            <Button
-                                variant="outline"
-                                size="icon"
-                                aria-label="Hari sebelumnya"
-                                onClick={() => goTo({ date: shiftDate(date, -1) })}
-                            >
-                                <ChevronLeft
-                                    aria-hidden="true"
-                                    className="size-4"
-                                />
-                            </Button>
-                            <Button
-                                variant="outline"
-                                size="icon"
-                                aria-label="Hari berikutnya"
-                                onClick={() => goTo({ date: shiftDate(date, 1) })}
-                            >
-                                <ChevronRight
-                                    aria-hidden="true"
-                                    className="size-4"
-                                />
-                            </Button>
-                            <p className="ml-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
-                                <CalendarDays
-                                    aria-hidden="true"
-                                    className="size-4 text-ink-muted"
-                                />
-                                {formatDateId(date)}
-                            </p>
-                            {date !== todayLocal() && (
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    className="ml-1"
-                                    onClick={() => goTo({ date: undefined })}
-                                >
-                                    Hari ini
-                                </Button>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button asChild variant="outline" size="sm">
+                            <Link href={team({ tenant }, { query: { date } })}>
+                                <ArrowLeft aria-hidden="true" className="size-4" />
+                                Kembali ke Tim
+                            </Link>
+                        </Button>
+                        <p className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                            <UserRound aria-hidden="true" className="size-4 text-ink-muted" />
+                            {employee.nama_employee}
+                            {employee.department_name && (
+                                <span className="text-ink-muted">· {employee.department_name}</span>
                             )}
-                        </div>
-
-                        <p className="text-xs text-ink-muted">
-                            {dailyWork.total} tugas
+                            {employee.division_name && (
+                                <span className="text-ink-subtle">· Div. {employee.division_name}</span>
+                            )}
                         </p>
                     </div>
+
+                    {can_verify && daySummary.total > daySummary.completed + daySummary.excused && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                                setExcuseTarget({
+                                    mode: 'day',
+                                    employee_id: employee.id,
+                                    employee_name: employee.nama_employee,
+                                })
+                            }
+                        >
+                            <CalendarOff aria-hidden="true" className="size-4" />
+                            Tandai Libur / Cuti Hari Ini
+                        </Button>
+                    )}
+                </div>
+
+                {/* Date nav + summary */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            aria-label="Hari sebelumnya"
+                            onClick={() => goTo({ date: shiftDateLocal(date, -1) })}
+                        >
+                            <ChevronLeft aria-hidden="true" className="size-4" />
+                        </Button>
+                        <Button
+                            variant="outline"
+                            size="icon"
+                            aria-label="Hari berikutnya"
+                            onClick={() => goTo({ date: shiftDateLocal(date, 1) })}
+                        >
+                            <ChevronRight aria-hidden="true" className="size-4" />
+                        </Button>
+                        <p className="ml-1 flex items-center gap-1.5 text-sm font-semibold text-ink">
+                            <CalendarDays aria-hidden="true" className="size-4 text-ink-muted" />
+                            {formatDateId(date)}
+                        </p>
+                        {date !== today && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                className="ml-1"
+                                onClick={() => goTo({ date: today })}
+                            >
+                                Hari ini
+                            </Button>
+                        )}
+                    </div>
+
+                    <p className="text-xs text-ink-muted">
+                        <strong>{daySummary.completion_rate}%</strong> ({daySummary.completed}/
+                        {daySummary.effective_total} selesai)
+                    </p>
                 </div>
 
                 {/* Filter */}
@@ -245,7 +1230,7 @@ export default function DailyWorkTeam({
                                     goTo({ page: '1' });
                                 }
                             }}
-                            className="h-11 pl-9"
+                            className="h-10 pl-9"
                         />
                     </div>
                     <Select
@@ -253,27 +1238,22 @@ export default function DailyWorkTeam({
                         onValueChange={(value) => {
                             setStatusFilter(value);
                             goTo({
-                                status:
-                                    value === 'all' ? undefined : value,
+                                status: value === 'all' ? undefined : value,
                                 page: '1',
                             });
                         }}
                     >
-                        <SelectTrigger
-                            aria-label="Filter status"
-                            className="h-11 sm:w-44"
-                        >
+                        <SelectTrigger aria-label="Filter status" className="h-10 sm:w-52">
                             <SelectValue placeholder="Semua status" />
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="all">Semua status</SelectItem>
-                            {(['pending', 'in_progress', 'done'] as const).map(
-                                (status) => (
-                                    <SelectItem key={status} value={status}>
-                                        {STATUS_LABELS[status]}
-                                    </SelectItem>
-                                ),
-                            )}
+                            <SelectItem value="pending">Belum Dikerjakan</SelectItem>
+                            <SelectItem value="in_progress">Sedang Dikerjakan</SelectItem>
+                            <SelectItem value="submitted">Menunggu Verifikasi</SelectItem>
+                            <SelectItem value="verified">Terverifikasi / Selesai</SelectItem>
+                            <SelectItem value="rejected">Perlu Revisi</SelectItem>
+                            <SelectItem value="excused">Dikecualikan</SelectItem>
                         </SelectContent>
                     </Select>
                 </div>
@@ -282,16 +1262,12 @@ export default function DailyWorkTeam({
                     <div className="flex flex-col gap-3" aria-busy="true">
                         <Skeleton className="h-24 w-full rounded-xl" />
                         <Skeleton className="h-24 w-full rounded-xl" />
-                        <Skeleton className="h-24 w-full rounded-xl" />
                     </div>
                 ) : hasItems ? (
                     <div className="flex flex-col gap-3">
                         {dailyWork.data.map((item) => (
-                            <Card
-                                key={item.id}
-                                className="gap-0 border-border py-4 shadow-card"
-                            >
-                                <CardContent className="flex flex-col gap-2 px-4">
+                            <Card key={item.id} className="gap-0 border-border py-4 shadow-card">
+                                <CardContent className="flex flex-col gap-2.5 px-4">
                                     <div className="flex items-start justify-between gap-3">
                                         <p className="text-base leading-snug font-semibold text-ink">
                                             {item.title}
@@ -299,49 +1275,130 @@ export default function DailyWorkTeam({
                                         <StatusChip status={item.status} />
                                     </div>
                                     {item.description && (
-                                        <p className="text-sm text-ink-muted">
-                                            {item.description}
-                                        </p>
+                                        <p className="text-sm text-ink-muted">{item.description}</p>
                                     )}
                                     <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
                                         {item.source === 'adhoc' ? (
                                             <Badge className="gap-1 border-transparent bg-owner-urgent-subtle text-owner-urgent">
-                                                <Sparkles
-                                                    aria-hidden="true"
-                                                    className="size-3"
-                                                />
+                                                <Sparkles aria-hidden="true" className="size-3" />
                                                 Tugas tambahan
                                             </Badge>
                                         ) : (
                                             <Badge className="gap-1 border-transparent bg-info-subtle text-info">
-                                                <RefreshCw
-                                                    aria-hidden="true"
-                                                    className="size-3"
-                                                />
+                                                <RefreshCw aria-hidden="true" className="size-3" />
                                                 Rutin
                                             </Badge>
                                         )}
+                                        {item.due_time && <span>Target {item.due_time}</span>}
                                         {item.location && (
                                             <span className="inline-flex items-center gap-1">
-                                                <MapPin
-                                                    aria-hidden="true"
-                                                    className="size-3.5"
-                                                />
+                                                <MapPin aria-hidden="true" className="size-3.5" />
                                                 {item.location}
                                             </span>
                                         )}
-                                        {item.done_at && (
-                                            <span>
-                                                Selesai{' '}
-                                                {new Date(
-                                                    item.done_at,
-                                                ).toLocaleTimeString('id-ID', {
-                                                    hour: '2-digit',
-                                                    minute: '2-digit',
-                                                })}
-                                            </span>
+                                        {item.submitted_at && (
+                                            <span>Diserahkan {formatTimeShort(item.submitted_at)}</span>
                                         )}
                                     </div>
+
+                                    {item.status === 'rejected' && item.rejection_reason && (
+                                        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+                                            <AlertTriangle
+                                                aria-hidden="true"
+                                                className="mr-1 inline size-3.5"
+                                            />
+                                            Revisi: {item.rejection_reason}
+                                        </div>
+                                    )}
+
+                                    {(item.result_notes || item.attachments_urls.length > 0) && (
+                                        <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface-sunken/60 p-3">
+                                            {item.result_notes && (
+                                                <p className="text-xs text-ink">{item.result_notes}</p>
+                                            )}
+                                            {item.attachments_urls.length > 0 && (
+                                                <div className="flex flex-wrap gap-2">
+                                                    {item.attachments_urls.map((url, idx) => (
+                                                        <button
+                                                            key={url}
+                                                            type="button"
+                                                            onClick={() => setLightboxUrl(url)}
+                                                            className="overflow-hidden rounded-lg border border-border"
+                                                        >
+                                                            <img
+                                                                src={url}
+                                                                alt={`Bukti ${idx + 1}`}
+                                                                className="size-16 object-cover"
+                                                            />
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {can_verify && (
+                                        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-2.5">
+                                            {item.status === 'submitted' && (
+                                                <>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        disabled={busyId === item.id}
+                                                        onClick={() =>
+                                                            setRejectTarget({
+                                                                id: item.id,
+                                                                title: item.title,
+                                                                employee_name:
+                                                                    employee.nama_employee,
+                                                            })
+                                                        }
+                                                    >
+                                                        <X
+                                                            aria-hidden="true"
+                                                            className="size-3.5 text-danger"
+                                                        />
+                                                        Tolak
+                                                    </Button>
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        disabled={busyId === item.id}
+                                                        onClick={() => handleVerifyOne(item.id)}
+                                                    >
+                                                        <Check
+                                                            aria-hidden="true"
+                                                            className="size-3.5"
+                                                        />
+                                                        Setujui
+                                                    </Button>
+                                                </>
+                                            )}
+                                            {item.status !== 'verified' &&
+                                                item.status !== 'done' &&
+                                                item.status !== 'excused' && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="ghost"
+                                                        onClick={() =>
+                                                            setExcuseTarget({
+                                                                mode: 'item',
+                                                                id: item.id,
+                                                                title: item.title,
+                                                            })
+                                                        }
+                                                    >
+                                                        <CalendarOff
+                                                            aria-hidden="true"
+                                                            className="size-3.5"
+                                                        />
+                                                        Kecualikan
+                                                    </Button>
+                                                )}
+                                        </div>
+                                    )}
                                 </CardContent>
                             </Card>
                         ))}
@@ -363,48 +1420,61 @@ export default function DailyWorkTeam({
                             variant="outline"
                             size="sm"
                             disabled={dailyWork.current_page <= 1}
-                            onClick={() =>
-                                goTo({
-                                    page: String(dailyWork.current_page - 1),
-                                })
-                            }
+                            onClick={() => goTo({ page: String(dailyWork.current_page - 1) })}
                         >
-                            <ChevronLeft
-                                aria-hidden="true"
-                                className="size-4"
-                            />
+                            <ChevronLeft aria-hidden="true" className="size-4" />
                             Sebelumnya
                         </Button>
-                        <p
-                            aria-live="polite"
-                            className="text-xs text-ink-muted"
-                        >
-                            Halaman {dailyWork.current_page} dari{' '}
-                            {dailyWork.last_page}
+                        <p aria-live="polite" className="text-xs text-ink-muted">
+                            Halaman {dailyWork.current_page} dari {dailyWork.last_page}
                         </p>
                         <Button
                             variant="outline"
                             size="sm"
-                            disabled={
-                                dailyWork.current_page >= dailyWork.last_page
-                            }
-                            onClick={() =>
-                                goTo({
-                                    page: String(dailyWork.current_page + 1),
-                                })
-                            }
+                            disabled={dailyWork.current_page >= dailyWork.last_page}
+                            onClick={() => goTo({ page: String(dailyWork.current_page + 1) })}
                         >
                             Berikutnya
-                            <ChevronRight
-                                aria-hidden="true"
-                                className="size-4"
-                            />
+                            <ChevronRight aria-hidden="true" className="size-4" />
                         </Button>
                     </nav>
                 )}
             </div>
+
+            <RejectDialog
+                target={rejectTarget}
+                open={rejectTarget !== null}
+                onOpenChange={(open) => !open && setRejectTarget(null)}
+            />
+
+            <ExcuseDialog
+                target={excuseTarget}
+                date={date}
+                open={excuseTarget !== null}
+                onOpenChange={(open) => !open && setExcuseTarget(null)}
+            />
+
+            <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
+                <DialogContent className="max-w-2xl p-3">
+                    {lightboxUrl && (
+                        <img
+                            src={lightboxUrl}
+                            alt="Pratinjau foto bukti"
+                            className="max-h-[80vh] w-full rounded-lg object-contain"
+                        />
+                    )}
+                </DialogContent>
+            </Dialog>
         </>
     );
+}
+
+export default function DailyWorkTeam(props: PageProps) {
+    if (props.mode === 'detail') {
+        return <DetailView {...props} />;
+    }
+
+    return <OverviewView {...props} />;
 }
 
 DailyWorkTeam.layout = (props: PageProps & InertiaConfig['sharedPageProps']) => ({
@@ -415,8 +1485,24 @@ DailyWorkTeam.layout = (props: PageProps & InertiaConfig['sharedPageProps']) => 
                 ? dailyWorkIndex({ tenant: props.activeTenant }).url
                 : undefined,
         },
-        { title: 'Harian Karyawan' },
+        ...(props.mode === 'detail'
+            ? [
+                  {
+                      title: 'Pantau Tim',
+                      href: props.activeTenant
+                          ? team({ tenant: props.activeTenant }).url
+                          : undefined,
+                  },
+                  { title: props.employee.nama_employee },
+              ]
+            : [{ title: 'Pantau Tim' }]),
     ],
-    title: 'Harian Karyawan',
-    description: 'Pratinjau daftar harian yang dilihat karyawan',
+    title:
+        props.mode === 'detail'
+            ? `Harian — ${props.employee.nama_employee}`
+            : 'Pantau Tim & Verifikasi Daily Work',
+    description:
+        props.mode === 'detail'
+            ? 'Rincian tugas harian karyawan beserta bukti dan verifikasi'
+            : 'Rekap progres harian tim per divisi serta antrean verifikasi atasan',
 });

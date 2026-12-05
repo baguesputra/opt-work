@@ -20,7 +20,11 @@ class DailyWorkTemplateFactory extends Factory
             'employee_id' => Employee::factory(),
             'title' => fake()->sentence(3),
             'description' => fake()->optional()->sentence(),
+            'default_location' => null,
             'weekdays' => [1, 2, 3, 4, 5],
+            'due_time' => null,
+            'require_photo' => false,
+            'require_verification' => true,
             'is_active' => true,
             'created_by' => null,
         ];

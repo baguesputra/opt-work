@@ -4,60 +4,199 @@ namespace App\Services;
 
 use App\Models\DailyWork;
 use App\Models\DailyWorkTemplate;
+use App\Models\Department;
 use App\Models\Employee;
+use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * FR-5.x Daily Work — materialize-on-view: item template aktif yang cocok
- * dengan hari pada tanggal D di-upsert idempoten menjadi baris DailyWork
- * saat daftar harian dibuka (design .scratch/daily-work/design.md, opsi A).
- *
- * Kontrak: kolom progres (status/location/done_at) TIDAK PERNAH ditimpa —
- * firstOrCreate hanya mengisi kolom turunan template saat baris belum ada.
- * Unique (template_id, work_date) mencegah dobel saat dua request bersamaan.
+ * FR-5.x Daily Work Service:
+ * - Resolusi scope manajerial tim lintas role (Super Admin/GM/DGM/Admin, HOD, TL)
+ * - Materialisasi template aktif per tanggal (scheduler & on-view anti-future)
+ * - Resolusi disk lampiran foto yang aman untuk local maupun S3 produksi.
  */
 class DailyWorkService
 {
-    /**
-     * Materialize instance harian untuk satu karyawan pada satu tanggal.
-     * Idempoten: dipanggil berulang untuk tanggal yang sama tidak
-     * menduplikasi maupun mengubah baris yang sudah ada.
-     */
-    public function materializeFor(Employee $employee, CarbonImmutable $date): void
+    public function hasBranchOversight(User $user): bool
     {
-        $templates = DailyWorkTemplate::query()
-            ->where('employee_id', $employee->getKey())
-            ->where('is_active', true)
-            ->get();
+        return $user->isSuperAdmin()
+            || $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager', 'viewer']);
+    }
 
-        if ($templates->isEmpty()) {
-            return;
+    /**
+     * Query karyawan aktif (tidak diblokir) dalam scope manajerial user di tenant aktif.
+     */
+    public function managedEmployeeQuery(User $user): Builder
+    {
+        if ($this->hasBranchOversight($user)) {
+            return Employee::query()->whereNull('banned_at');
         }
 
-        DB::transaction(function () use ($templates, $employee, $date): void {
-            foreach ($templates as $template) {
-                // Carbon dayOfWeek: 0=Minggu .. 6=Sabtu (sama dengan isi weekdays).
-                if (! in_array($date->dayOfWeek, $template->weekdays, true)) {
-                    continue;
-                }
+        $departmentIds = Department::query()
+            ->where(function (Builder $query) use ($user): void {
+                $query->where('hod_user_id', $user->getKey())
+                    ->orWhere('manager_user_id', $user->getKey());
 
-                // Match pakai instance Carbon (bukan string Y-m-d): sqlite
-                // menyimpan kolom date sebagai 'Y-m-d H:i:s' — binding Carbon
-                // cocok di sqlite DAN di MySQL (DATE truncates time part).
-                DailyWork::query()->firstOrCreate(
-                    [
-                        'template_id' => $template->getKey(),
-                        'work_date' => $date->startOfDay(),
-                    ],
-                    [
-                        'employee_id' => $employee->getKey(),
-                        'title' => $template->title,
-                        'description' => $template->description,
-                        'source' => 'template',
-                    ],
-                );
+                if ($user->employee_id !== null) {
+                    $query->orWhere('hod_employee_id', $user->employee_id);
+                }
+            })
+            ->pluck('id');
+
+        if ($departmentIds->isNotEmpty()) {
+            return Employee::query()
+                ->whereNull('banned_at')
+                ->whereIn('department_id', $departmentIds);
+        }
+
+        if ($user->hasRole('team_leader') && $user->employee_id !== null) {
+            $leader = Employee::query()
+                ->whereKey($user->employee_id)
+                ->first(['id', 'department_id', 'division_id']);
+
+            if ($leader?->division_id !== null) {
+                return Employee::query()
+                    ->whereNull('banned_at')
+                    ->where('department_id', $leader->department_id)
+                    ->where('division_id', $leader->division_id);
+            }
+
+            if ($leader?->department_id !== null) {
+                return Employee::query()
+                    ->whereNull('banned_at')
+                    ->where('department_id', $leader->department_id);
+            }
+        }
+
+        return Employee::query()->whereRaw('1 = 0');
+    }
+
+    public function canManageEmployee(User $user, ?string $employeeId): bool
+    {
+        if ($employeeId === null || $employeeId === '') {
+            return false;
+        }
+
+        return $this->managedEmployeeQuery($user)->whereKey($employeeId)->exists();
+    }
+
+    /**
+     * Materialize instance harian untuk satu karyawan pada satu tanggal.
+     * Idempoten: kolom progres tidak pernah ditimpa. Tanggal masa depan diblokir
+     * kecuali $allowFuture = true.
+     */
+    public function materializeFor(Employee $employee, CarbonImmutable $date, bool $allowFuture = false): int
+    {
+        return $this->materializeForEmployees(collect([$employee->getKey()]), $date, $allowFuture);
+    }
+
+    /**
+     * Materialize batch untuk banyak karyawan dalam satu query cek eksistensi (tanpa N+1).
+     *
+     * @param  Collection<int, string>  $employeeIds
+     */
+    public function materializeForEmployees(Collection $employeeIds, CarbonImmutable $date, bool $allowFuture = false): int
+    {
+        $ids = $employeeIds->filter()->unique()->values();
+        if ($ids->isEmpty()) {
+            return 0;
+        }
+
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $targetDay = $date->setTimezone($tz)->startOfDay();
+        $today = CarbonImmutable::today($tz)->startOfDay();
+
+        if (! $allowFuture && $targetDay->gt($today)) {
+            return 0;
+        }
+
+        $weekday = $targetDay->dayOfWeek;
+
+        $matchingTemplates = DailyWorkTemplate::query()
+            ->whereIn('employee_id', $ids)
+            ->where('is_active', true)
+            ->get()
+            ->filter(fn (DailyWorkTemplate $tpl) => is_array($tpl->weekdays) && in_array($weekday, $tpl->weekdays, true))
+            ->values();
+
+        if ($matchingTemplates->isEmpty()) {
+            return 0;
+        }
+
+        $existingTemplateIds = DailyWork::query()
+            ->whereIn('template_id', $matchingTemplates->modelKeys())
+            ->whereBetween('work_date', [$targetDay->startOfDay(), $targetDay->endOfDay()])
+            ->pluck('template_id')
+            ->filter()
+            ->flip();
+
+        $toCreate = $matchingTemplates->reject(
+            fn (DailyWorkTemplate $tpl) => isset($existingTemplateIds[$tpl->getKey()])
+        );
+
+        if ($toCreate->isEmpty()) {
+            return 0;
+        }
+
+        $created = 0;
+
+        DB::transaction(function () use ($toCreate, $targetDay, &$created): void {
+            foreach ($toCreate as $template) {
+                try {
+                    $instance = DailyWork::query()->firstOrCreate(
+                        [
+                            'template_id' => $template->getKey(),
+                            'work_date' => $targetDay,
+                        ],
+                        [
+                            'employee_id' => $template->employee_id,
+                            'title' => $template->title,
+                            'description' => $template->description,
+                            'location' => $template->default_location,
+                            'due_time' => $template->due_time,
+                            'require_photo' => (bool) $template->require_photo,
+                            'require_verification' => (bool) $template->require_verification,
+                            'source' => 'template',
+                            'created_by' => $template->created_by,
+                        ],
+                    );
+
+                    if ($instance->wasRecentlyCreated) {
+                        $created++;
+                    }
+                } catch (QueryException $exception) {
+                    $sqlState = (string) ($exception->errorInfo[0] ?? '');
+                    if ($sqlState !== '23000') {
+                        throw $exception;
+                    }
+                }
             }
         });
+
+        return $created;
+    }
+
+    public function materializeForTenant(CarbonImmutable $date): int
+    {
+        $employeeIds = Employee::query()
+            ->whereNull('banned_at')
+            ->pluck('id');
+
+        return $this->materializeForEmployees($employeeIds, $date, allowFuture: false);
+    }
+
+    public function attachmentDisk(): string
+    {
+        $defaultDisk = (string) config('filesystems.default', 'local');
+
+        if ($defaultDisk === 's3') {
+            return filled(config('filesystems.disks.s3.bucket')) ? 's3' : 'local';
+        }
+
+        return $defaultDisk;
     }
 }

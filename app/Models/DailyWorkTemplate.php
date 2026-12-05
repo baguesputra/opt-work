@@ -11,18 +11,20 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * FR-5.1: Template tugas rutin harian per karyawan — dikelola HOD (OQ-4,
- * opsi A). `weekdays` menentukan hari berulang (0=Minggu..6=Sabtu); item
- * aktif di-materialize menjadi baris DailyWork pada tanggal yang cocok.
- * Nonaktif (`is_active=false`) berhenti muncul untuk tanggal baru; instance
- * terlanjur-materialize tetap menjadi riwayat.
+ * FR-5.1: Template tugas rutin harian per karyawan — dikelola HOD/atasan
+ * terotorisasi. `weekdays` menentukan hari berulang (0=Minggu..6=Sabtu);
+ * item aktif di-materialize menjadi baris DailyWork pada tanggal yang cocok.
  *
  * @property string $id
  * @property string $tenant_id
  * @property string $employee_id
  * @property string $title
  * @property string|null $description
+ * @property string|null $default_location
  * @property list<int> $weekdays
+ * @property string|null $due_time
+ * @property bool $require_photo
+ * @property bool $require_verification
  * @property bool $is_active
  * @property int|null $created_by
  * @property Carbon|null $created_at
@@ -32,7 +34,11 @@ use Illuminate\Support\Carbon;
     'employee_id',
     'title',
     'description',
+    'default_location',
     'weekdays',
+    'due_time',
+    'require_photo',
+    'require_verification',
     'is_active',
     'created_by',
 ])]
@@ -42,6 +48,8 @@ class DailyWorkTemplate extends Model
 
     protected $casts = [
         'weekdays' => 'array',
+        'require_photo' => 'boolean',
+        'require_verification' => 'boolean',
         'is_active' => 'boolean',
     ];
 

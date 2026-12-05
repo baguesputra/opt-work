@@ -28,7 +28,10 @@ import {
 } from '@/components/ui/dialog';
 import { cn, toUrl } from '@/lib/utils';
 import { dashboard } from '@/routes';
-import { index as dailyWorkIndex } from '@/routes/daily-work';
+import {
+    index as dailyWorkIndex,
+    team as dailyWorkTeam,
+} from '@/routes/daily-work';
 import departments from '@/routes/departments';
 import employees from '@/routes/employees';
 import { index as permissionsIndex } from '@/routes/permissions';
@@ -203,9 +206,21 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                               id: 'action-daily-work',
                               group: 'Aksi Cepat' as const,
                               title: 'Buka Daily Work Hari Ini',
-                              subtitle: 'Catat & perbarui progres tugas harian',
+                              subtitle: 'Catat & serahkan hasil tugas harian',
                               href: toUrl(dailyWorkIndex({ tenant })),
                               icon: LayoutGrid,
+                          },
+                      ]
+                    : []),
+                ...(can?.['daily-work.create'] || can?.['daily-work.verify']
+                    ? [
+                          {
+                              id: 'nav-daily-work-team',
+                              group: 'Navigasi' as const,
+                              title: 'Pantau Tim & Verifikasi Daily Work',
+                              subtitle: 'Rekap tugas harian tim dan persetujuan atasan',
+                              href: toUrl(dailyWorkTeam({ tenant })),
+                              icon: Users,
                           },
                       ]
                     : []),
