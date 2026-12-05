@@ -59,7 +59,7 @@ export default function AppLogo({
                     <AppLogoIcon className="h-6.5 w-auto" />
                 </span>
             ) : (
-                <AppLogoIcon className="h-7 w-auto shrink-0" />
+                <AppLogoIcon className="size-8 shrink-0 rounded-md dark:bg-white/95 dark:p-0.5" />
             )}
             {!compact && (
                 <span className="flex min-w-0 flex-col leading-tight">

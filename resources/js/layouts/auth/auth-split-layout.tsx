@@ -21,7 +21,7 @@ function BrandWordmark({ dark = false }: { dark?: boolean }) {
     return (
         <div className="flex items-center gap-3">
             <img
-                src="/images/ikon.png"
+                src="/images/logo_custom.png"
                 alt="Opti Works"
                 className={
                     dark

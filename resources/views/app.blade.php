@@ -32,8 +32,8 @@
         }
     </style>
 
-    <link rel="icon" href="/images/ikon.png" type="image/png">
-    <link rel="apple-touch-icon" href="/images/ikon.png">
+    <link rel="icon" href="/images/logo_custom.png?v=2" type="image/png">
+    <link rel="apple-touch-icon" href="/images/logo_custom.png?v=2">
 
     {{--
             Enterprise WIS typefaces: Inter for clean UI density & micro-typography,
