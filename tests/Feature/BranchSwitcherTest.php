@@ -3,6 +3,7 @@
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Testing\TestResponse;
+use Spatie\Permission\Models\Permission;
 
 /**
  * Ticket 05 — the branch switcher.
@@ -34,8 +35,11 @@ function switcherPayload(TestResponse $response): array
 }
 
 test('a branch user is offered only their own branch', function () {
+    Permission::firstOrCreate(['name' => 'department.read', 'guard_name' => 'web']);
     $hq = Tenant::where('code', 'hq')->first();
-    $response = $this->actingAs(User::factory()->create(['tenant_id' => $hq->id]))
+    $user = User::factory()->create(['tenant_id' => $hq->id]);
+    $user->givePermissionTo('department.read');
+    $response = $this->actingAs($user)
         ->get('/hq/departments')
         ->assertOk();
 

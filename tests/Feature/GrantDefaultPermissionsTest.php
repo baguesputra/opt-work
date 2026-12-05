@@ -13,14 +13,14 @@ beforeEach(function () {
 
 it('restores removed defaults while keeping custom additions', function () {
     $hod = Role::findByName('hod');
-    $hod->syncPermissions(['work-order.read', 'reports.read']);
+    $hod->syncPermissions(['work-order.read', 'gate.read']);
 
     Artisan::call('app:grant-default-permissions');
 
     $names = Role::findByName('hod')->permissions->pluck('name')->sort()->values()->all();
 
     expect($names)->toContain('work-order.review', 'work-order.assign', 'work-order.verify', 'dashboard.read')
-        ->and($names)->toContain('reports.read');
+        ->and($names)->toContain('gate.read');
 });
 
 it('never removes permissions a role already has', function () {
@@ -77,7 +77,7 @@ it('grants the akun defaults to admin_tenant', function () {
 
     $names = Role::findByName('admin_tenant')->permissions->pluck('name')->all();
 
-    expect($names)->toContain('akun.read', 'akun.update', 'akun.create', 'akun.delete');
+    expect($names)->toContain('akun.read', 'akun.update');
 });
 
 it('is self-sufficient on a database without the seeder', function () {
@@ -91,5 +91,5 @@ it('is self-sufficient on a database without the seeder', function () {
 
     expect(Role::where('guard_name', 'web')->count())->toBe(count(RoleAndPermissionSeeder::SYSTEM_ROLES))
         ->and(Role::findByName('hod')->hasPermissionTo('work-order.assign'))->toBeTrue()
-        ->and(Role::findByName('admin_tenant')->hasPermissionTo('tenant.delete'))->toBeTrue();
+        ->and(Role::findByName('admin_tenant')->hasPermissionTo('tenant.update'))->toBeTrue();
 });

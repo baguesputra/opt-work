@@ -195,3 +195,35 @@ it('rejects unknown permission names on the sync endpoint', function () {
         ])
         ->assertSessionHasErrors('permissions.0');
 });
+
+it('shares authRoles, protectedPermissions, and stats on roles index', function () {
+    $user = createUser();
+    $user->assignRole('admin_tenant');
+    $user->givePermissionTo('role.read');
+
+    $this->actingAs($user)
+        ->get('/hak-akses')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('authRoles', ['admin_tenant'])
+            ->where('protectedPermissions', ['role.read', 'role.update'])
+            ->has('stats.totalRoles')
+            ->has('stats.totalPermissions'));
+});
+
+it('prevents non-superadmin users from revoking role.read or role.update on their own role', function () {
+    $custom = Role::create(['name' => 'rbac-auditor', 'guard_name' => 'web']);
+    $custom->syncPermissions(['role.read', 'role.update', 'dashboard.read']);
+
+    $user = createUser();
+    $user->assignRole($custom);
+
+    $this->actingAs($user)
+        ->put('/hak-akses/'.$custom->id.'/permissions', [
+            'permissions' => ['dashboard.read'],
+        ])
+        ->assertSessionHasErrors('permissions');
+
+    expect($custom->fresh()->hasPermissionTo('role.read'))->toBeTrue()
+        ->and($custom->fresh()->hasPermissionTo('role.update'))->toBeTrue();
+});

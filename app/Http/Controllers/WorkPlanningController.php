@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
 use App\Models\WorkPlanning;
 use App\Services\WorkPlanningService;
 use Illuminate\Http\RedirectResponse;
@@ -43,11 +42,9 @@ class WorkPlanningController extends Controller
      */
     public function approve(Request $request): RedirectResponse
     {
-        Gate::authorize('work-planning.update');
+        Gate::authorize('work-planning.approve');
 
         $planning = $this->resolvePlanning($request);
-
-        $this->assertManagement($request->user());
 
         $validated = $request->validate([
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -65,11 +62,9 @@ class WorkPlanningController extends Controller
      */
     public function reject(Request $request): RedirectResponse
     {
-        Gate::authorize('work-planning.update');
+        Gate::authorize('work-planning.approve');
 
         $planning = $this->resolvePlanning($request);
-
-        $this->assertManagement($request->user());
 
         $validated = $request->validate([
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -116,20 +111,5 @@ class WorkPlanningController extends Controller
         return WorkPlanning::query()
             ->where('id', $request->route('workPlanning'))
             ->firstOrFail();
-    }
-
-    /**
-     * Posisi rantai Extend Work Schedule: hanya DGM/GM (super admin
-     * bypass Gate dan tetap boleh).
-     */
-    private function assertManagement(User $user): void
-    {
-        if ($user->is_super_admin) {
-            return;
-        }
-
-        if (! $user->hasAnyRole(['general_manager', 'deputy_general_manager'])) {
-            abort(403, 'Hanya DGM/GM yang dapat memproses approval perpanjangan jadwal.');
-        }
     }
 }

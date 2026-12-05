@@ -258,7 +258,7 @@ class EmployeeController extends Controller
      */
     public function sync(): RedirectResponse
     {
-        Gate::authorize('employee.read');
+        Gate::authorize('employee.update');
 
         $tenant = tenant();
         $tenantId = $tenant?->id;

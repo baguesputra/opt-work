@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Position;
 use App\Models\Tenant;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -16,6 +17,8 @@ class PositionTreeController extends Controller
      */
     public function index(Request $request): Response
     {
+        Gate::authorize('position.read');
+
         $tenant = tenant();
 
         // Get root positions (those without parent, or with is_direct=true)
@@ -53,6 +56,8 @@ class PositionTreeController extends Controller
      */
     public function show(Request $request, Position $position): Response
     {
+        Gate::authorize('position.read');
+
         $tenant = tenant();
 
         // Verify position belongs to tenant

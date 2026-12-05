@@ -56,8 +56,7 @@ class ExtendRequestController extends Controller
                 'created_at' => $extendRequest->created_at->toIso8601String(),
             ]);
 
-        $canDecideSchedule = $user->isSuperAdmin()
-            || $user->hasAnyRole(['general_manager', 'deputy_general_manager']);
+        $canDecideSchedule = $user->can('work-planning.approve');
 
         $scheduleExtends = collect();
 

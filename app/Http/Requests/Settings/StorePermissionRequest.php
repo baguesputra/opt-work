@@ -22,10 +22,10 @@ class StorePermissionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            // resource.action names: lowercase segments joined by dots.
-            'resource' => ['required', 'string', 'max:255', 'regex:/^[a-z0-9]+(\.[a-z0-9]+)*$/'],
+            // resource.action names: lowercase segments joined by dots (hyphens allowed).
+            'resource' => ['required', 'string', 'max:255', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)*$/'],
             // New resources are created with the CRUD verbs only; workflow
-            // verbs (work-order) exist solely in the seeded catalogue.
+            // verbs (work-order / work-planning) exist solely in the seeded catalogue.
             'actions' => ['required', 'array', 'min:1'],
             'actions.*' => ['required', 'string', Rule::in(RoleAndPermissionSeeder::BASE_VERBS)],
         ];

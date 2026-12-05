@@ -12,6 +12,7 @@ use Illuminate\Console\Command;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -36,6 +37,8 @@ class PositionController extends Controller
 
     public function index(): Response
     {
+        Gate::authorize('position.read');
+
         $query = Position::query()
             ->with(['department', 'division'])
             ->withCount('employees')
@@ -143,6 +146,8 @@ class PositionController extends Controller
 
     public function show(Request $request): Response
     {
+        Gate::authorize('position.read');
+
         $position = $this->resolvePositionFromRoute($request);
 
         return Inertia::render('positions/show', [
@@ -167,6 +172,8 @@ class PositionController extends Controller
      */
     public function sync(): RedirectResponse
     {
+        Gate::authorize('position.update');
+
         $tenant = tenant();
         $tenantId = $tenant?->id;
 

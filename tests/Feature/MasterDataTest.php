@@ -5,6 +5,7 @@ use App\Models\Division;
 use App\Models\Tenant;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
 beforeEach(function () {
@@ -94,9 +95,17 @@ it('denies cabang pages for users from another cabang', function () {
         ->assertForbidden();
 });
 
-it('allows reading cabang pages with tenant linkage alone', function () {
+it('denies cabang master pages without division.read and allows with division.read', function () {
+    Permission::firstOrCreate(['name' => 'division.read', 'guard_name' => 'web']);
     $hq = Tenant::where('code', 'hq')->first();
     $user = createUser(['tenant_id' => $hq->id]);
+
+    $this
+        ->actingAs($user)
+        ->get('/hq/divisions')
+        ->assertForbidden();
+
+    $user->givePermissionTo('division.read');
 
     $this
         ->actingAs($user)
@@ -184,9 +193,9 @@ it('seeds the baseline roles and permissions', function () {
         expect(Role::query()->where('name', $role)->exists())->toBeTrue($role.' missing');
     }
 
-    expect(Role::query()->where('name', 'super_admin')->first()->hasPermissionTo('division.create'))->toBeFalse();
+    expect(Role::query()->where('name', 'super_admin')->first()->hasPermissionTo('division.update'))->toBeFalse();
     expect(Role::query()->where('name', 'viewer')->first()->hasPermissionTo('division.read'))->toBeTrue();
-    expect(Role::query()->where('name', 'viewer')->first()->hasPermissionTo('division.create'))->toBeFalse();
+    expect(Role::query()->where('name', 'viewer')->first()->hasPermissionTo('division.update'))->toBeFalse();
 });
 
 it('lets a super admin operate any branch without a home branch', function () {

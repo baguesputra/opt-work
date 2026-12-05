@@ -10,8 +10,9 @@ beforeEach(function () {
 
 it('uses only permissions the seeder defines', function () {
     $seeded = Permission::pluck('name')->all();
+    $checked = array_diff(rbacScanUsedPermissions(), rbacPolicyOnlyAbilities());
 
-    expect(array_values(array_diff(rbacScanUsedPermissions(), $seeded)))->toBe([]);
+    expect(array_values(array_diff($checked, $seeded)))->toBe([]);
 });
 
 it('seeds only permissions whose verb is allowed for its resource', function () {
@@ -47,9 +48,21 @@ it('keeps the forward-looking allowlist honest by failing on gated entries', fun
 function rbacAllowedVerbs(string $resource): array
 {
     return match ($resource) {
-        'work-order' => ['read', 'create', 'update', 'delete', 'view', 'review', 'assign', 'submit', 'verify', 'extend', 'extend-approve', 'approve-request'],
+        'work-order' => ['read', 'create', 'update', 'delete', 'review', 'assign', 'submit', 'verify', 'extend', 'extend-approve', 'approve-request', 'finalize'],
+        'work-planning' => ['read', 'create', 'update', 'delete', 'approve'],
         default => ['read', 'create', 'update', 'delete'],
     };
+}
+
+/**
+ * Gate::define closure policies checked via Gate::authorize(...) that are
+ * intentionally NOT backed by Spatie DB permissions.
+ *
+ * @return list<string>
+ */
+function rbacPolicyOnlyAbilities(): array
+{
+    return ['work-order.view'];
 }
 
 /**
@@ -100,55 +113,5 @@ function rbacScanUsedPermissions(): array
  */
 function rbacForwardLookingPermissions(): array
 {
-    return [
-        // work-order — CRUD gating lands with the WO flow, same as the verbs below.
-        // work-order.update dan work-order.delete kini di-gate di
-        // WorkOrderController::edit/update/destroy (Task 10, 2026-10-28),
-        // entri-annya dikeluarkan dari allowlist.
-        'work-order.create' => 'gated when the WO flow lands',
-        // work-order workflow verbs — review/assign/submit/verify all
-        // gated in WorkOrderController.
-
-        // Master data — gated when master data moves from flags to permissions.
-        'division.create' => 'gated when master data moves to permissions',
-        'division.read' => 'gated when master data moves to permissions',
-        'division.update' => 'gated when master data moves to permissions',
-        'division.delete' => 'gated when master data moves to permissions',
-        'department.create' => 'gated when master data moves to permissions',
-        'department.read' => 'gated when master data moves to permissions',
-        'department.update' => 'gated when master data moves to permissions',
-        'department.delete' => 'gated when master data moves to permissions',
-        'tenant.create' => 'gated when master data moves to permissions',
-        'tenant.read' => 'gated when master data moves to permissions',
-        'tenant.update' => 'gated when master data moves to permissions',
-        'tenant.delete' => 'gated when master data moves to permissions',
-        'tenant.create' => 'gated when master data moves to permissions',
-        'tenant.read' => 'gated when master data moves to permissions',
-        'tenant.update' => 'gated when master data moves to permissions',
-        'tenant.delete' => 'gated when master data moves to permissions',
-
-        // Work planning / work data / daily work — gated when those modules land.
-        'work-planning.create' => 'gated when the module lands',
-        'work-planning.read' => 'gated when the module lands',
-        // work-planning.update — gated in WorkPlanningController (FR-2.4);
-        // delete lands when a delete surface is decided.
-        'work-planning.delete' => 'gated when the module lands',
-        // work-data — read/update gated in WorkDataController (FR-3.x);
-        // create/delete land when the manual-creation surface is decided.
-        'work-data.create' => 'gated when the module lands',
-        'work-data.delete' => 'gated when the module lands',
-        // daily-work — read/update/create/delete gated in DailyWorkController
-        // (FR-5.x: index/update karyawan; templates/adhoc/team HOD).
-
-        // akun — role assignment (ADR-0005); update gated in
-        // HandleInertiaRequests + EmployeeController, so it is no longer
-        // forward-looking. create/delete stay gated when the Akun CRUD
-        // surface lands.
-        'akun.create' => 'gated when the Akun surface lands',
-        'akun.delete' => 'gated when the Akun surface lands',
-
-        // Dashboard / reports — gated when reporting lands.
-        'dashboard.read' => 'gated when reporting lands',
-        'reports.read' => 'gated when reporting lands',
-    ];
+    return [];
 }

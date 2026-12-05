@@ -280,12 +280,13 @@ function PaginationFooter({ pagination }: { pagination: Pagination }) {
  */
 function DepartmentActions() {
     const tenant = useRequiredTenant('departments.index');
-    const { last_synced_at, last_synced_label } =
-        usePage<PageProps>().props;
+    const { last_synced_at, last_synced_label, auth } =
+        usePage<PageProps & InertiaConfig['sharedPageProps']>().props;
+    const canSync = Boolean(auth?.can?.['department.update']);
     const [syncing, setSyncing] = useState(false);
 
     const runSync = useCallback(() => {
-        if (syncing) return;
+        if (syncing || !canSync) return;
         setSyncing(true);
         router.post(
             sync({ tenant }),
@@ -295,7 +296,11 @@ function DepartmentActions() {
                 onFinish: () => setSyncing(false),
             },
         );
-    }, [tenant, syncing]);
+    }, [tenant, syncing, canSync]);
+
+    if (!canSync && !last_synced_label) {
+        return null;
+    }
 
     return (
         <div className="flex items-center gap-3">
@@ -313,24 +318,26 @@ function DepartmentActions() {
                 </p>
             )}
 
-            <Button
-                onClick={runSync}
-                disabled={syncing}
-                size="lg"
-                className="h-10 gap-2 px-3 shadow-card sm:px-4"
-            >
-                {syncing ? (
-                    <>
-                        <LoaderCircle aria-hidden="true" className="animate-spin" />
-                        <span className="hidden sm:inline">Menyinkronkan…</span>
-                    </>
-                ) : (
-                    <>
-                        <RefreshCw aria-hidden="true" />
-                        <span className="hidden sm:inline">Sinkronkan</span>
-                    </>
-                )}
-            </Button>
+            {canSync && (
+                <Button
+                    onClick={runSync}
+                    disabled={syncing}
+                    size="lg"
+                    className="h-10 gap-2 px-3 shadow-card sm:px-4"
+                >
+                    {syncing ? (
+                        <>
+                            <LoaderCircle aria-hidden="true" className="animate-spin" />
+                            <span className="hidden sm:inline">Menyinkronkan…</span>
+                        </>
+                    ) : (
+                        <>
+                            <RefreshCw aria-hidden="true" />
+                            <span className="hidden sm:inline">Sinkronkan</span>
+                        </>
+                    )}
+                </Button>
+            )}
         </div>
     );
 }

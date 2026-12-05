@@ -60,7 +60,31 @@ it('filters permissions by group', function () {
             $page->where('filters.group', 'division');
         });
 
-    expect(Permission::where('name', 'like', 'division.%')->count())->toBe(4);
+    expect(Permission::where('name', 'like', 'division.%')->count())->toBe(2);
+});
+
+it('shares stats, allPermissions, and role usage counts on permissions index', function () {
+    $this->actingAs(permissionManager(['permission.read']))
+        ->get('/settings/permissions')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->has('allPermissions')
+            ->has('stats.total')
+            ->has('stats.groups')
+            ->has('stats.used')
+            ->has('stats.unused'));
+});
+
+it('batch creates hyphenated kebab-case resources', function () {
+    $this->actingAs(permissionManager(['permission.create']))
+        ->post('/settings/permissions', [
+            'resource' => 'work-asset',
+            'actions' => ['read', 'update'],
+        ])
+        ->assertRedirect();
+
+    expect(Permission::where('name', 'work-asset.read')->exists())->toBeTrue()
+        ->and(Permission::where('name', 'work-asset.update')->exists())->toBeTrue();
 });
 
 it('batch creates permissions from resource and actions', function () {

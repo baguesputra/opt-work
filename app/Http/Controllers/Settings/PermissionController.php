@@ -26,7 +26,7 @@ class PermissionController extends Controller
     {
         Gate::authorize('permission.read');
 
-        $perPage = min($request->integer('per_page', 10), 100);
+        $perPage = min($request->integer('per_page', 50), 200);
 
         $search = $request->string('search')->trim()->toString();
         $group = $request->string('group')->trim()->toString();
@@ -37,14 +37,32 @@ class PermissionController extends Controller
             default => ['name', 'asc'],
         };
 
-        $permissions = Permission::query()
+        $filteredQuery = Permission::query()
+            ->withCount('roles')
+            ->with('roles:id,name')
             ->when($search !== '', fn (Builder $query) => $query->where('name', 'like', '%'.addcslashes($search, '%_\\').'%'))
             ->when($group !== '', fn (Builder $query) => $query->where('name', 'like', addcslashes($group, '%_\\').'.%'))
-            ->orderBy($sortColumn, $sortDirection)
+            ->orderBy($sortColumn, $sortDirection);
+
+        $permissions = (clone $filteredQuery)
             ->paginate($perPage)
             ->withQueryString();
 
-        $groups = Permission::query()
+        $allPermissions = (clone $filteredQuery)
+            ->get(['id', 'name'])
+            ->map(fn (Permission $permission): array => [
+                'id' => $permission->id,
+                'name' => $permission->name,
+                'roles_count' => (int) $permission->roles_count,
+                'roles' => $permission->roles->pluck('name')->values()->all(),
+            ])
+            ->values();
+
+        $allNamesWithCount = Permission::query()
+            ->withCount('roles')
+            ->get(['id', 'name']);
+
+        $groups = $allNamesWithCount
             ->pluck('name')
             ->map(fn (string $name): string => Str::beforeLast($name, '.'))
             ->countBy()
@@ -52,14 +70,24 @@ class PermissionController extends Controller
             ->sortBy('name')
             ->values();
 
+        $totalPermissions = $allNamesWithCount->count();
+        $usedPermissions = $allNamesWithCount->filter(fn (Permission $p): bool => (int) $p->roles_count > 0)->count();
+
         return Inertia::render('settings/permissions/index', [
             'permissions' => $permissions,
+            'allPermissions' => $allPermissions,
             'filters' => [
                 'search' => $search,
                 'group' => $group,
                 'sort' => $sort,
             ],
             'groups' => $groups,
+            'stats' => [
+                'total' => $totalPermissions,
+                'groups' => $groups->count(),
+                'used' => $usedPermissions,
+                'unused' => max(0, $totalPermissions - $usedPermissions),
+            ],
         ]);
     }
 

@@ -418,9 +418,10 @@ it('denies access for users without employee.read', function () {
     $this->actingAs($user)->get('/hq/employees')->assertForbidden();
 });
 
-it('denies the employee sync without employee.read', function () {
+it('denies the employee sync without employee.update', function () {
     initTenant('hq');
     $user = createUser(['tenant_id' => $this->hq->id]);
+    $user->givePermissionTo('employee.read');
 
     $this->actingAs($user)->post('/hq/employees/sync')->assertForbidden();
 });

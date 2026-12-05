@@ -28,7 +28,7 @@ class UpdatePermissionRequest extends FormRequest
                 'required',
                 'string',
                 'max:255',
-                'regex:/^[a-z0-9]+(\.[a-z0-9]+)+$/',
+                'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.[a-z0-9]+(?:-[a-z0-9]+)*)+$/',
                 Rule::unique('permissions', 'name')
                     ->where('guard_name', 'web')
                     ->ignore($this->route('permission')),

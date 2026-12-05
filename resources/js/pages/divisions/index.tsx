@@ -35,6 +35,7 @@ type FlashProps = InertiaConfig['sharedPageProps'] & {
 /** Primary action of this page, rendered in the shell's heading band. */
 function DivisionActions() {
     const tenant = useRequiredTenant('divisions.index');
+    const { auth } = usePage<FlashProps>().props;
     const [syncing, setSyncing] = useState(false);
 
     const runSync = useCallback(() => {
@@ -49,6 +50,10 @@ function DivisionActions() {
             },
         );
     }, [tenant, syncing]);
+
+    if (!auth?.can?.['division.update']) {
+        return null;
+    }
 
     return (
         <div className="flex items-center gap-2">

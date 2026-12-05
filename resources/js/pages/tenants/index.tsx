@@ -83,7 +83,7 @@ function StatusBadge({ active }: { active: boolean }) {
 
 function SyncButton() {
     const [syncing, setSyncing] = useState(false);
-    const { tenants } = usePage<PageProps>().props;
+    const { tenants, auth } = usePage<PageProps & InertiaConfig['sharedPageProps']>().props;
 
     const runSync = useCallback(() => {
         if (syncing) return;
@@ -97,6 +97,10 @@ function SyncButton() {
             },
         );
     }, [syncing]);
+
+    if (!(auth?.isSuperAdmin || auth?.can?.['tenant.update'])) {
+        return null;
+    }
 
     return (
         <Button onClick={runSync} disabled={syncing || tenants.total === 0}>

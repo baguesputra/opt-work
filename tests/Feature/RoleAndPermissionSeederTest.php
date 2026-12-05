@@ -111,3 +111,44 @@ it('fails loudly when auth.super_admin_email is empty', function () {
 
     (new RoleAndPermissionSeeder)->run();
 })->throws(RuntimeException::class);
+
+it('keeps viewer strictly read-only across all modules', function () {
+    (new RoleAndPermissionSeeder)->run();
+
+    $viewerPerms = Role::findByName('viewer')->permissions->pluck('name')->all();
+
+    expect($viewerPerms)->not->toBeEmpty();
+    foreach ($viewerPerms as $perm) {
+        expect($perm)->toEndWith('.read');
+    }
+});
+
+it('seeds new live permissions and omits retired phantom permissions', function () {
+    (new RoleAndPermissionSeeder)->run();
+
+    foreach (['position.read', 'position.update', 'employee.update', 'work-planning.approve', 'work-order.finalize'] as $live) {
+        expect(Permission::where('name', $live)->exists())->toBeTrue("Missing live permission {$live}");
+    }
+
+    foreach (['reports.read', 'work-order.view', 'work-data.read', 'work-data.update', 'division.create', 'division.delete', 'department.create', 'department.delete', 'tenant.create', 'tenant.delete', 'akun.create', 'akun.delete', 'work-data.create', 'work-data.delete', 'work-planning.create', 'work-planning.delete'] as $retired) {
+        expect(Permission::where('name', $retired)->exists())->toBeFalse("Retired permission {$retired} should not be seeded");
+    }
+});
+
+it('restricts role and permission management out of admin_tenant and grants schedule approval to executives', function () {
+    (new RoleAndPermissionSeeder)->run();
+
+    $adminTenantPerms = Role::findByName('admin_tenant')->permissions->pluck('name')->all();
+    foreach ($adminTenantPerms as $perm) {
+        expect($perm)->not->toStartWith('role.')
+            ->and($perm)->not->toStartWith('permission.');
+    }
+
+    expect(Role::findByName('general_manager')->hasPermissionTo('work-planning.approve'))->toBeTrue()
+        ->and(Role::findByName('deputy_general_manager')->hasPermissionTo('work-planning.approve'))->toBeTrue()
+        ->and(Role::findByName('general_manager')->hasPermissionTo('work-order.extend-approve'))->toBeTrue()
+        ->and(Role::findByName('deputy_general_manager')->hasPermissionTo('work-order.extend-approve'))->toBeTrue()
+        ->and(Role::findByName('hod')->hasPermissionTo('work-order.finalize'))->toBeTrue()
+        ->and(Role::findByName('admin_tenant')->hasPermissionTo('work-order.finalize'))->toBeTrue()
+        ->and(Role::findByName('karyawan')->hasPermissionTo('work-order.finalize'))->toBeFalse();
+});

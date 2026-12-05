@@ -456,7 +456,12 @@ function useEmployeeSync() {
  * own sync state and call.
  */
 function EmployeeActions() {
+    const { auth } = usePage<FlashProps>().props;
     const { syncing, runSync } = useEmployeeSync();
+
+    if (!auth?.can?.['employee.update']) {
+        return null;
+    }
 
     return (
         <div className="flex items-center gap-2">
@@ -721,6 +726,7 @@ export default function Employees({
     const { flash, auth } = usePage<FlashProps>().props;
     const tenant = useRequiredTenant("employees.index");
     const canBan = auth?.isSuperAdmin ?? false;
+    const canSync = Boolean(auth?.can?.["employee.update"]);
 
     const [searchTerm, setSearchTerm] = useState(filters.search);
     const [appliedFilters, setAppliedFilters] = useState<Filters>(filters);
@@ -1154,24 +1160,26 @@ export default function Employees({
                                     ? "Coba kata kunci lain atau reset filter."
                                     : "Sinkronkan data dari Optigate untuk menampilkan daftar karyawan."}
                             </p>
-                            <div className="mt-4 flex justify-center">
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={
-                                        hasActiveFilters
-                                            ? clearFilters
-                                            : runSync
-                                    }
-                                    className="h-10"
-                                >
-                                    {hasActiveFilters
-                                        ? "Reset filter"
-                                        : syncing
-                                          ? "Menyinkronkan…"
-                                          : "Sinkronkan"}
-                                </Button>
-                            </div>
+                            {(hasActiveFilters || canSync) && (
+                                <div className="mt-4 flex justify-center">
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={
+                                            hasActiveFilters
+                                                ? clearFilters
+                                                : runSync
+                                        }
+                                        className="h-10"
+                                    >
+                                        {hasActiveFilters
+                                            ? "Reset filter"
+                                            : syncing
+                                              ? "Menyinkronkan…"
+                                              : "Sinkronkan"}
+                                    </Button>
+                                </div>
+                            )}
                         </div>
                     ) : (
                         employeesData.map((employee) => (
@@ -1371,26 +1379,28 @@ export default function Employees({
                                                         menampilkan daftar
                                                         karyawan.
                                                     </p>
-                                                    <div className="mt-4 flex flex-wrap justify-center gap-2">
-                                                        <Button
-                                                            variant="outline"
-                                                            size="sm"
-                                                            disabled={syncing}
-                                                            onClick={runSync}
-                                                        >
-                                                            <RefreshCw
-                                                                aria-hidden
-                                                                className={cn(
-                                                                    "mr-1.5",
-                                                                    syncing &&
-                                                                        "animate-spin",
-                                                                )}
-                                                            />
-                                                            {syncing
-                                                                ? "Menyinkronkan…"
-                                                                : "Sinkronkan"}
-                                                        </Button>
-                                                    </div>
+                                                    {canSync && (
+                                                        <div className="mt-4 flex flex-wrap justify-center gap-2">
+                                                            <Button
+                                                                variant="outline"
+                                                                size="sm"
+                                                                disabled={syncing}
+                                                                onClick={runSync}
+                                                            >
+                                                                <RefreshCw
+                                                                    aria-hidden
+                                                                    className={cn(
+                                                                        "mr-1.5",
+                                                                        syncing &&
+                                                                            "animate-spin",
+                                                                    )}
+                                                                />
+                                                                {syncing
+                                                                    ? "Menyinkronkan…"
+                                                                    : "Sinkronkan"}
+                                                            </Button>
+                                                        </div>
+                                                    )}
                                                 </>
                                             )}
                                         </div>

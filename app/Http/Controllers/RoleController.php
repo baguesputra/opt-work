@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Role\StoreRoleRequest;
 use App\Http\Requests\Role\UpdateRoleRequest;
 use App\Models\Role;
+use App\Models\User;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -23,6 +25,8 @@ use Spatie\Permission\Models\Permission;
  */
 class RoleController extends Controller
 {
+    private const PROTECTED_SELF_PERMISSIONS = ['role.read', 'role.update'];
+
     public function index(Request $request): Response
     {
         Gate::authorize('role.read');
@@ -34,7 +38,7 @@ class RoleController extends Controller
             'name' => ['name', 'asc'],
             '-name' => ['name', 'desc'],
             'users' => ['users_count', 'desc'],
-            default => ['created_at', 'desc'],
+            default => ['is_system', 'desc'],
         };
 
         $roles = Role::query()
@@ -42,8 +46,11 @@ class RoleController extends Controller
             ->withCount('users')
             ->when($search !== '', fn (Builder $query) => $query->where('name', 'like', '%'.addcslashes($search, '%_\\').'%'))
             ->orderBy($sortColumn, $sortDirection)
-            ->paginate(min($request->integer('per_page', 10), 100))
+            ->orderBy('name')
+            ->paginate(min($request->integer('per_page', 50), 100))
             ->withQueryString();
+
+        $permissionGroups = $this->permissionGroups();
 
         return Inertia::render('roles/index', [
             'roles' => $roles,
@@ -51,7 +58,20 @@ class RoleController extends Controller
                 'search' => $search,
                 'sort' => $sort,
             ],
-            'permissionGroups' => $this->permissionGroups(),
+            'permissionGroups' => $permissionGroups,
+            'authRoles' => $request->user()->getRoleNames()->values()->all(),
+            'protectedPermissions' => self::PROTECTED_SELF_PERMISSIONS,
+            'stats' => [
+                'totalRoles' => Role::query()->where('guard_name', 'web')->count(),
+                'systemRoles' => Role::query()->where('guard_name', 'web')->where('is_system', true)->count(),
+                'customRoles' => Role::query()->where('guard_name', 'web')->where('is_system', false)->count(),
+                'totalPermissions' => Permission::query()->where('guard_name', 'web')->count(),
+                'totalGroups' => count($permissionGroups),
+                'assignedUsers' => (int) DB::table('model_has_roles')
+                    ->where('model_type', User::class)
+                    ->distinct('model_id')
+                    ->count('model_id'),
+            ],
         ]);
     }
 
@@ -78,10 +98,22 @@ class RoleController extends Controller
             return back()->withErrors(['name' => 'Peran sistem tidak dapat diubah namanya.']);
         }
 
+        $permissions = $request->validated('permissions');
+
+        if ($permissions !== null) {
+            if ($role->name === 'super_admin') {
+                return back()->withErrors(['permissions' => 'Izin super_admin tidak dapat diubah karena peran ini melewati semua gate.']);
+            }
+
+            if ($lockoutError = $this->selfLockoutMessage($request, $role, $permissions)) {
+                return back()->withErrors(['permissions' => $lockoutError]);
+            }
+        }
+
         $role->update(['name' => $name]);
 
-        if ($request->validated('permissions') !== null) {
-            $role->syncPermissions($request->validated('permissions'));
+        if ($permissions !== null) {
+            $role->syncPermissions($permissions);
         }
 
         return back();
@@ -119,9 +151,41 @@ class RoleController extends Controller
             return back()->withErrors(['permissions' => 'Izin super_admin tidak dapat diubah karena peran ini melewati semua gate.']);
         }
 
+        if ($lockoutError = $this->selfLockoutMessage($request, $role, $validated['permissions'])) {
+            return back()->withErrors(['permissions' => $lockoutError]);
+        }
+
         $role->syncPermissions($validated['permissions']);
 
         return back();
+    }
+
+    /**
+     * Prevent a non-super-admin from locking themselves out of Hak Akses by
+     * revoking role.read or role.update from a role they currently hold.
+     *
+     * @param  list<string>  $incomingPermissions
+     */
+    private function selfLockoutMessage(Request $request, Role $role, array $incomingPermissions): ?string
+    {
+        $user = $request->user();
+
+        if ($user === null || $user->isSuperAdmin() || ! $user->hasRole($role->name)) {
+            return null;
+        }
+
+        $currentlyHeldProtected = $role->permissions()
+            ->whereIn('name', self::PROTECTED_SELF_PERMISSIONS)
+            ->pluck('name')
+            ->all();
+
+        $revoked = array_diff($currentlyHeldProtected, $incomingPermissions);
+
+        if ($revoked === []) {
+            return null;
+        }
+
+        return 'Tidak dapat mencabut izin '.implode(', ', $revoked).' dari peran yang sedang Anda gunakan.';
     }
 
     /**
