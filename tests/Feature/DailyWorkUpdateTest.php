@@ -3,13 +3,13 @@
 use App\Models\DailyWork;
 use App\Models\Employee;
 use App\Models\Tenant;
-use App\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Seeders\RoleAndPermissionSeeder;
 
 /**
- * Task 2 — FR-5.4: karyawan mengubah status (belum/proses/selesai) dan
- * lokasi item Daily Work miliknya sendiri; transisi done mengisi done_at;
- * item milik karyawan lain ditolak 403.
+ * FR-5.4: karyawan mengubah status dan lokasi item Daily Work miliknya
+ * untuk hari ini (atau kemarin < 09:00 WITA); transisi done mengisi
+ * done_at & submitted_at; tanggal masa depan/lama terkunci oleh date-lock.
  */
 beforeEach(function () {
     (new RoleAndPermissionSeeder)->run();
@@ -26,9 +26,10 @@ afterEach(function () {
 });
 
 /**
- * @return array{0: DailyWork, 1: User, 2: Employee}
+ * @param  array<string, mixed>  $overrides
+ * @return array{0: DailyWork, 1: \App\Models\User, 2: Employee}
  */
-function makeOwnedDailyWork(): array
+function makeOwnedDailyWork(array $overrides = []): array
 {
     $tenantId = Tenant::where('code', 'hq')->first()->getKey();
     $employee = Employee::factory()->create(['tenant_id' => $tenantId]);
@@ -36,18 +37,15 @@ function makeOwnedDailyWork(): array
     $user->givePermissionTo('daily-work.read');
     $user->givePermissionTo('daily-work.update');
 
-    $dailyWork = DailyWork::factory()->create([
+    $dailyWork = DailyWork::factory()->create(array_merge([
         'employee_id' => $employee->getKey(),
-        // Selalu di masa depan — redirect menghilangkan ?date= bila tanggal
-        // item == hari ini (perilaku controller), jadi tanggal literal yang
-        // dekat "hari ini" membuat test pecah saat kalender mencapainya.
-        'work_date' => '2100-01-01',
-    ]);
+        'work_date' => CarbonImmutable::today(config('app.timezone', 'Asia/Makassar'))->toDateString(),
+    ], $overrides));
 
     return [$dailyWork, $user, $employee];
 }
 
-it('lets the owner update status and location of their own item', function () {
+it('lets the owner update status and location of today item', function () {
     [$dailyWork, $user] = makeOwnedDailyWork();
 
     $this->actingAs($user)
@@ -56,29 +54,77 @@ it('lets the owner update status and location of their own item', function () {
             'status' => 'in_progress',
             'location' => 'Ruang Server Lt. 3',
         ])
-        // Redirect balik ke daftar tanggal item itu (bukan hari ini),
-        // supaya konteks daftar tanggal D yang sedang dibuka tetap.
-        ->assertRedirect('/hq/daily-work?date=2100-01-01');
+        ->assertRedirect('/hq/daily-work');
 
     $dailyWork->refresh();
     expect($dailyWork->status)->toBe('in_progress')
         ->and($dailyWork->location)->toBe('Ruang Server Lt. 3');
 });
 
-it('fills done_at when the item moves to done', function () {
-    [$dailyWork, $user] = makeOwnedDailyWork();
+it('redirects back with date query when updating yesterday item before 09:00 WITA', function () {
+    $tz = config('app.timezone', 'Asia/Makassar');
+    $now = CarbonImmutable::parse('2026-12-05 08:30:00', $tz);
+    $this->travelTo($now);
 
-    $this->actingAs($user)->patch("/hq/daily-work/{$dailyWork->getKey()}", [
+    $yesterday = $now->subDay()->toDateString();
+    [$dailyWork, $user] = makeOwnedDailyWork(['work_date' => $yesterday]);
+
+    $this->actingAs($user)
+        ->from('/hq/daily-work?date='.$yesterday)
+        ->patch("/hq/daily-work/{$dailyWork->getKey()}", [
+            'status' => 'in_progress',
+            'location' => 'Basement 1',
+        ])
+        ->assertRedirect('/hq/daily-work?date='.$yesterday);
+});
+
+it('moves item to submitted when done with require_verification=true and verified when false', function () {
+    [$needsVerify, $user] = makeOwnedDailyWork(['require_verification' => true]);
+
+    $this->actingAs($user)->patch("/hq/daily-work/{$needsVerify->getKey()}", [
         'status' => 'done',
     ])->assertRedirect();
 
-    $dailyWork->refresh();
-    expect($dailyWork->status)->toBe('done')
-        ->and($dailyWork->done_at)->not->toBeNull();
+    $needsVerify->refresh();
+    expect($needsVerify->status)->toBe(DailyWork::STATUS_SUBMITTED)
+        ->and($needsVerify->done_at)->not->toBeNull()
+        ->and($needsVerify->submitted_at)->not->toBeNull()
+        ->and($needsVerify->verified_at)->toBeNull();
+
+    $autoApprove = DailyWork::factory()->create([
+        'employee_id' => $user->employee_id,
+        'work_date' => CarbonImmutable::today(config('app.timezone', 'Asia/Makassar'))->toDateString(),
+        'require_verification' => false,
+    ]);
+
+    $this->actingAs($user)->patch("/hq/daily-work/{$autoApprove->getKey()}", [
+        'status' => 'done',
+    ])->assertRedirect();
+
+    $autoApprove->refresh();
+    expect($autoApprove->status)->toBe(DailyWork::STATUS_VERIFIED)
+        ->and($autoApprove->verified_at)->not->toBeNull();
+});
+
+it('rejects updating future or stale past items via date lock', function () {
+    [$futureItem, $user] = makeOwnedDailyWork(['work_date' => '2100-01-01']);
+
+    $this->actingAs($user)
+        ->patch("/hq/daily-work/{$futureItem->getKey()}", ['status' => 'done'])
+        ->assertSessionHasErrors('work_date');
+
+    $oldItem = DailyWork::factory()->create([
+        'employee_id' => $user->employee_id,
+        'work_date' => CarbonImmutable::today(config('app.timezone', 'Asia/Makassar'))->subDays(5)->toDateString(),
+    ]);
+
+    $this->actingAs($user)
+        ->patch("/hq/daily-work/{$oldItem->getKey()}", ['status' => 'done'])
+        ->assertSessionHasErrors('work_date');
 });
 
 it('rejects updating an item owned by another employee with 403', function () {
-    [$dailyWork, $user] = makeOwnedDailyWork();
+    [$dailyWork] = makeOwnedDailyWork();
 
     $tenantId = Tenant::where('code', 'hq')->first()->getKey();
     $otherEmployee = Employee::factory()->create(['tenant_id' => $tenantId]);
@@ -93,12 +139,11 @@ it('rejects updating an item owned by another employee with 403', function () {
 it('rejects a user without daily-work update permission with 403', function () {
     $tenantId = Tenant::where('code', 'hq')->first()->getKey();
     $employee = Employee::factory()->create(['tenant_id' => $tenantId]);
-    // Pemilik item tapi TANPA izin daily-work.update.
     $user = createUser(['tenant_id' => $tenantId, 'employee_id' => $employee->getKey()]);
 
     $dailyWork = DailyWork::factory()->create([
         'employee_id' => $employee->getKey(),
-        'work_date' => '2026-10-26',
+        'work_date' => CarbonImmutable::today()->toDateString(),
     ]);
 
     $this->actingAs($user)
