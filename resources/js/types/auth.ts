@@ -24,6 +24,7 @@ export type Auth = {
      * survive the Gate bypass.
      */
     can?: {
+        'dashboard.read': boolean;
         'role.read': boolean;
         'role.create': boolean;
         'role.update': boolean;
@@ -38,6 +39,20 @@ export type Auth = {
         'whatsapp.update': boolean;
         'gate.read': boolean;
         'gate.update': boolean;
+        'department.read': boolean;
+        'department.update': boolean;
+        'division.read': boolean;
+        'division.update': boolean;
+        'position.read': boolean;
+        'position.update': boolean;
+        'employee.read': boolean;
+        'employee.update': boolean;
+        'tenant.read': boolean;
+        'tenant.update': boolean;
+        'work-order.read': boolean;
+        'work-order.create': boolean;
+        'work-order.update': boolean;
+        'work-order.delete': boolean;
         'work-order.review': boolean;
         'work-order.assign': boolean;
         'work-order.submit': boolean;
@@ -45,8 +60,10 @@ export type Auth = {
         'work-order.extend': boolean;
         'work-order.extend-approve': boolean;
         'work-order.approve-request': boolean;
-        'work-data.read': boolean;
-        'work-data.update': boolean;
+        'work-order.finalize': boolean;
+        'work-planning.read': boolean;
+        'work-planning.update': boolean;
+        'work-planning.approve': boolean;
         'daily-work.read': boolean;
         'daily-work.update': boolean;
         'daily-work.create': boolean;

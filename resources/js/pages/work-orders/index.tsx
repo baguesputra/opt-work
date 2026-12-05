@@ -1,17 +1,23 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import type { InertiaConfig } from '@inertiajs/core';
 import {
     Calendar,
+    CalendarClock,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
     ClipboardList,
     Clock,
+    Database,
+    FileCheck2,
     FilterX,
     Hammer,
+    Hourglass,
+    Lock,
     Plus,
     Search,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
 import { StatusBadge, type WoStatus } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
@@ -37,6 +43,17 @@ import { create, index, show } from '@/routes/work-orders';
 
 type DeadlineState = 'on_track' | 'due_soon' | 'overdue' | 'escalated';
 
+type WorkDataSummary = {
+    id: string;
+    no_kerja: string;
+    tgl_mulai_aktual: string | null;
+    tgl_selesai_aktual: string | null;
+    jam_pengerjaan: string | null;
+    finalized_at: string | null;
+    pic_lead_name: string | null;
+    pekerja: string[];
+};
+
 type WorkOrder = {
     id: string;
     nomor_wo: string;
@@ -48,10 +65,12 @@ type WorkOrder = {
     scheduled_date: string | null;
     deadline_date: string | null;
     created_at: string;
+    updated_at?: string | null;
     requester: { id: string; name: string } | null;
     target_department: { id: string; nama_department: string | null } | null;
     deadline_state: DeadlineState;
     deadline_label: string;
+    work_data?: WorkDataSummary | null;
 };
 
 type PaginatedData = {
@@ -63,9 +82,44 @@ type PaginatedData = {
     to?: number | null;
 };
 
-type PageProps = {
-    workOrders: PaginatedData;
+type Filters = {
+    search?: string;
+    department_id?: string | null;
+    status?: string | null;
+    category?: string | null;
+    from?: string | null;
+    to?: string | null;
+    post_mortem?: 'pending' | 'finalized' | null;
 };
+
+type DepartmentOption = { id: string; nama_department: string | null };
+
+type PageProps = InertiaConfig['sharedPageProps'] & {
+    workOrders: PaginatedData;
+    tab?: 'all' | 'archive';
+    filters?: Filters;
+    departments?: DepartmentOption[];
+    tabCounts?: {
+        all: number;
+        archive: number;
+        pendingPostMortem: number;
+    };
+    archiveStats?: {
+        totalClosed: number;
+        finalizedCount: number;
+        pendingCount: number;
+        avgHours: number | null;
+    };
+};
+
+const formatDateId = (value: string | null | undefined): string =>
+    value
+        ? new Date(value).toLocaleDateString('id-ID', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+          })
+        : '—';
 
 /** Escalation chip rendered on overdue/escalated rows. */
 function EscalationChip({ state }: { state: DeadlineState }) {
@@ -76,15 +130,18 @@ function EscalationChip({ state }: { state: DeadlineState }) {
         on_track: null,
         due_soon: {
             label: 'H+3',
-            className: 'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
+            className:
+                'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
         },
         overdue: {
             label: 'H+5',
-            className: 'bg-danger-subtle text-danger border-red-200 dark:border-red-500/30',
+            className:
+                'bg-danger-subtle text-danger border-red-200 dark:border-red-500/30',
         },
         escalated: {
             label: 'H+6 · Eskalasi',
-            className: 'bg-danger-subtle text-danger border-red-300 dark:border-red-500/40',
+            className:
+                'bg-danger-subtle text-danger border-red-300 dark:border-red-500/40',
         },
     };
 
@@ -106,6 +163,11 @@ function EscalationChip({ state }: { state: DeadlineState }) {
 /** Primary action of this page, rendered in the shell's heading band. */
 function WorkOrderActions() {
     const tenant = useRequiredTenant('work-orders.create');
+    const { auth } = usePage<InertiaConfig['sharedPageProps']>().props;
+
+    if (!auth?.can?.['work-order.create']) {
+        return null;
+    }
 
     return (
         <Button asChild size="default" className="h-9.5">
@@ -121,7 +183,7 @@ WorkOrders.layout = {
     breadcrumbs: [{ title: 'Work Order' }],
     title: 'Work Order',
     description:
-        'Work Order yang Anda buat dan yang ditujukan ke department Anda',
+        'Pengajuan, pemantauan pengerjaan aktif, serta arsip & analitik post-mortem',
     actions: WorkOrderActions,
 };
 
@@ -155,7 +217,7 @@ function StatCard({
     iconWrap,
 }: {
     label: string;
-    value: number;
+    value: string | number;
     icon: React.ReactNode;
     iconWrap: string;
 }) {
@@ -184,21 +246,27 @@ function StatCard({
 function WorkOrderMobileCard({
     workOrder,
     tenant,
+    archiveMode = false,
 }: {
     workOrder: WorkOrder;
     tenant: string;
+    archiveMode?: boolean;
 }) {
     const isEscalated =
         workOrder.deadline_state === 'overdue' ||
         workOrder.deadline_state === 'escalated';
+    const isFinalized = Boolean(workOrder.work_data?.finalized_at);
+    const targetUrl = archiveMode
+        ? `${show({ tenant, workOrder: workOrder.id }).url}#post-mortem`
+        : show({ tenant, workOrder: workOrder.id }).url;
 
     return (
         <Link
-            href={show({ tenant, workOrder: workOrder.id })}
+            href={targetUrl}
             className="relative block overflow-hidden rounded-xl border border-border bg-card p-4 pl-5 shadow-card transition-[border-color,background-color] duration-150 hover:border-border-strong hover:bg-slate-50/40 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
         >
             <DeadlineRail
-                state={workOrder.deadline_state}
+                state={archiveMode ? 'on_track' : workOrder.deadline_state}
                 label={workOrder.deadline_label}
             />
 
@@ -206,7 +274,30 @@ function WorkOrderMobileCard({
                 <span className="font-mono text-xs font-semibold text-brand-deep dark:text-brand-strong">
                     {workOrder.nomor_wo}
                 </span>
-                <EscalationChip state={workOrder.deadline_state} />
+                {archiveMode ? (
+                    <span
+                        className={cn(
+                            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                            isFinalized
+                                ? 'border-success/30 bg-success-subtle text-success-ink'
+                                : 'border-warning/30 bg-warning-subtle text-warning-ink',
+                        )}
+                    >
+                        {isFinalized ? (
+                            <>
+                                <Lock aria-hidden className="size-2.5" />
+                                Post-Mortem Terkunci
+                            </>
+                        ) : (
+                            <>
+                                <Hourglass aria-hidden className="size-2.5" />
+                                Menunggu Analitik
+                            </>
+                        )}
+                    </span>
+                ) : (
+                    <EscalationChip state={workOrder.deadline_state} />
+                )}
             </div>
 
             <h3 className="mt-1.5 truncate text-sm font-semibold text-ink">
@@ -225,24 +316,21 @@ function WorkOrderMobileCard({
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs text-ink-muted">
                 <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                     <Calendar aria-hidden className="size-3.5 text-ink-subtle" />
-                    {workOrder.deadline_date
-                        ? new Date(workOrder.deadline_date).toLocaleDateString(
-                              'id-ID',
-                              {
-                                  day: 'numeric',
-                                  month: 'short',
-                                  year: 'numeric',
-                              },
-                          )
-                        : '—'}
+                    {archiveMode
+                        ? formatDateId(workOrder.work_data?.tgl_selesai_aktual)
+                        : formatDateId(workOrder.deadline_date)}
                 </span>
                 <span
                     className={cn(
                         'font-medium',
-                        isEscalated ? 'text-danger' : 'text-ink-subtle',
+                        !archiveMode && isEscalated
+                            ? 'text-danger'
+                            : 'text-ink-subtle',
                     )}
                 >
-                    {workOrder.deadline_label}
+                    {archiveMode
+                        ? `${workOrder.work_data?.jam_pengerjaan ?? '—'} jam`
+                        : workOrder.deadline_label}
                 </span>
             </div>
         </Link>
@@ -272,109 +360,125 @@ const CATEGORY_OPTIONS: { value: string; label: string }[] = [
     { value: 'owner', label: 'Urgent · Owner' },
 ];
 
-export default function WorkOrders({ workOrders }: PageProps) {
+export default function WorkOrders({
+    workOrders,
+    tab = 'all',
+    filters = {},
+    departments = [],
+    tabCounts,
+    archiveStats,
+    auth,
+}: PageProps) {
     const tenant = useRequiredTenant('work-orders.index');
-    const initialSearch =
-        typeof window !== 'undefined'
-            ? (new URLSearchParams(window.location.search).get('search') ?? '')
-            : '';
+    const isArchiveTab = tab === 'archive';
+    const canFinalize = Boolean(auth?.can?.['work-order.finalize']);
 
-    const [search, setSearch] = useState(initialSearch);
-    const [statusFilter, setStatusFilter] = useState('__all__');
-    const [categoryFilter, setCategoryFilter] = useState('__all__');
-    const [departmentFilter, setDepartmentFilter] = useState('__all__');
+    const [search, setSearch] = useState(filters.search ?? '');
     const isInitialMount = useRef(true);
 
     const data = workOrders.data;
 
-    // Server-side search sync (matches WorkOrderController::index `search` validation)
+    useEffect(() => {
+        setSearch(filters.search ?? '');
+    }, [filters.search, tab]);
+
+    const buildQuery = (overrides: Record<string, string | null | undefined>) => {
+        const merged: Record<string, string | null | undefined> = {
+            tab: isArchiveTab ? 'archive' : undefined,
+            search: filters.search || undefined,
+            department_id: filters.department_id || undefined,
+            status: isArchiveTab ? undefined : filters.status || undefined,
+            category: isArchiveTab ? undefined : filters.category || undefined,
+            from: isArchiveTab ? filters.from || undefined : undefined,
+            to: isArchiveTab ? filters.to || undefined : undefined,
+            post_mortem: isArchiveTab
+                ? filters.post_mortem || undefined
+                : undefined,
+            ...overrides,
+        };
+
+        const cleaned: Record<string, string> = {};
+        for (const [key, value] of Object.entries(merged)) {
+            if (value !== null && value !== undefined && value !== '') {
+                cleaned[key] = value;
+            }
+        }
+        return cleaned;
+    };
+
+    const navigateWithQuery = (
+        overrides: Record<string, string | null | undefined>,
+        replace = false,
+    ) => {
+        router.get(index({ tenant }), buildQuery(overrides), {
+            preserveState: true,
+            preserveScroll: true,
+            replace,
+        });
+    };
+
     useEffect(() => {
         if (isInitialMount.current) {
             isInitialMount.current = false;
             return;
         }
+        const trimmed = search.trim();
+        if (trimmed === (filters.search ?? '').trim()) {
+            return;
+        }
         const timer = window.setTimeout(() => {
-            const params: Record<string, string> = {};
-            if (search.trim() !== '') {
-                params.search = search.trim();
-            }
-            router.get(index({ tenant }), params, {
-                preserveState: true,
-                preserveScroll: true,
-                replace: true,
-            });
+            navigateWithQuery({ search: trimmed || null, page: null }, true);
         }, 320);
 
         return () => window.clearTimeout(timer);
-    }, [search, tenant]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [search, tenant, isArchiveTab]);
 
-    const departmentOptions = useMemo(() => {
-        const names = data
-            .map((w) => w.target_department?.nama_department)
-            .filter((v): v is string => Boolean(v));
-        return Array.from(new Set(names)).sort((a, b) => a.localeCompare(b));
-    }, [data]);
+    const switchTab = (nextTab: 'all' | 'archive') => {
+        if (nextTab === tab) return;
+        router.get(
+            index({ tenant }),
+            nextTab === 'archive' ? { tab: 'archive' } : {},
+            { preserveState: false, preserveScroll: true },
+        );
+    };
 
-    const filteredRows = useMemo(() => {
-        return data.filter((w) => {
-            if (statusFilter !== '__all__' && w.status !== statusFilter) {
-                return false;
-            }
-            if (categoryFilter !== '__all__' && w.category !== categoryFilter) {
-                return false;
-            }
-            if (
-                departmentFilter !== '__all__' &&
-                w.target_department?.nama_department !== departmentFilter
-            ) {
-                return false;
-            }
-            return true;
-        });
-    }, [data, statusFilter, categoryFilter, departmentFilter]);
+    const statsAll = {
+        total: tabCounts?.all ?? workOrders.total ?? data.length,
+        completed:
+            tabCounts?.archive ??
+            data.filter((w) => w.status === 'closed').length,
+        inProgress: data.filter((w) => w.status === 'in_progress').length,
+        pending: data.filter(
+            (w) =>
+                w.status !== 'closed' &&
+                w.status !== 'cancelled' &&
+                w.status !== 'revision' &&
+                w.status !== 'in_progress',
+        ).length,
+    };
 
-    const stats = useMemo(
-        () => ({
-            total: workOrders.total ?? data.length,
-            completed: data.filter((w) => w.status === 'closed').length,
-            inProgress: data.filter((w) => w.status === 'in_progress').length,
-            pending: data.filter(
-                (w) =>
-                    w.status !== 'closed' &&
-                    w.status !== 'cancelled' &&
-                    w.status !== 'revision' &&
-                    w.status !== 'in_progress',
-            ).length,
-        }),
-        [data, workOrders.total],
+    const hasActiveFilters = Boolean(
+        (search && search.trim() !== '') ||
+            filters.department_id ||
+            filters.status ||
+            filters.category ||
+            filters.from ||
+            filters.to ||
+            filters.post_mortem,
     );
-
-    const hasActiveFilters =
-        search.trim() !== '' ||
-        statusFilter !== '__all__' ||
-        categoryFilter !== '__all__' ||
-        departmentFilter !== '__all__';
 
     const resetFilters = () => {
         setSearch('');
-        setStatusFilter('__all__');
-        setCategoryFilter('__all__');
-        setDepartmentFilter('__all__');
-        if (initialSearch !== '' || search.trim() !== '') {
-            router.get(
-                index({ tenant }),
-                {},
-                { preserveState: true, preserveScroll: true, replace: true },
-            );
-        }
+        router.get(
+            index({ tenant }),
+            isArchiveTab ? { tab: 'archive' } : {},
+            { preserveState: true, preserveScroll: true, replace: true },
+        );
     };
 
     const goToPage = (page: number) => {
-        const params: Record<string, string> = { page: String(page) };
-        if (search.trim() !== '') {
-            params.search = search.trim();
-        }
-        router.get(index({ tenant }), params, { preserveScroll: true });
+        navigateWithQuery({ page: String(page) });
     };
 
     const pages = Array.from(
@@ -384,38 +488,144 @@ export default function WorkOrders({ workOrders }: PageProps) {
 
     return (
         <>
-            <Head title="Work Order" />
+            <Head
+                title={
+                    isArchiveTab
+                        ? 'Arsip & Analitik — Work Order'
+                        : 'Work Order'
+                }
+            />
 
             <div className="space-y-5">
-                {/* Summary KPI Strip */}
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <StatCard
-                        label="Total Work Order"
-                        value={stats.total}
-                        icon={<ClipboardList className="size-4.5 text-brand" />}
-                        iconWrap="bg-brand-soft"
-                    />
-                    <StatCard
-                        label="Selesai (Halaman Ini)"
-                        value={stats.completed}
-                        icon={<CheckCircle2 className="size-4.5 text-success" />}
-                        iconWrap="bg-success-subtle"
-                    />
-                    <StatCard
-                        label="Dikerjakan"
-                        value={stats.inProgress}
-                        icon={<Hammer className="size-4.5 text-info" />}
-                        iconWrap="bg-info-subtle"
-                    />
-                    <StatCard
-                        label="Menunggu / Antrian"
-                        value={stats.pending}
-                        icon={<Clock className="size-4.5 text-warning" />}
-                        iconWrap="bg-warning-subtle"
-                    />
+                {/* 2-Tab Unified Bar: Operational Queue vs Archive & Post-Mortem */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-2 py-1.5 shadow-card">
+                    <nav
+                        aria-label="Tampilan Work Order"
+                        className="flex flex-wrap items-center gap-1"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => switchTab('all')}
+                            aria-current={!isArchiveTab ? 'page' : undefined}
+                            className={cn(
+                                'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors',
+                                !isArchiveTab
+                                    ? 'bg-brand-soft font-semibold text-brand-deep dark:text-brand-strong'
+                                    : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                            )}
+                        >
+                            <ClipboardList aria-hidden className="size-3.5" />
+                            <span>Daftar Work Order</span>
+                            {typeof tabCounts?.all === 'number' && (
+                                <span className="rounded-full bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums ring-1 ring-border">
+                                    {tabCounts.all}
+                                </span>
+                            )}
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={() => switchTab('archive')}
+                            aria-current={isArchiveTab ? 'page' : undefined}
+                            className={cn(
+                                'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors',
+                                isArchiveTab
+                                    ? 'bg-brand-soft font-semibold text-brand-deep dark:text-brand-strong'
+                                    : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                            )}
+                        >
+                            <Database aria-hidden className="size-3.5" />
+                            <span>Arsip &amp; Analitik (Selesai)</span>
+                            {typeof tabCounts?.archive === 'number' && (
+                                <span className="rounded-full bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums ring-1 ring-border">
+                                    {tabCounts.archive}
+                                </span>
+                            )}
+                            {(tabCounts?.pendingPostMortem ?? 0) > 0 && (
+                                <span
+                                    title="Menunggu pengisian analitik post-mortem"
+                                    className="rounded-full border border-warning/30 bg-warning-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning-ink tabular-nums"
+                                >
+                                    {tabCounts?.pendingPostMortem} pending
+                                </span>
+                            )}
+                        </button>
+                    </nav>
                 </div>
 
-                {/* Inline Filter Toolbar */}
+                {/* Summary KPI Strip */}
+                {isArchiveTab ? (
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <StatCard
+                            label="Total WO Selesai"
+                            value={archiveStats?.totalClosed ?? 0}
+                            icon={
+                                <CheckCircle2 className="size-4.5 text-success" />
+                            }
+                            iconWrap="bg-success-subtle"
+                        />
+                        <StatCard
+                            label="Rata-Rata Durasi"
+                            value={
+                                archiveStats?.avgHours !== null &&
+                                archiveStats?.avgHours !== undefined
+                                    ? `${archiveStats.avgHours} jam`
+                                    : '—'
+                            }
+                            icon={<Clock className="size-4.5 text-info" />}
+                            iconWrap="bg-info-subtle"
+                        />
+                        <StatCard
+                            label="Post-Mortem Terkunci"
+                            value={archiveStats?.finalizedCount ?? 0}
+                            icon={
+                                <FileCheck2 className="size-4.5 text-brand" />
+                            }
+                            iconWrap="bg-brand-soft"
+                        />
+                        <StatCard
+                            label="Menunggu Analitik"
+                            value={archiveStats?.pendingCount ?? 0}
+                            icon={
+                                <Hourglass className="size-4.5 text-warning" />
+                            }
+                            iconWrap="bg-warning-subtle"
+                        />
+                    </div>
+                ) : (
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                        <StatCard
+                            label="Total Work Order"
+                            value={statsAll.total}
+                            icon={
+                                <ClipboardList className="size-4.5 text-brand" />
+                            }
+                            iconWrap="bg-brand-soft"
+                        />
+                        <StatCard
+                            label="WO Selesai (Arsip)"
+                            value={statsAll.completed}
+                            icon={
+                                <CheckCircle2 className="size-4.5 text-success" />
+                            }
+                            iconWrap="bg-success-subtle"
+                        />
+                        <StatCard
+                            label="Dikerjakan (Halaman Ini)"
+                            value={statsAll.inProgress}
+                            icon={<Hammer className="size-4.5 text-info" />}
+                            iconWrap="bg-info-subtle"
+                        />
+                        <StatCard
+                            label="Menunggu / Antrian"
+                            value={statsAll.pending}
+                            icon={<Clock className="size-4.5 text-warning" />}
+                            iconWrap="bg-warning-subtle"
+                        />
+                    </div>
+                )}
+
+                {/* Filter Toolbar */}
                 <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-card lg:flex-row lg:items-center lg:justify-between">
                     <div className="relative w-full lg:max-w-sm">
                         <Search
@@ -426,64 +636,159 @@ export default function WorkOrders({ workOrders }: PageProps) {
                             type="search"
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
-                            placeholder="Cari nomor WO atau judul pekerjaan..."
+                            placeholder={
+                                isArchiveTab
+                                    ? 'Cari nomor WO atau judul arsip...'
+                                    : 'Cari nomor WO atau judul pekerjaan...'
+                            }
                             aria-label="Cari Work Order"
                             className="h-9 pl-9"
                         />
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5">
-                        <Select
-                            value={statusFilter}
-                            onValueChange={setStatusFilter}
-                        >
-                            <SelectTrigger className="h-9 w-[160px] text-xs">
-                                <SelectValue placeholder="Status" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {STATUS_OPTIONS.map((opt) => (
-                                    <SelectItem key={opt.value} value={opt.value}>
-                                        {opt.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-
-                        <Select
-                            value={categoryFilter}
-                            onValueChange={setCategoryFilter}
-                        >
-                            <SelectTrigger className="h-9 w-[165px] text-xs">
-                                <SelectValue placeholder="Kategori" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {CATEGORY_OPTIONS.map((opt) => (
-                                    <SelectItem key={opt.value} value={opt.value}>
-                                        {opt.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-
-                        {departmentOptions.length > 0 && (
+                        {departments.length > 0 && (
                             <Select
-                                value={departmentFilter}
-                                onValueChange={setDepartmentFilter}
+                                value={filters.department_id ?? '__all__'}
+                                onValueChange={(value) =>
+                                    navigateWithQuery({
+                                        department_id:
+                                            value === '__all__' ? null : value,
+                                        page: null,
+                                    })
+                                }
                             >
-                                <SelectTrigger className="h-9 w-[165px] text-xs">
+                                <SelectTrigger className="h-9 w-[170px] text-xs">
                                     <SelectValue placeholder="Departemen" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="__all__">
                                         Semua departemen
                                     </SelectItem>
-                                    {departmentOptions.map((deptName) => (
-                                        <SelectItem key={deptName} value={deptName}>
-                                            {deptName}
+                                    {departments.map((dept) => (
+                                        <SelectItem
+                                            key={dept.id}
+                                            value={dept.id}
+                                        >
+                                            {dept.nama_department ?? '—'}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
+                        )}
+
+                        {isArchiveTab ? (
+                            <>
+                                <Select
+                                    value={filters.post_mortem ?? '__all__'}
+                                    onValueChange={(value) =>
+                                        navigateWithQuery({
+                                            post_mortem:
+                                                value === '__all__'
+                                                    ? null
+                                                    : value,
+                                            page: null,
+                                        })
+                                    }
+                                >
+                                    <SelectTrigger className="h-9 w-[175px] text-xs">
+                                        <SelectValue placeholder="Status Analitik" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="__all__">
+                                            Semua status analitik
+                                        </SelectItem>
+                                        <SelectItem value="pending">
+                                            Menunggu analitik
+                                        </SelectItem>
+                                        <SelectItem value="finalized">
+                                            Terkunci (Final)
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+
+                                <Input
+                                    type="date"
+                                    aria-label="Tanggal selesai dari"
+                                    value={filters.from ?? ''}
+                                    onChange={(e) =>
+                                        navigateWithQuery({
+                                            from: e.target.value || null,
+                                            page: null,
+                                        })
+                                    }
+                                    className="h-9 w-[145px] text-xs"
+                                />
+
+                                <Input
+                                    type="date"
+                                    aria-label="Tanggal selesai sampai"
+                                    value={filters.to ?? ''}
+                                    onChange={(e) =>
+                                        navigateWithQuery({
+                                            to: e.target.value || null,
+                                            page: null,
+                                        })
+                                    }
+                                    className="h-9 w-[145px] text-xs"
+                                />
+                            </>
+                        ) : (
+                            <>
+                                <Select
+                                    value={filters.status ?? '__all__'}
+                                    onValueChange={(value) =>
+                                        navigateWithQuery({
+                                            status:
+                                                value === '__all__'
+                                                    ? null
+                                                    : value,
+                                            page: null,
+                                        })
+                                    }
+                                >
+                                    <SelectTrigger className="h-9 w-[160px] text-xs">
+                                        <SelectValue placeholder="Status" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {STATUS_OPTIONS.map((opt) => (
+                                            <SelectItem
+                                                key={opt.value}
+                                                value={opt.value}
+                                            >
+                                                {opt.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+
+                                <Select
+                                    value={filters.category ?? '__all__'}
+                                    onValueChange={(value) =>
+                                        navigateWithQuery({
+                                            category:
+                                                value === '__all__'
+                                                    ? null
+                                                    : value,
+                                            page: null,
+                                        })
+                                    }
+                                >
+                                    <SelectTrigger className="h-9 w-[165px] text-xs">
+                                        <SelectValue placeholder="Kategori" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {CATEGORY_OPTIONS.map((opt) => (
+                                            <SelectItem
+                                                key={opt.value}
+                                                value={opt.value}
+                                            >
+                                                {opt.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </>
                         )}
 
                         {hasActiveFilters && (
@@ -501,19 +806,27 @@ export default function WorkOrders({ workOrders }: PageProps) {
                     </div>
                 </div>
 
-                {/* Empty / Mobile Cards / Desktop Enterprise Data Table */}
-                {filteredRows.length === 0 ? (
+                {/* Empty / Mobile Cards / Desktop Table */}
+                {data.length === 0 ? (
                     <div className="rounded-xl border border-border bg-card px-6 py-14 text-center shadow-card">
-                        <ClipboardList className="mx-auto size-9 text-ink-subtle/60" />
+                        {isArchiveTab ? (
+                            <Database className="mx-auto size-9 text-ink-subtle/60" />
+                        ) : (
+                            <ClipboardList className="mx-auto size-9 text-ink-subtle/60" />
+                        )}
                         <p className="mt-3 text-sm font-semibold text-ink">
                             {hasActiveFilters
-                                ? 'Tidak ada Work Order yang cocok dengan filter.'
-                                : 'Belum ada Work Order.'}
+                                ? 'Tidak ada data yang cocok dengan filter.'
+                                : isArchiveTab
+                                  ? 'Belum ada arsip Work Order selesai.'
+                                  : 'Belum ada Work Order.'}
                         </p>
                         <p className="mt-1 text-xs text-ink-subtle">
                             {hasActiveFilters
                                 ? 'Coba ubah kata kunci pencarian atau reset filter aktif.'
-                                : 'Ajukan Work Order baru untuk memulai pencatatan pekerjaan.'}
+                                : isArchiveTab
+                                  ? 'Arsip otomatis terbentuk setiap kali Work Order diverifikasi selesai oleh HOD.'
+                                  : 'Ajukan Work Order baru untuk memulai pencatatan pekerjaan.'}
                         </p>
                         <div className="mt-5 flex justify-center gap-2">
                             {hasActiveFilters && (
@@ -525,154 +838,321 @@ export default function WorkOrders({ workOrders }: PageProps) {
                                     Reset Filter
                                 </Button>
                             )}
-                            <WorkOrderActions />
+                            {!isArchiveTab && <WorkOrderActions />}
                         </div>
                     </div>
                 ) : (
                     <>
                         {/* Mobile View (< md) */}
                         <div className="space-y-3 md:hidden">
-                            {filteredRows.map((workOrder) => (
+                            {data.map((workOrder) => (
                                 <WorkOrderMobileCard
                                     key={workOrder.id}
                                     workOrder={workOrder}
                                     tenant={tenant}
+                                    archiveMode={isArchiveTab}
                                 />
                             ))}
                         </div>
 
-                        {/* Desktop View (>= md): Unified Enterprise Data Table */}
+                        {/* Desktop View (>= md) */}
                         <div className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-card md:block">
-                            <Table>
-                                <TableHeader>
-                                    <TableRow>
-                                        <TableHead className="pl-5">No. WO</TableHead>
-                                        <TableHead>Kategori</TableHead>
-                                        <TableHead>Pekerjaan & Deskripsi</TableHead>
-                                        <TableHead>Departemen & Pemohon</TableHead>
-                                        <TableHead>Status</TableHead>
-                                        <TableHead>Tenggat / SLA</TableHead>
-                                        <TableHead className="pr-5 text-right">
-                                            Aksi
-                                        </TableHead>
-                                    </TableRow>
-                                </TableHeader>
-                                <TableBody>
-                                    {filteredRows.map((wo) => {
-                                        const isEscalated =
-                                            wo.deadline_state === 'overdue' ||
-                                            wo.deadline_state === 'escalated';
+                            {isArchiveTab ? (
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead className="pl-5">
+                                                No. WO
+                                            </TableHead>
+                                            <TableHead>
+                                                Pekerjaan &amp; Deskripsi
+                                            </TableHead>
+                                            <TableHead>
+                                                Departemen &amp; Pelaksana
+                                            </TableHead>
+                                            <TableHead>
+                                                Selesai &amp; Durasi
+                                            </TableHead>
+                                            <TableHead>Post-Mortem</TableHead>
+                                            <TableHead className="pr-5 text-right">
+                                                Aksi
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {data.map((wo) => {
+                                            const wd = wo.work_data;
+                                            const isFinalized = Boolean(
+                                                wd?.finalized_at,
+                                            );
+                                            const pekerjaList =
+                                                wd?.pekerja ?? [];
+                                            const detailUrl = `${show({ tenant, workOrder: wo.id }).url}#post-mortem`;
 
-                                        return (
-                                            <TableRow key={wo.id}>
-                                                <TableCell className="pl-5 whitespace-nowrap">
-                                                    <Link
-                                                        href={show({
-                                                            tenant,
-                                                            workOrder: wo.id,
-                                                        })}
-                                                        className="font-mono text-xs font-semibold text-brand-deep hover:text-brand hover:underline dark:text-brand-strong"
-                                                    >
-                                                        {wo.nomor_wo}
-                                                    </Link>
-                                                </TableCell>
+                                            return (
+                                                <TableRow key={wo.id}>
+                                                    <TableCell className="pl-5 whitespace-nowrap">
+                                                        <Link
+                                                            href={detailUrl}
+                                                            className="font-mono text-xs font-semibold text-brand-deep hover:text-brand hover:underline dark:text-brand-strong"
+                                                        >
+                                                            {wo.nomor_wo}
+                                                        </Link>
+                                                    </TableCell>
 
-                                                <TableCell className="whitespace-nowrap">
-                                                    <CategoryBadge category={wo.category} />
-                                                </TableCell>
+                                                    <TableCell className="max-w-[300px]">
+                                                        <Link
+                                                            href={detailUrl}
+                                                            className="block truncate font-semibold text-ink hover:text-brand"
+                                                            title={wo.title}
+                                                        >
+                                                            {wo.title}
+                                                        </Link>
+                                                        <p className="mt-0.5 truncate text-xs text-ink-subtle">
+                                                            {wo.description}
+                                                        </p>
+                                                    </TableCell>
 
-                                                <TableCell className="max-w-[300px]">
-                                                    <Link
-                                                        href={show({
-                                                            tenant,
-                                                            workOrder: wo.id,
-                                                        })}
-                                                        className="block truncate font-semibold text-ink hover:text-brand"
-                                                        title={wo.title}
-                                                    >
-                                                        {wo.title}
-                                                    </Link>
-                                                    <p className="mt-0.5 truncate text-xs text-ink-subtle">
-                                                        {wo.description}
-                                                    </p>
-                                                </TableCell>
-
-                                                <TableCell className="max-w-[200px]">
-                                                    <p className="truncate text-xs font-medium text-ink">
-                                                        {wo.target_department
-                                                            ?.nama_department ?? '—'}
-                                                    </p>
-                                                    <p className="mt-0.5 truncate text-[11px] text-ink-subtle">
-                                                        Pemohon:{' '}
-                                                        {wo.requester?.name ?? '—'}
-                                                    </p>
-                                                </TableCell>
-
-                                                <TableCell className="whitespace-nowrap">
-                                                    <StatusBadge
-                                                        status={wo.status}
-                                                        compact
-                                                    />
-                                                </TableCell>
-
-                                                <TableCell className="whitespace-nowrap">
-                                                    <div className="flex flex-col gap-0.5">
-                                                        <div className="flex items-center gap-1.5">
-                                                            <span
-                                                                className={cn(
-                                                                    'text-xs font-medium',
-                                                                    isEscalated
-                                                                        ? 'text-danger'
-                                                                        : 'text-ink',
-                                                                )}
-                                                            >
-                                                                {wo.deadline_label}
-                                                            </span>
-                                                            <EscalationChip
-                                                                state={
-                                                                    wo.deadline_state
-                                                                }
-                                                            />
-                                                        </div>
-                                                        <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                                                            {wo.deadline_date
-                                                                ? new Date(
-                                                                      wo.deadline_date,
-                                                                  ).toLocaleDateString(
-                                                                      'id-ID',
-                                                                      {
-                                                                          day: 'numeric',
-                                                                          month: 'short',
-                                                                          year: 'numeric',
-                                                                      },
+                                                    <TableCell className="max-w-[240px]">
+                                                        <p className="truncate text-xs font-medium text-ink">
+                                                            {wo
+                                                                .target_department
+                                                                ?.nama_department ??
+                                                                '—'}
+                                                        </p>
+                                                        <p className="mt-0.5 truncate text-[11px] text-ink-subtle">
+                                                            {pekerjaList.length >
+                                                            0
+                                                                ? pekerjaList.join(
+                                                                      ', ',
                                                                   )
-                                                                : '—'}
-                                                        </span>
-                                                    </div>
-                                                </TableCell>
+                                                                : (wo.requester
+                                                                      ?.name ??
+                                                                  '—')}
+                                                        </p>
+                                                    </TableCell>
 
-                                                <TableCell className="pr-5 text-right whitespace-nowrap">
-                                                    <Button
-                                                        asChild
-                                                        variant="outline"
-                                                        size="sm"
-                                                        className="h-7.5 px-2.5 text-xs"
-                                                    >
+                                                    <TableCell className="whitespace-nowrap">
+                                                        <div className="flex flex-col gap-0.5 text-xs">
+                                                            <span className="inline-flex items-center gap-1 font-medium text-ink tabular-nums">
+                                                                <CalendarClock
+                                                                    aria-hidden
+                                                                    className="size-3.5 text-ink-subtle"
+                                                                />
+                                                                {formatDateId(
+                                                                    wd?.tgl_selesai_aktual,
+                                                                )}
+                                                            </span>
+                                                            <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                                                                {wd?.jam_pengerjaan ??
+                                                                    '—'}{' '}
+                                                                jam pengerjaan
+                                                            </span>
+                                                        </div>
+                                                    </TableCell>
+
+                                                    <TableCell className="whitespace-nowrap">
+                                                        <span
+                                                            className={cn(
+                                                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                                                                isFinalized
+                                                                    ? 'border-success/30 bg-success-subtle text-success-ink'
+                                                                    : 'border-warning/30 bg-warning-subtle text-warning-ink',
+                                                            )}
+                                                        >
+                                                            {isFinalized ? (
+                                                                <>
+                                                                    <Lock
+                                                                        aria-hidden
+                                                                        className="size-3"
+                                                                    />
+                                                                    Terkunci
+                                                                </>
+                                                            ) : (
+                                                                <>
+                                                                    <Hourglass
+                                                                        aria-hidden
+                                                                        className="size-3"
+                                                                    />
+                                                                    Menunggu
+                                                                    analitik
+                                                                </>
+                                                            )}
+                                                        </span>
+                                                    </TableCell>
+
+                                                    <TableCell className="pr-5 text-right whitespace-nowrap">
+                                                        <Button
+                                                            asChild
+                                                            variant={
+                                                                !isFinalized &&
+                                                                canFinalize
+                                                                    ? 'default'
+                                                                    : 'outline'
+                                                            }
+                                                            size="sm"
+                                                            className="h-7.5 px-2.5 text-xs"
+                                                        >
+                                                            <Link
+                                                                href={detailUrl}
+                                                            >
+                                                                {!isFinalized &&
+                                                                canFinalize
+                                                                    ? 'Isi Post-Mortem'
+                                                                    : 'Lihat Arsip'}
+                                                            </Link>
+                                                        </Button>
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
+                                    </TableBody>
+                                </Table>
+                            ) : (
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow>
+                                            <TableHead className="pl-5">
+                                                No. WO
+                                            </TableHead>
+                                            <TableHead>Kategori</TableHead>
+                                            <TableHead>
+                                                Pekerjaan &amp; Deskripsi
+                                            </TableHead>
+                                            <TableHead>
+                                                Departemen &amp; Pemohon
+                                            </TableHead>
+                                            <TableHead>Status</TableHead>
+                                            <TableHead>
+                                                Tenggat / SLA
+                                            </TableHead>
+                                            <TableHead className="pr-5 text-right">
+                                                Aksi
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {data.map((wo) => {
+                                            const isEscalated =
+                                                wo.deadline_state ===
+                                                    'overdue' ||
+                                                wo.deadline_state ===
+                                                    'escalated';
+
+                                            return (
+                                                <TableRow key={wo.id}>
+                                                    <TableCell className="pl-5 whitespace-nowrap">
                                                         <Link
                                                             href={show({
                                                                 tenant,
-                                                                workOrder: wo.id,
+                                                                workOrder:
+                                                                    wo.id,
                                                             })}
+                                                            className="font-mono text-xs font-semibold text-brand-deep hover:text-brand hover:underline dark:text-brand-strong"
                                                         >
-                                                            Detail
+                                                            {wo.nomor_wo}
                                                         </Link>
-                                                    </Button>
-                                                </TableCell>
-                                            </TableRow>
-                                        );
-                                    })}
-                                </TableBody>
-                            </Table>
+                                                    </TableCell>
+
+                                                    <TableCell className="whitespace-nowrap">
+                                                        <CategoryBadge
+                                                            category={
+                                                                wo.category
+                                                            }
+                                                        />
+                                                    </TableCell>
+
+                                                    <TableCell className="max-w-[300px]">
+                                                        <Link
+                                                            href={show({
+                                                                tenant,
+                                                                workOrder:
+                                                                    wo.id,
+                                                            })}
+                                                            className="block truncate font-semibold text-ink hover:text-brand"
+                                                            title={wo.title}
+                                                        >
+                                                            {wo.title}
+                                                        </Link>
+                                                        <p className="mt-0.5 truncate text-xs text-ink-subtle">
+                                                            {wo.description}
+                                                        </p>
+                                                    </TableCell>
+
+                                                    <TableCell className="max-w-[200px]">
+                                                        <p className="truncate text-xs font-medium text-ink">
+                                                            {wo
+                                                                .target_department
+                                                                ?.nama_department ??
+                                                                '—'}
+                                                        </p>
+                                                        <p className="mt-0.5 truncate text-[11px] text-ink-subtle">
+                                                            Pemohon:{' '}
+                                                            {wo.requester
+                                                                ?.name ?? '—'}
+                                                        </p>
+                                                    </TableCell>
+
+                                                    <TableCell className="whitespace-nowrap">
+                                                        <StatusBadge
+                                                            status={wo.status}
+                                                            compact
+                                                        />
+                                                    </TableCell>
+
+                                                    <TableCell className="whitespace-nowrap">
+                                                        <div className="flex flex-col gap-0.5">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span
+                                                                    className={cn(
+                                                                        'text-xs font-medium',
+                                                                        isEscalated
+                                                                            ? 'text-danger'
+                                                                            : 'text-ink',
+                                                                    )}
+                                                                >
+                                                                    {
+                                                                        wo.deadline_label
+                                                                    }
+                                                                </span>
+                                                                <EscalationChip
+                                                                    state={
+                                                                        wo.deadline_state
+                                                                    }
+                                                                />
+                                                            </div>
+                                                            <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                                                                {formatDateId(
+                                                                    wo.deadline_date,
+                                                                )}
+                                                            </span>
+                                                        </div>
+                                                    </TableCell>
+
+                                                    <TableCell className="pr-5 text-right whitespace-nowrap">
+                                                        <Button
+                                                            asChild
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-7.5 px-2.5 text-xs"
+                                                        >
+                                                            <Link
+                                                                href={show({
+                                                                    tenant,
+                                                                    workOrder:
+                                                                        wo.id,
+                                                                })}
+                                                            >
+                                                                Detail
+                                                            </Link>
+                                                        </Button>
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
+                                    </TableBody>
+                                </Table>
+                            )}
 
                             {workOrders.last_page > 1 && (
                                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-slate-50/50 px-5 py-3 text-xs text-ink-subtle dark:bg-slate-900/30">

@@ -14,12 +14,15 @@ import {
     CircleCheck,
     ClipboardCheck,
     Clock,
+    Database,
     ExternalLink,
     Eye,
+    FileCheck2,
     FileText,
     History,
     Hourglass,
     ImageIcon,
+    Lock,
     MapPin,
     RotateCcw,
     Search,
@@ -58,6 +61,7 @@ import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
 import {
     assignSubmit,
+    finalize as finalizeWorkOrder,
     index as workOrdersIndex,
     reject,
     review,
@@ -170,6 +174,22 @@ type PlanningView = {
     pending: boolean;
 };
 
+/** FR-3.1–3.3: Arsip Work Data & Analitik Post-Mortem (1:1 pada WO closed). */
+type WorkDataView = {
+    id: string;
+    no_kerja: string;
+    tgl_mulai_aktual: string | null;
+    tgl_selesai_aktual: string | null;
+    jam_pengerjaan: string | null;
+    prediksi_penyebab: string | null;
+    tindakan: string | null;
+    hasil_kesimpulan: string | null;
+    saran_solusi: string | null;
+    finalized_at: string | null;
+    pic_lead_name: string | null;
+    pekerja: { id: string; nama_employee: string; role_pekerja: string }[];
+};
+
 type PageProps = InertiaConfig['sharedPageProps'] & {
     flash?: { success?: string | null; error?: string | null };
     workOrder: WorkOrder;
@@ -184,6 +204,10 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_decide_extend: boolean;
     /** FR-2.4: jadwal detail per WO Terjadwal (null untuk WO lain). */
     planning: PlanningView | null;
+    /** FR-3.1–3.3: arsip snapshot + analitik post-mortem saat WO closed. */
+    work_data: WorkDataView | null;
+    /** Server-side mirror: user boleh mengunci analitik post-mortem sekali. */
+    can_finalize_post_mortem: boolean;
     /** Server-side mirror: HOD boleh memperbarui detail jadwal sekarang. */
     can_update_planning: boolean;
     /** Server-side mirror: user adalah DGM/GM untuk memutuskan extend jadwal. */
@@ -281,6 +305,7 @@ const actionLabel: Record<string, string> = {
     schedule_extend_requested: 'Pengajuan extend jadwal',
     schedule_extended: 'Extend jadwal disetujui DGM/GM — jadwal bergeser',
     schedule_extend_rejected: 'Extend jadwal ditolak DGM/GM',
+    post_mortem_finalized: 'Analitik Post-Mortem difinalisasi & dikunci',
 };
 
 const formatDate = (value: string): string =>
@@ -617,6 +642,313 @@ function StatusFallbackCard({
                     </dd>
                 </div>
             </dl>
+        </section>
+    );
+}
+
+/**
+ * FR-3.1–3.3: Arsip Penyelesaian & Analitik Post-Mortem (1:1 pada WO closed).
+ * Append-only: setelah difinalisasi sekali, keempat field analitik terkunci permanen.
+ */
+function PostMortemCard({
+    workOrderId,
+    workData,
+    canFinalize,
+    tenant,
+}: {
+    workOrderId: string;
+    workData: WorkDataView;
+    canFinalize: boolean;
+    tenant: string;
+}) {
+    const isFinalized = workData.finalized_at !== null;
+    const form = useForm({
+        prediksi_penyebab: '',
+        tindakan: '',
+        hasil_kesimpulan: '',
+        saran_solusi: '',
+    });
+
+    const submitPostMortem = (event: React.FormEvent) => {
+        event.preventDefault();
+        form.post(
+            finalizeWorkOrder({ tenant, workOrder: workOrderId }).url,
+            { preserveScroll: true },
+        );
+    };
+
+    return (
+        <section
+            id="post-mortem"
+            className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5"
+        >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                <div className="flex items-center gap-2">
+                    <Database
+                        aria-hidden="true"
+                        className="size-4 text-brand"
+                    />
+                    <h2 className="text-sm font-semibold text-ink">
+                        Arsip Penyelesaian &amp; Analitik Post-Mortem
+                    </h2>
+                </div>
+                <span
+                    className={cn(
+                        'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold',
+                        isFinalized
+                            ? 'border-success/30 bg-success-subtle text-success-ink'
+                            : 'border-warning/30 bg-warning-subtle text-warning-ink',
+                    )}
+                >
+                    {isFinalized ? (
+                        <>
+                            <Lock aria-hidden="true" className="size-3" />
+                            Terkunci Permanen
+                        </>
+                    ) : (
+                        <>
+                            <Hourglass aria-hidden="true" className="size-3" />
+                            Menunggu Analitik
+                        </>
+                    )}
+                </span>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+                <div className="rounded-lg border border-border/70 bg-surface-raised/60 px-3 py-2">
+                    <dt className="text-[11px] text-ink-muted">Mulai Aktual</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {workData.tgl_mulai_aktual
+                            ? formatDate(workData.tgl_mulai_aktual)
+                            : '—'}
+                    </dd>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-surface-raised/60 px-3 py-2">
+                    <dt className="text-[11px] text-ink-muted">Selesai Aktual</dt>
+                    <dd className="mt-0.5 font-semibold text-ink tabular-nums">
+                        {workData.tgl_selesai_aktual
+                            ? formatDate(workData.tgl_selesai_aktual)
+                            : '—'}
+                    </dd>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-surface-raised/60 px-3 py-2">
+                    <dt className="text-[11px] text-ink-muted">Durasi Kerja</dt>
+                    <dd className="mt-0.5 font-mono font-semibold text-ink tabular-nums">
+                        {workData.jam_pengerjaan ?? '—'} jam
+                    </dd>
+                </div>
+                <div className="rounded-lg border border-border/70 bg-surface-raised/60 px-3 py-2">
+                    <dt className="text-[11px] text-ink-muted">PIC Verifikator</dt>
+                    <dd className="mt-0.5 truncate font-semibold text-ink">
+                        {workData.pic_lead_name ?? '—'}
+                    </dd>
+                </div>
+            </dl>
+
+            {workData.pekerja.length > 0 && (
+                <div>
+                    <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                        Arsip Pelaksana ({workData.pekerja.length})
+                    </p>
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {workData.pekerja.map((pekerja) => (
+                            <span
+                                key={pekerja.id}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2.5 py-0.5 text-xs text-ink"
+                            >
+                                {pekerja.nama_employee}
+                                <span className="font-mono text-[10px] text-ink-subtle uppercase">
+                                    {pekerja.role_pekerja}
+                                </span>
+                            </span>
+                        ))}
+                    </div>
+                </div>
+            )}
+
+            {isFinalized ? (
+                <div className="space-y-3 border-t border-border pt-4">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="rounded-lg border border-border/70 bg-surface-raised/40 p-3">
+                            <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                Prediksi Penyebab
+                            </p>
+                            <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-ink">
+                                {workData.prediksi_penyebab ?? '—'}
+                            </p>
+                        </div>
+                        <div className="rounded-lg border border-border/70 bg-surface-raised/40 p-3">
+                            <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                Tindakan yang Diambil
+                            </p>
+                            <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-ink">
+                                {workData.tindakan ?? '—'}
+                            </p>
+                        </div>
+                        <div className="rounded-lg border border-border/70 bg-surface-raised/40 p-3">
+                            <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                Hasil Kesimpulan
+                            </p>
+                            <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-ink">
+                                {workData.hasil_kesimpulan ?? '—'}
+                            </p>
+                        </div>
+                        <div className="rounded-lg border border-border/70 bg-surface-raised/40 p-3">
+                            <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                Saran Solusi
+                            </p>
+                            <p className="mt-1.5 text-sm leading-relaxed whitespace-pre-line text-ink">
+                                {workData.saran_solusi ?? '—'}
+                            </p>
+                        </div>
+                    </div>
+                    <p className="flex items-center gap-1.5 text-[11px] text-ink-muted">
+                        <FileCheck2 aria-hidden="true" className="size-3.5 text-success" />
+                        Difinalisasi pada{' '}
+                        <span className="font-medium text-ink tabular-nums">
+                            {workData.finalized_at
+                                ? formatDateTime(workData.finalized_at)
+                                : '—'}
+                        </span>{' '}
+                        (record bersifat append-only dan tidak dapat diubah).
+                    </p>
+                </div>
+            ) : canFinalize ? (
+                <form
+                    onSubmit={submitPostMortem}
+                    className="space-y-3 border-t border-border pt-4"
+                >
+                    <p className="text-xs leading-relaxed text-ink-muted">
+                        Catatan post-mortem untuk arsip{' '}
+                        <span className="font-mono font-semibold text-ink">
+                            {workData.no_kerja}
+                        </span>{' '}
+                        hanya dapat diisi <strong>satu kali</strong> — setelah
+                        disimpan, analitik terkunci permanen.
+                    </p>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="pm_prediksi_penyebab"
+                                className="text-xs"
+                            >
+                                Prediksi Penyebab
+                            </Label>
+                            <Textarea
+                                id="pm_prediksi_penyebab"
+                                rows={2}
+                                value={form.data.prediksi_penyebab}
+                                onChange={(e) =>
+                                    form.setData(
+                                        'prediksi_penyebab',
+                                        e.target.value,
+                                    )
+                                }
+                                placeholder="Akar masalah / penyebab kerusakan..."
+                                aria-invalid={Boolean(
+                                    form.errors.prediksi_penyebab,
+                                )}
+                            />
+                            {form.errors.prediksi_penyebab && (
+                                <p className="text-xs text-danger">
+                                    {form.errors.prediksi_penyebab}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label htmlFor="pm_tindakan" className="text-xs">
+                                Tindakan yang Diambil
+                            </Label>
+                            <Textarea
+                                id="pm_tindakan"
+                                rows={2}
+                                value={form.data.tindakan}
+                                onChange={(e) =>
+                                    form.setData('tindakan', e.target.value)
+                                }
+                                placeholder="Langkah perbaikan yang dilakukan..."
+                                aria-invalid={Boolean(form.errors.tindakan)}
+                            />
+                            {form.errors.tindakan && (
+                                <p className="text-xs text-danger">
+                                    {form.errors.tindakan}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="pm_hasil_kesimpulan"
+                                className="text-xs"
+                            >
+                                Hasil Kesimpulan
+                            </Label>
+                            <Textarea
+                                id="pm_hasil_kesimpulan"
+                                rows={2}
+                                value={form.data.hasil_kesimpulan}
+                                onChange={(e) =>
+                                    form.setData(
+                                        'hasil_kesimpulan',
+                                        e.target.value,
+                                    )
+                                }
+                                placeholder="Kondisi akhir setelah perbaikan..."
+                                aria-invalid={Boolean(
+                                    form.errors.hasil_kesimpulan,
+                                )}
+                            />
+                            {form.errors.hasil_kesimpulan && (
+                                <p className="text-xs text-danger">
+                                    {form.errors.hasil_kesimpulan}
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="pm_saran_solusi"
+                                className="text-xs"
+                            >
+                                Saran Solusi
+                            </Label>
+                            <Textarea
+                                id="pm_saran_solusi"
+                                rows={2}
+                                value={form.data.saran_solusi}
+                                onChange={(e) =>
+                                    form.setData('saran_solusi', e.target.value)
+                                }
+                                placeholder="Rekomendasi pencegahan ke depan..."
+                                aria-invalid={Boolean(form.errors.saran_solusi)}
+                            />
+                            {form.errors.saran_solusi && (
+                                <p className="text-xs text-danger">
+                                    {form.errors.saran_solusi}
+                                </p>
+                            )}
+                        </div>
+                    </div>
+
+                    <div className="flex justify-end">
+                        <Button
+                            type="submit"
+                            size="sm"
+                            disabled={form.processing}
+                        >
+                            <Lock aria-hidden="true" className="size-3.5" />
+                            Kunci Analitik Permanen
+                        </Button>
+                    </div>
+                </form>
+            ) : (
+                <div className="border-t border-border pt-3 text-xs text-ink-muted">
+                    Analitik post-mortem belum diisi oleh pimpinan departemen
+                    terkait.
+                </div>
+            )}
         </section>
     );
 }
@@ -1210,6 +1542,16 @@ export default function ShowWorkOrder(props: PageProps) {
                                     </div>
                                 )}
                             </section>
+                        )}
+
+                        {/* Card 2B: Arsip Penyelesaian & Analitik Post-Mortem (FR-3.1–3.3) */}
+                        {props.work_data !== null && (
+                            <PostMortemCard
+                                workOrderId={workOrder.id}
+                                workData={props.work_data}
+                                canFinalize={props.can_finalize_post_mortem}
+                                tenant={tenant}
+                            />
                         )}
 
                         {/* Card 3: Compact Activity Audit Trail */}

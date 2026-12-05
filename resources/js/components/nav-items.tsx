@@ -2,7 +2,6 @@ import {
     BriefcaseBusiness,
     Building2,
     ClipboardList,
-    Database,
     FileClock,
     House,
     Hourglass,
@@ -26,7 +25,6 @@ import {
 } from '@/routes/daily-work';
 import { index as permissionsIndex } from '@/routes/permissions';
 import { index as rolesIndex } from '@/routes/roles';
-import { index as workDataIndex } from '@/routes/work-data';
 import positions from '@/routes/positions';
 import { tree as positionsTreeIndex } from '@/routes/positions';
 import {
@@ -104,11 +102,6 @@ type NavContext = {
      */
     canReadPermissions?: boolean;
     /**
-     * Work Data (FR-3.x) is gated by `can('work-data.read')` — histori
-     * pekerjaan per WO closed.
-     */
-    canReadWorkData?: boolean;
-    /**
      * Daily Work (FR-5.x) is gated by `can('daily-work.read')` — daftar
      * harian karyawan. The HOD template surface additionally needs
      * `daily-work.create`.
@@ -127,9 +120,14 @@ type NavContext = {
     hasEmployeeLink?: boolean;
     /**
      * R21: inbox "Persetujuan Extend" — TL/HOD (extend-approve), DGM/GM
-     * (extend jadwal), atau super admin.
+     * (work-planning.approve), atau super admin.
      */
     canDecideExtends?: boolean;
+    canReadEmployees?: boolean;
+    canReadDepartments?: boolean;
+    canReadDivisions?: boolean;
+    canReadPositions?: boolean;
+    canReadTenants?: boolean;
 };
 
 /** Group hues: identity for a navigation area — never a status signal. */
@@ -183,42 +181,66 @@ export function navGroups({
     isSuperAdmin = false,
     canReadRoles = false,
     canReadPermissions = false,
-    canReadWorkData = false,
     canReadDailyWork = false,
     canManageDailyWork = false,
     canApproveRequests = false,
     hasEmployeeLink = false,
     canDecideExtends = false,
+    canReadEmployees = false,
+    canReadDepartments = false,
+    canReadDivisions = false,
+    canReadPositions = false,
+    canReadTenants = false,
 }: NavContext): OptiNavGroup[] {
     const tenant = activeTenant ?? null;
 
     const masterItems: OptiNavItem[] = [
-        tenantItem(
-            { title: 'Karyawan', icon: Users, tone: 'master' },
-            tenant,
-            (t) => employees.index({ tenant: t }),
-        ),
-        tenantItem(
-            { title: 'Departemen', icon: Building2, tone: 'master' },
-            tenant,
-            (t) => departments.index({ tenant: t }),
-        ),
-        tenantItem(
-            { title: 'Divisi', icon: Network, tone: 'master' },
-            tenant,
-            (t) => divisions.index({ tenant: t }),
-        ),
-        tenantItem(
-            { title: 'Posisi', icon: BriefcaseBusiness, tone: 'master' },
-            tenant,
-            (t) => positions.index({ tenant: t }),
-        ),
-        tenantItem(
-            { title: 'Struktur Jabatan', icon: ListTree, tone: 'master' },
-            tenant,
-            (t) => positionsTreeIndex({ tenant: t }),
-        ),
-        ...(isSuperAdmin
+        ...(canReadEmployees
+            ? [
+                  tenantItem(
+                      { title: 'Karyawan', icon: Users, tone: 'master' },
+                      tenant,
+                      (t) => employees.index({ tenant: t }),
+                  ),
+              ]
+            : []),
+        ...(canReadDepartments
+            ? [
+                  tenantItem(
+                      { title: 'Departemen', icon: Building2, tone: 'master' },
+                      tenant,
+                      (t) => departments.index({ tenant: t }),
+                  ),
+              ]
+            : []),
+        ...(canReadDivisions
+            ? [
+                  tenantItem(
+                      { title: 'Divisi', icon: Network, tone: 'master' },
+                      tenant,
+                      (t) => divisions.index({ tenant: t }),
+                  ),
+              ]
+            : []),
+        ...(canReadPositions
+            ? [
+                  tenantItem(
+                      { title: 'Posisi', icon: BriefcaseBusiness, tone: 'master' },
+                      tenant,
+                      (t) => positions.index({ tenant: t }),
+                  ),
+                  tenantItem(
+                      {
+                          title: 'Struktur Jabatan',
+                          icon: ListTree,
+                          tone: 'master',
+                      },
+                      tenant,
+                      (t) => positionsTreeIndex({ tenant: t }),
+                  ),
+              ]
+            : []),
+        ...(isSuperAdmin || canReadTenants
             ? [
                   {
                       title: 'Unit Bisnis',
@@ -336,30 +358,6 @@ export function navGroups({
                           ),
                       ]
                     : []),
-                ...(canReadWorkData
-                    ? [
-                          tenantItem(
-                              {
-                                  title: 'Work Data',
-                                  shortTitle: 'Data',
-                                  icon: Database,
-                                  tone: 'ops',
-                              },
-                              tenant,
-                              (t) => workDataIndex({ tenant: t }),
-                          ),
-                      ]
-                    : [
-                          modulePending(
-                              {
-                                  title: 'Work Data',
-                                  shortTitle: 'Data',
-                                  icon: Database,
-                                  tone: 'ops',
-                              },
-                              'Work Data',
-                          ),
-                      ]),
             ],
         },
         {

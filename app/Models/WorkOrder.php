@@ -228,6 +228,17 @@ class WorkOrder extends Model
     }
 
     /**
+     * FR-3.1–3.3: Arsip Work Data & analitik post-mortem — dibuat otomatis
+     * 1:1 saat WO closed.
+     *
+     * @return HasOne<WorkData, $this>
+     */
+    public function workData(): HasOne
+    {
+        return $this->hasOne(WorkData::class);
+    }
+
+    /**
      * Resolve route binding for implicit model binding.
      * The route parameter is `work_order` (snake_case from resource route).
      */

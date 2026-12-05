@@ -68,7 +68,8 @@ class RoleAndPermissionSeeder extends Seeder
      * @var array<string, list<string>>
      */
     public const RESOURCE_VERBS = [
-        'work-order' => ['review', 'assign', 'submit', 'verify', 'extend', 'extend-approve', 'approve-request'],
+        'work-order' => ['review', 'assign', 'submit', 'verify', 'extend', 'extend-approve', 'approve-request', 'finalize'],
+        'work-planning' => ['approve'],
     ];
 
     /**
@@ -143,29 +144,27 @@ class RoleAndPermissionSeeder extends Seeder
     public static function catalogue(): array
     {
         $masterDataPermissions = [
-            'division.create', 'division.read', 'division.update', 'division.delete',
-            'department.create', 'department.read', 'department.update', 'department.delete',
-            'employee.read',
-            'tenant.create', 'tenant.read', 'tenant.update', 'tenant.delete',
+            'division.read', 'division.update',
+            'department.read', 'department.update',
+            'position.read', 'position.update',
+            'employee.read', 'employee.update',
+            'tenant.read', 'tenant.update',
         ];
 
         $workOrderPermissions = [
             'work-order.create', 'work-order.read', 'work-order.update', 'work-order.delete',
-            'work-order.view',
             // PRD lifecycle verbs (work-order only): review → assign → submit → verify.
             'work-order.review', 'work-order.assign', 'work-order.submit', 'work-order.verify',
             // Extend flow (FR-2.3–2.5): request + approval berjenjang TL → HOD.
             'work-order.extend', 'work-order.extend-approve',
             // Gerbang approval lintas-department (ADR-0011, R2).
             'work-order.approve-request',
+            // FR-3.3: finalisasi analitik post-mortem (append-only) pada WO selesai.
+            'work-order.finalize',
         ];
 
         $workPlanningPermissions = [
-            'work-planning.create', 'work-planning.read', 'work-planning.update', 'work-planning.delete',
-        ];
-
-        $workDataPermissions = [
-            'work-data.create', 'work-data.read', 'work-data.update', 'work-data.delete',
+            'work-planning.read', 'work-planning.update', 'work-planning.approve',
         ];
 
         $dailyWorkPermissions = [
@@ -177,16 +176,12 @@ class RoleAndPermissionSeeder extends Seeder
             'permission.create', 'permission.read', 'permission.update', 'permission.delete',
         ];
 
-        // Akun — role assignment on the user record of a linked employee
-        // (ADR-0005). create/delete land with the Akun CRUD surface.
+        // Akun — role assignment & status manajemen akun karyawan (read + update).
         $akunPermissions = [
-            'akun.create', 'akun.read', 'akun.update', 'akun.delete',
+            'akun.read', 'akun.update',
         ];
 
-        // Gateway WhatsApp per tenant (ADR-0009 amendmen): halaman Pengaturan
-        // → WhatsApp hanya punya tampilan (read) + aksi kelola sesi (update);
-        // tidak ada objek "whatsapp" yang bisa dibuat/dihapus, sehingga tanpa
-        // verb create/delete.
+        // Gateway WhatsApp per tenant (ADR-0009 amendmen) — read + update.
         $whatsappPermissions = [
             'whatsapp.read', 'whatsapp.update',
         ];
@@ -199,13 +194,11 @@ class RoleAndPermissionSeeder extends Seeder
             ...$masterDataPermissions,
             ...$workOrderPermissions,
             ...$workPlanningPermissions,
-            ...$workDataPermissions,
             ...$dailyWorkPermissions,
             ...$akunPermissions,
             ...$whatsappPermissions,
             ...$gatePermissions,
             'dashboard.read',
-            'reports.read',
             ...$hakAksesPermissions,
         ];
     }
@@ -221,39 +214,41 @@ class RoleAndPermissionSeeder extends Seeder
      */
     public static function roleDefaults(): array
     {
-        $masterDataPermissions = [
-            'division.create', 'division.read', 'division.update', 'division.delete',
-            'department.create', 'department.read', 'department.update', 'department.delete',
+        $masterDataReadPermissions = [
+            'division.read',
+            'department.read',
+            'position.read',
             'employee.read',
-            'tenant.create', 'tenant.read', 'tenant.update', 'tenant.delete',
+            'tenant.read',
         ];
 
-        $workOrderPermissions = [
+        $masterDataAdminPermissions = [
+            'division.read', 'division.update',
+            'department.read', 'department.update',
+            'position.read', 'position.update',
+            'employee.read', 'employee.update',
+            'tenant.read', 'tenant.update',
+        ];
+
+        $workOrderFullPermissions = [
             'work-order.create', 'work-order.read', 'work-order.update', 'work-order.delete',
             'work-order.review', 'work-order.assign', 'work-order.submit', 'work-order.verify',
-            'work-order.extend', 'work-order.extend-approve',
+            'work-order.extend', 'work-order.extend-approve', 'work-order.approve-request',
+            'work-order.finalize',
         ];
 
         $workPlanningPermissions = [
-            'work-planning.create', 'work-planning.read', 'work-planning.update', 'work-planning.delete',
-        ];
-
-        $workDataPermissions = [
-            'work-data.create', 'work-data.read', 'work-data.update', 'work-data.delete',
+            'work-planning.read', 'work-planning.update', 'work-planning.approve',
         ];
 
         $dailyWorkPermissions = [
             'daily-work.create', 'daily-work.read', 'daily-work.update', 'daily-work.delete',
         ];
 
-        // Akun — role assignment on the user record of a linked employee
-        // (ADR-0005). create/delete land with the Akun CRUD surface.
         $akunPermissions = [
-            'akun.create', 'akun.read', 'akun.update', 'akun.delete',
+            'akun.read', 'akun.update',
         ];
 
-        // Gateway WhatsApp per tenant (ADR-0009 amendmen) — read + update saja
-        // (lihat catatan serupa di catalogue()); default khusus admin_tenant.
         $whatsappPermissions = [
             'whatsapp.read', 'whatsapp.update',
         ];
@@ -262,109 +257,92 @@ class RoleAndPermissionSeeder extends Seeder
             'gate.read', 'gate.update',
         ];
 
-        $readMasterData = fn (array $permissions) => array_map(
-            fn (string $p) => str_replace(['.create', '.update', '.delete'], '.read', $p),
-            $permissions,
-        );
-
-        // Viewer stays read-only: readMasterData passes non-CRUD verbs
-        // through untouched (that is how viewer ends up with the workflow
-        // verbs), but the extend verbs are workflow ACTIONS, not read
-        // surface — explicitly excluded.
-        $viewerWorkOrderPermissions = array_values(array_diff(
-            $readMasterData($workOrderPermissions),
-            ['work-order.extend', 'work-order.extend-approve'],
-        ));
-
         return [
             'super_admin' => [],
 
             'admin_tenant' => [
-                ...$masterDataPermissions,
+                ...$masterDataAdminPermissions,
                 ...$akunPermissions,
                 ...$whatsappPermissions,
                 ...$gatePermissions,
-                ...$workOrderPermissions,
-                'work-order.approve-request',
+                ...$workOrderFullPermissions,
                 ...$workPlanningPermissions,
-                ...$workDataPermissions,
                 ...$dailyWorkPermissions,
-                'dashboard.read', 'reports.read',
+                'dashboard.read',
             ],
 
             'general_manager' => [
-                ...$readMasterData($masterDataPermissions),
-                'work-order.read', 'work-order.review', 'work-order.verify',
+                ...$masterDataReadPermissions,
+                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.finalize',
                 ...$workPlanningPermissions,
-                ...$workDataPermissions,
                 ...$dailyWorkPermissions,
-                'dashboard.read', 'reports.read',
+                'dashboard.read',
             ],
 
             'deputy_general_manager' => [
-                ...$readMasterData($masterDataPermissions),
-                'work-order.read', 'work-order.review', 'work-order.verify',
+                ...$masterDataReadPermissions,
+                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.finalize',
                 ...$workPlanningPermissions,
-                ...$workDataPermissions,
                 ...$dailyWorkPermissions,
-                'dashboard.read', 'reports.read',
+                'dashboard.read',
             ],
 
             'hod' => [
-                'division.read', 'department.read', 'department.update', 'employee.read',
-                'work-order.read', 'work-order.review', 'work-order.assign', 'work-order.verify',
-                'work-order.extend', 'work-order.extend-approve',
+                'division.read', 'department.read', 'department.update', 'position.read', 'employee.read',
+                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.assign', 'work-order.verify',
+                'work-order.extend', 'work-order.extend-approve', 'work-order.finalize',
                 // Gerbang approval lintas-department (R2): HOD department
                 // pengaju menyetujui/menolak permintaan karyawannya.
                 'work-order.approve-request',
-                ...$workPlanningPermissions,
-                ...$workDataPermissions,
+                'work-planning.read', 'work-planning.update',
                 ...$dailyWorkPermissions,
-                'dashboard.read', 'reports.read',
+                'dashboard.read',
             ],
 
             // Staf admin department — co-approver permintaan lintas-department
-            // dari department-nya (keputusan user, OQ-8). Akses minimal:
-            // melihat WO + inbox approval.
+            // dari department-nya (keputusan user, OQ-8).
             'staf_admin_dept' => [
-                'work-order.read', 'work-order.approve-request',
+                'division.read', 'department.read', 'position.read', 'employee.read',
+                'work-order.read', 'work-order.create', 'work-order.approve-request',
                 'dashboard.read',
             ],
 
             'team_leader' => [
-                'division.read', 'department.read', 'employee.read',
-                'work-order.read', 'work-order.review', 'work-order.assign',
-                'work-order.extend', 'work-order.extend-approve',
-                ...$workDataPermissions,
+                'division.read', 'department.read', 'position.read', 'employee.read',
+                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.assign',
+                'work-order.extend', 'work-order.extend-approve', 'work-order.finalize',
+                'work-planning.read',
                 ...$dailyWorkPermissions,
                 'dashboard.read',
             ],
 
             'karyawan' => [
-                'division.read', 'department.read', 'employee.read',
+                'division.read', 'department.read', 'position.read', 'employee.read',
                 'work-order.create', 'work-order.read', 'work-order.submit',
                 'work-order.extend',
-                ...$workDataPermissions,
                 'daily-work.read', 'daily-work.update',
                 'dashboard.read',
             ],
 
+            // field_staff selalu berpasangan dengan karyawan (ADR-0005) — tidak
+            // perlu memegang work-order.submit tersendiri agar invarian tetap terjaga.
             'field_staff' => [
-                'division.read', 'department.read', 'employee.read',
+                'division.read', 'department.read', 'position.read', 'employee.read',
                 'work-order.read',
                 'work-order.extend',
-                ...$workDataPermissions,
                 ...$dailyWorkPermissions,
                 'dashboard.read',
             ],
 
             'viewer' => [
-                ...$readMasterData($masterDataPermissions),
-                ...$viewerWorkOrderPermissions,
-                ...$readMasterData($workPlanningPermissions),
-                ...$readMasterData($workDataPermissions),
-                ...$readMasterData($dailyWorkPermissions),
-                'dashboard.read', 'reports.read',
+                'division.read',
+                'department.read',
+                'position.read',
+                'employee.read',
+                'work-order.read',
+                'work-planning.read',
+                'daily-work.read',
+                'dashboard.read',
             ],
 
             // A brand-new SSO account with no roles and no linked karyawan

@@ -95,6 +95,7 @@ class HandleInertiaRequests extends Middleware
                 // permission list): a super admin holds zero DB permissions
                 // by design, so flags must survive the bypass (ADR-0004).
                 'can' => [
+                    'dashboard.read' => (bool) ($user?->can('dashboard.read')),
                     'role.read' => (bool) ($user?->can('role.read')),
                     'role.create' => (bool) ($user?->can('role.create')),
                     'role.update' => (bool) ($user?->can('role.update')),
@@ -111,26 +112,45 @@ class HandleInertiaRequests extends Middleware
                     // Sinkronisasi OptiGate & pengaturan jadwal.
                     'gate.read' => (bool) ($user?->can('gate.read')),
                     'gate.update' => (bool) ($user?->can('gate.update')),
+                    // Organisasi & Master Data.
+                    'department.read' => (bool) ($user?->can('department.read')),
+                    'department.update' => (bool) ($user?->can('department.update')),
+                    'division.read' => (bool) ($user?->can('division.read')),
+                    'division.update' => (bool) ($user?->can('division.update')),
+                    'position.read' => (bool) ($user?->can('position.read')),
+                    'position.update' => (bool) ($user?->can('position.update')),
+                    'employee.read' => (bool) ($user?->can('employee.read')),
+                    'employee.update' => (bool) ($user?->can('employee.update')),
+                    'tenant.read' => (bool) ($user?->can('tenant.read')),
+                    'tenant.update' => (bool) ($user?->can('tenant.update')),
+                    // Work Order & Work Planning.
+                    'work-order.read' => (bool) ($user?->can('work-order.read')),
+                    'work-order.create' => (bool) ($user?->can('work-order.create')),
+                    'work-order.update' => (bool) ($user?->can('work-order.update')),
+                    'work-order.delete' => (bool) ($user?->can('work-order.delete')),
                     // WO slice 1: HOD review/assign actions on the show page.
                     'work-order.review' => (bool) ($user?->can('work-order.review')),
                     'work-order.assign' => (bool) ($user?->can('work-order.assign')),
                     // WO slice 2: pelaksana submit hasil + HOD verify (FR-1.7/1.8).
                     'work-order.submit' => (bool) ($user?->can('work-order.submit')),
                     'work-order.verify' => (bool) ($user?->can('work-order.verify')),
-                    // FR-3.x Work Data — histori pekerjaan per WO closed.
-                    'work-data.read' => (bool) ($user?->can('work-data.read')),
-                    'work-data.update' => (bool) ($user?->can('work-data.update')),
-                    // FR-5.x Daily Work — daftar harian + kelola template/adhoc (HOD).
-                    'daily-work.read' => (bool) ($user?->can('daily-work.read')),
-                    'daily-work.update' => (bool) ($user?->can('daily-work.update')),
-                    'daily-work.create' => (bool) ($user?->can('daily-work.create')),
-                    'daily-work.delete' => (bool) ($user?->can('daily-work.delete')),
                     // WO slice 3: extend deadline WO telat (FR-2.3–2.5).
                     'work-order.extend' => (bool) ($user?->can('work-order.extend')),
                     'work-order.extend-approve' => (bool) ($user?->can('work-order.extend-approve')),
                     // ADR-0011: gerbang approval lintas-department — inbox
                     // approver department pengaju.
                     'work-order.approve-request' => (bool) ($user?->can('work-order.approve-request')),
+                    // FR-3.3: finalisasi analitik post-mortem pada WO selesai.
+                    'work-order.finalize' => (bool) ($user?->can('work-order.finalize')),
+                    // FR-2.4 Work Planning.
+                    'work-planning.read' => (bool) ($user?->can('work-planning.read')),
+                    'work-planning.update' => (bool) ($user?->can('work-planning.update')),
+                    'work-planning.approve' => (bool) ($user?->can('work-planning.approve')),
+                    // FR-5.x Daily Work — daftar harian + kelola template/adhoc (HOD).
+                    'daily-work.read' => (bool) ($user?->can('daily-work.read')),
+                    'daily-work.update' => (bool) ($user?->can('daily-work.update')),
+                    'daily-work.create' => (bool) ($user?->can('daily-work.create')),
+                    'daily-work.delete' => (bool) ($user?->can('daily-work.delete')),
                 ],
             ],
             'tenant' => $currentTenant,
@@ -364,8 +384,7 @@ class HandleInertiaRequests extends Middleware
                 : 0;
 
             $canDecideExtends = $user->can('work-order.extend-approve')
-                || $user->isSuperAdmin()
-                || $user->hasAnyRole(['general_manager', 'deputy_general_manager']);
+                || $user->can('work-planning.approve');
 
             $pendingExtends = $canDecideExtends
                 ? ExtendRequest::query()

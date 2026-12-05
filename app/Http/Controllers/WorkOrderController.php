@@ -11,6 +11,7 @@ use App\Http\Requests\WorkOrder\UpdateWorkOrderRequest;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\ExtendRequest;
+use App\Models\WorkData;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
 use App\Models\WorkTimeLog;
@@ -22,10 +23,12 @@ use App\WorkOrderCategory;
 use App\WorkOrderJobStatus;
 use App\WorkOrderStatus;
 use App\WorkOrderTicketStatus;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -43,32 +46,117 @@ class WorkOrderController extends Controller
 
     public function index(Request $request): Response
     {
-
         $user = $request->user();
 
         $validated = $request->validate([
+            'tab' => ['nullable', 'in:all,archive'],
             'search' => ['nullable', 'string', 'max:255'],
+            'department_id' => ['nullable', 'string'],
+            'status' => ['nullable', 'string', 'max:50'],
+            'category' => ['nullable', 'string', 'max:50'],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
+            'post_mortem' => ['nullable', 'in:pending,finalized'],
         ]);
 
+        $tab = $validated['tab'] ?? 'all';
+        $hasOversight = $user->isSuperAdmin()
+            || $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager', 'viewer']);
+
         $reviewableDepartmentIds = Department::query()
-            ->where('hod_user_id', $user->getKey())
-            ->orWhere('manager_user_id', $user->getKey())
+            ->where(function (Builder $q) use ($user): void {
+                $q->where('hod_user_id', $user->getKey())
+                    ->orWhere('manager_user_id', $user->getKey());
+
+                if ($user->employee_id !== null) {
+                    $q->orWhere('hod_employee_id', $user->employee_id);
+                }
+            })
             ->pluck('id');
 
-        $workOrders = WorkOrder::query()
-            ->with(['requester', 'targetDepartment'])
-            ->visibleFor($user, $reviewableDepartmentIds)
-            ->when(
-                $validated['search'] ?? null,
-                fn ($query, $search) => $query->where(fn ($term) => $term
-                    ->where('title', 'like', "%{$search}%")
-                    ->orWhere('nomor_wo', 'like', "%{$search}%")),
-            )
-            ->orderByDesc('created_at')
+        $baseScope = function () use ($hasOversight, $user, $reviewableDepartmentIds): Builder {
+            $query = WorkOrder::query();
+
+            if (! $hasOversight) {
+                $query->visibleFor($user, $reviewableDepartmentIds);
+            }
+
+            return $query;
+        };
+
+        $closedScope = fn (): Builder => $baseScope()->where('status', WorkOrderStatus::Closed->value);
+
+        $allCount = $baseScope()->count();
+        $archiveCount = $closedScope()->count();
+        $finalizedCount = $closedScope()
+            ->whereHas('workData', fn (Builder $q) => $q->whereNotNull('finalized_at'))
+            ->count();
+        $pendingPostMortemCount = $closedScope()
+            ->whereHas('workData', fn (Builder $q) => $q->whereNull('finalized_at'))
+            ->count();
+
+        $avgHoursRaw = WorkData::query()
+            ->whereIn('work_order_id', $closedScope()->select('id'))
+            ->whereNotNull('jam_pengerjaan')
+            ->avg('jam_pengerjaan');
+
+        $query = $baseScope()
+            ->with([
+                'requester',
+                'targetDepartment',
+                'workData.picLead:id,name',
+                'workData.pekerja.employee:id,nama_employee',
+            ]);
+
+        if (filled($validated['search'] ?? null)) {
+            $search = $validated['search'];
+            $query->where(fn (Builder $term) => $term
+                ->where('title', 'like', "%{$search}%")
+                ->orWhere('nomor_wo', 'like', "%{$search}%"));
+        }
+
+        if (filled($validated['department_id'] ?? null)) {
+            $query->where('target_department_id', $validated['department_id']);
+        }
+
+        if ($tab === 'archive') {
+            $query->where('status', WorkOrderStatus::Closed->value);
+
+            if (filled($validated['from'] ?? null)) {
+                $fromDate = Carbon::parse($validated['from'])->startOfDay();
+                $query->whereHas('workData', fn (Builder $q) => $q->where('tgl_selesai_aktual', '>=', $fromDate));
+            }
+
+            if (filled($validated['to'] ?? null)) {
+                $toDate = Carbon::parse($validated['to'])->endOfDay();
+                $query->whereHas('workData', fn (Builder $q) => $q->where('tgl_selesai_aktual', '<=', $toDate));
+            }
+
+            if (($validated['post_mortem'] ?? null) === 'finalized') {
+                $query->whereHas('workData', fn (Builder $q) => $q->whereNotNull('finalized_at'));
+            } elseif (($validated['post_mortem'] ?? null) === 'pending') {
+                $query->whereHas('workData', fn (Builder $q) => $q->whereNull('finalized_at'));
+            }
+
+            $query->orderByDesc('updated_at');
+        } else {
+            if (filled($validated['status'] ?? null)) {
+                $query->where('status', $validated['status']);
+            }
+
+            if (filled($validated['category'] ?? null)) {
+                $query->where('category', $validated['category']);
+            }
+
+            $query->orderByDesc('created_at');
+        }
+
+        $workOrders = $query
             ->paginate(10)
             ->withQueryString()
             ->through(function (WorkOrder $workOrder): array {
                 [$deadlineState, $deadlineLabel] = $this->deadlineState($workOrder);
+                $workData = $workOrder->workData;
 
                 return [
                     'id' => $workOrder->getKey(),
@@ -81,6 +169,7 @@ class WorkOrderController extends Controller
                     'scheduled_date' => $workOrder->scheduled_date?->toDateString(),
                     'deadline_date' => $workOrder->deadline_date?->toDateString(),
                     'created_at' => $workOrder->created_at?->toIso8601String(),
+                    'updated_at' => $workOrder->updated_at?->toIso8601String(),
                     'requester' => $workOrder->requester ? [
                         'id' => $workOrder->requester->getKey(),
                         'name' => $workOrder->requester->name,
@@ -91,11 +180,45 @@ class WorkOrderController extends Controller
                     ] : null,
                     'deadline_state' => $deadlineState,
                     'deadline_label' => $deadlineLabel,
+                    'work_data' => $workData === null ? null : [
+                        'id' => $workData->getKey(),
+                        'no_kerja' => $workData->no_kerja,
+                        'tgl_mulai_aktual' => $workData->tgl_mulai_aktual?->toDateString(),
+                        'tgl_selesai_aktual' => $workData->tgl_selesai_aktual?->toDateString(),
+                        'jam_pengerjaan' => $workData->jam_pengerjaan !== null ? (string) $workData->jam_pengerjaan : null,
+                        'finalized_at' => $workData->finalized_at?->toIso8601String(),
+                        'pic_lead_name' => $workData->picLead?->name,
+                        'pekerja' => $workData->pekerja->map(fn ($p) => $p->employee?->nama_employee ?? $p->nama_employee)->values()->all(),
+                    ],
                 ];
             });
 
         return Inertia::render('work-orders/index', [
             'workOrders' => $workOrders,
+            'tab' => $tab,
+            'filters' => [
+                'search' => $validated['search'] ?? '',
+                'department_id' => $validated['department_id'] ?? null,
+                'status' => $validated['status'] ?? null,
+                'category' => $validated['category'] ?? null,
+                'from' => $validated['from'] ?? null,
+                'to' => $validated['to'] ?? null,
+                'post_mortem' => $validated['post_mortem'] ?? null,
+            ],
+            'departments' => Department::query()
+                ->orderBy('nama_department')
+                ->get(['id', 'nama_department']),
+            'tabCounts' => [
+                'all' => $allCount,
+                'archive' => $archiveCount,
+                'pendingPostMortem' => $pendingPostMortemCount,
+            ],
+            'archiveStats' => [
+                'totalClosed' => $archiveCount,
+                'finalizedCount' => $finalizedCount,
+                'pendingCount' => $pendingPostMortemCount,
+                'avgHours' => $avgHoursRaw !== null ? round((float) $avgHoursRaw, 1) : null,
+            ],
         ]);
     }
 
@@ -137,6 +260,8 @@ class WorkOrderController extends Controller
 
     public function create(Request $request): Response
     {
+        Gate::authorize('work-order.create');
+
         $requesterDepartment = $this->requestService->requesterDepartment($request->user());
 
         return Inertia::render('work-orders/create', [
@@ -154,6 +279,7 @@ class WorkOrderController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        Gate::authorize('work-order.create');
 
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:255'],
@@ -785,12 +911,21 @@ class WorkOrderController extends Controller
             && $planning !== null
             && $planning->isPending()
             && $planning->extend_requested_by !== $user?->getKey()
-            && $user->can('work-planning.update')
-            && ($user->is_super_admin || $user->hasAnyRole(['general_manager', 'deputy_general_manager']));
+            && $user->can('work-planning.approve');
 
         [$deadlineState, $deadlineLabel] = $this->deadlineState($workOrderModel);
         $workOrderModel->setAttribute('deadline_state', $deadlineState);
         $workOrderModel->setAttribute('deadline_label', $deadlineLabel);
+
+        $workData = $workOrderModel->workData()
+            ->with(['picLead:id,name', 'pekerja.employee:id,nama_employee'])
+            ->first();
+
+        $canFinalizePostMortem = $user !== null
+            && $workOrderModel->status === WorkOrderStatus::Closed
+            && $workData !== null
+            && $workData->finalized_at === null
+            && $user->can('work-order.finalize');
 
         return Inertia::render('work-orders/show', [
             'workOrder' => $workOrderModel,
@@ -818,6 +953,25 @@ class WorkOrderController extends Controller
                 'requester_name' => $planning->extendRequester?->name,
                 'pending' => $planning->isPending(),
             ],
+            'work_data' => $workData === null ? null : [
+                'id' => $workData->getKey(),
+                'no_kerja' => $workData->no_kerja,
+                'tgl_mulai_aktual' => $workData->tgl_mulai_aktual?->toDateString(),
+                'tgl_selesai_aktual' => $workData->tgl_selesai_aktual?->toDateString(),
+                'jam_pengerjaan' => $workData->jam_pengerjaan !== null ? (string) $workData->jam_pengerjaan : null,
+                'prediksi_penyebab' => $workData->prediksi_penyebab,
+                'tindakan' => $workData->tindakan,
+                'hasil_kesimpulan' => $workData->hasil_kesimpulan,
+                'saran_solusi' => $workData->saran_solusi,
+                'finalized_at' => $workData->finalized_at?->toIso8601String(),
+                'pic_lead_name' => $workData->picLead?->name,
+                'pekerja' => $workData->pekerja->map(fn ($p) => [
+                    'id' => $p->getKey(),
+                    'nama_employee' => $p->employee?->nama_employee ?? $p->nama_employee,
+                    'role_pekerja' => $p->role_pekerja,
+                ])->values()->all(),
+            ],
+            'can_finalize_post_mortem' => $canFinalizePostMortem,
             'can_update_planning' => $canUpdatePlanning,
             'can_decide_schedule' => $canDecideSchedule,
             'can_decide_request' => $canDecideRequest,
@@ -959,5 +1113,63 @@ class WorkOrderController extends Controller
 
         // Redirect to the public CDN URL ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â no streaming through Laravel.
         return redirect(Storage::disk('s3')->url($path));
+    }
+
+    /**
+     * FR-3.3: Finalisasi analitik post-mortem pada Work Order selesai
+     * (append-only; setelah finalized_at terisi, record terkunci selamanya).
+     */
+    public function finalizePostMortem(Request $request): RedirectResponse
+    {
+        Gate::authorize('work-order.finalize');
+
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        Gate::authorize('work-order.view', $workOrder);
+
+        $workData = $workOrder->workData()->first();
+
+        if ($workOrder->status !== WorkOrderStatus::Closed || $workData === null) {
+            abort(409, 'Analitik Post-Mortem hanya tersedia setelah Work Order selesai.');
+        }
+
+        if ($workData->finalized_at !== null) {
+            abort(409, 'Analitik Post-Mortem sudah difinalisasi dan bersifat append-only.');
+        }
+
+        $validated = $request->validate([
+            'prediksi_penyebab' => ['required', 'string', 'max:2000'],
+            'tindakan' => ['required', 'string', 'max:2000'],
+            'hasil_kesimpulan' => ['required', 'string', 'max:2000'],
+            'saran_solusi' => ['required', 'string', 'max:2000'],
+        ]);
+
+        DB::transaction(function () use ($request, $workOrder, $workData, $validated): void {
+            $updated = WorkData::query()
+                ->whereKey($workData->getKey())
+                ->whereNull('finalized_at')
+                ->update([
+                    ...$validated,
+                    'finalized_at' => now(),
+                ]);
+
+            if ($updated === 0) {
+                abort(409, 'Analitik Post-Mortem sudah difinalisasi dan bersifat append-only.');
+            }
+
+            WorkOrderEvent::record(
+                $workOrder,
+                $request->user(),
+                'post_mortem_finalized',
+                $workOrder->status->value,
+                $workOrder->status->value,
+            );
+        });
+
+        return redirect()
+            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->with('success', 'Analitik Post-Mortem '.$workOrder->nomor_wo.' tersimpan — arsip kini terkunci.');
     }
 }

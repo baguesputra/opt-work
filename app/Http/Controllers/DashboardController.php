@@ -199,8 +199,7 @@ class DashboardController extends Controller
         // ── 7. Actionable Exception Strip ("Perlu Tindakan") ─────────────────
         $canVerify = $user->can('work-order.verify');
         $canDecideExtends = $user->can('work-order.extend-approve')
-            || $user->isSuperAdmin()
-            || $user->hasAnyRole(['general_manager', 'deputy_general_manager']);
+            || $user->can('work-planning.approve');
 
         $actionAlerts = [
             'escalatedOrOverdue' => $escalatedCount,

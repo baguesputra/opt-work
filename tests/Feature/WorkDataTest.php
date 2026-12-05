@@ -9,10 +9,12 @@ use App\Models\WorkOrder;
 use App\WorkOrderCategory;
 use App\WorkOrderStatus;
 use Database\Seeders\RoleAndPermissionSeeder;
+use Illuminate\Support\Facades\Route;
 
 /**
- * FR-3.1–3.3: Work Data Management — satu record auto-generated saat WO
- * closed, append-only (finalisasi analitik sekali), detail read-only.
+ * FR-3.1–3.3: Arsip Work Data & Analitik Post-Mortem terintegrasi di dalam
+ * modul Work Order — satu record WorkData auto-generated saat WO closed,
+ * finalisasi analitik sekali lewat work-orders.finalize (append-only).
  */
 beforeEach(function () {
     (new RoleAndPermissionSeeder)->run();
@@ -116,7 +118,7 @@ it('snapshots the assigned pekerja into work_data_pekerja', function () {
         ->and($workData->pekerja()->first()->role_pekerja)->toBe('pelaksana');
 });
 
-it('finalizes the post-mortem analysis exactly once', function () {
+it('finalizes the post-mortem analysis on work order show exactly once', function () {
     [$workOrder, $hod] = makeClosedableWorkOrder();
 
     $this->actingAs($hod)->post(route('work-orders.verify', [
@@ -124,12 +126,20 @@ it('finalizes the post-mortem analysis exactly once', function () {
         'workOrder' => $workOrder->getKey(),
     ]))->assertRedirect();
 
-    $workData = WorkData::query()->where('work_order_id', $workOrder->getKey())->sole();
-    $hod->givePermissionTo('work-data.update');
+    $hod->givePermissionTo('work-order.finalize');
 
-    $this->actingAs($hod)->post(route('work-data.finalize', [
+    // Sebelum finalisasi, halaman detail WO memuat work_data & flag boleh finalisasi.
+    $this->actingAs($hod)->get(route('work-orders.show', [
         'tenant' => 'hq',
-        'workData' => $workData->getKey(),
+        'workOrder' => $workOrder->getKey(),
+    ]))->assertOk()->assertInertia(fn ($page) => $page
+        ->component('work-orders/show')
+        ->where('can_finalize_post_mortem', true)
+        ->where('work_data.finalized_at', null));
+
+    $this->actingAs($hod)->post(route('work-orders.finalize', [
+        'tenant' => 'hq',
+        'workOrder' => $workOrder->getKey(),
     ]), [
         'prediksi_penyebab' => 'Kompresor aus karena usia pakai.',
         'tindakan' => 'Ganti kompresor + tambal kebocoran.',
@@ -137,17 +147,23 @@ it('finalizes the post-mortem analysis exactly once', function () {
         'saran_solusi' => 'Jadwalkan servis rutin 3 bulanan.',
     ])->assertRedirect();
 
-    $workData->refresh();
+    $workData = WorkData::query()->where('work_order_id', $workOrder->getKey())->sole();
+
     expect($workData->prediksi_penyebab)->toBe('Kompresor aus karena usia pakai.')
         ->and($workData->tindakan)->toBe('Ganti kompresor + tambal kebocoran.')
         ->and($workData->hasil_kesimpulan)->toBe('AC kembali normal.')
         ->and($workData->saran_solusi)->toBe('Jadwalkan servis rutin 3 bulanan.')
         ->and($workData->finalized_at)->not->toBeNull();
 
+    $this->assertDatabaseHas('work_order_events', [
+        'work_order_id' => $workOrder->getKey(),
+        'action' => 'post_mortem_finalized',
+    ]);
+
     // Append-only: finalisasi kedua ditolak — analitik beku selamanya.
-    $this->actingAs($hod)->post(route('work-data.finalize', [
+    $this->actingAs($hod)->post(route('work-orders.finalize', [
         'tenant' => 'hq',
-        'workData' => $workData->getKey(),
+        'workOrder' => $workOrder->getKey(),
     ]), [
         'prediksi_penyebab' => 'Coba ubah.',
     ])->assertConflict();
@@ -155,7 +171,7 @@ it('finalizes the post-mortem analysis exactly once', function () {
     expect($workData->refresh()->prediksi_penyebab)->toBe('Kompresor aus karena usia pakai.');
 });
 
-it('refuses finalize without the work-data.update permission', function () {
+it('refuses finalize without the work-order.finalize permission', function () {
     [$workOrder, $hod] = makeClosedableWorkOrder();
 
     $this->actingAs($hod)->post(route('work-orders.verify', [
@@ -166,9 +182,9 @@ it('refuses finalize without the work-data.update permission', function () {
     $workData = WorkData::query()->where('work_order_id', $workOrder->getKey())->sole();
     $outsider = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
 
-    $this->actingAs($outsider)->post(route('work-data.finalize', [
+    $this->actingAs($outsider)->post(route('work-orders.finalize', [
         'tenant' => 'hq',
-        'workData' => $workData->getKey(),
+        'workOrder' => $workOrder->getKey(),
     ]), [
         'prediksi_penyebab' => 'Tidak berizin.',
     ])->assertForbidden();
@@ -176,80 +192,73 @@ it('refuses finalize without the work-data.update permission', function () {
     expect($workData->refresh()->finalized_at)->toBeNull();
 });
 
-it('registers only the read and finalize routes for work data', function () {
-    expect(Route::has('work-data.index'))->toBeTrue()
-        ->and(Route::has('work-data.show'))->toBeTrue()
-        ->and(Route::has('work-data.finalize'))->toBeTrue()
-        ->and(Route::has('work-data.edit'))->toBeFalse()
-        ->and(Route::has('work-data.update'))->toBeFalse()
-        ->and(Route::has('work-data.destroy'))->toBeFalse()
-        ->and(Route::has('work-data.create'))->toBeFalse()
-        ->and(Route::has('work-data.store'))->toBeFalse();
+it('merges work data routes into work orders', function () {
+    expect(Route::has('work-orders.finalize'))->toBeTrue()
+        ->and(Route::has('work-data.index'))->toBeFalse()
+        ->and(Route::has('work-data.show'))->toBeFalse()
+        ->and(Route::has('work-data.finalize'))->toBeFalse();
 });
 
-it('filters work data by department, date range, and status', function () {
+it('filters the work orders archive tab by department, post_mortem status, and respects visibility', function () {
     [$closedOne, $hod] = makeClosedableWorkOrder();
     $this->actingAs($hod)->post(route('work-orders.verify', [
         'tenant' => 'hq',
         'workOrder' => $closedOne->getKey(),
     ]))->assertRedirect();
 
-    // WO closed kedua di department lain (tanggal selesai hari ini juga).
+    $hod->givePermissionTo('work-order.finalize');
+    $this->actingAs($hod)->post(route('work-orders.finalize', [
+        'tenant' => 'hq',
+        'workOrder' => $closedOne->getKey(),
+    ]), [
+        'prediksi_penyebab' => 'Aus',
+        'tindakan' => 'Ganti sparepart',
+        'hasil_kesimpulan' => 'Normal',
+        'saran_solusi' => 'Servis berkala',
+    ])->assertRedirect();
+
+    // WO closed kedua di department lain (masih pending post-mortem).
     $otherDepartment = Department::create([
         'kode_department' => 'DEP-WD-B-'.fake()->unique()->lexify('???'),
         'nama_department' => 'Other Dept',
     ]);
-    [$other] = makeClosedableWorkOrder([
+    [$other, $hodOther] = makeClosedableWorkOrder([
         'target_department_id' => $otherDepartment->getKey(),
     ]);
-    $this->actingAs($hod)->post(route('work-orders.verify', [
+    $this->actingAs($hodOther)->post(route('work-orders.verify', [
         'tenant' => 'hq',
         'workOrder' => $other->getKey(),
     ]))->assertRedirect();
 
-    $reader = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
-    $reader->givePermissionTo('work-data.read');
-
-    // Filter department: hanya satu baris.
-    $this->actingAs($reader)->get(route('work-data.index', [
+    // Karyawan biasa yang tidak terlibat tidak melihat arsip WO departemen lain.
+    $bystander = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
+    $bystander->assignRole('karyawan');
+    $this->actingAs($bystander)->get(route('work-orders.index', [
         'tenant' => 'hq',
+        'tab' => 'archive',
+    ]))->assertOk()->assertInertia(fn ($page) => $page
+        ->component('work-orders/index')
+        ->where('tab', 'archive')
+        ->has('workOrders.data', 0));
+
+    // General Manager (oversight) melihat kedua arsip & bisa filter departemen/post_mortem.
+    $gm = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
+    $gm->assignRole('general_manager');
+
+    $this->actingAs($gm)->get(route('work-orders.index', [
+        'tenant' => 'hq',
+        'tab' => 'archive',
         'department_id' => $closedOne->target_department_id,
     ]))->assertOk()->assertInertia(fn ($page) => $page
-        ->component('work-data/index')
-        ->has('workData.data', 1));
+        ->where('tab', 'archive')
+        ->has('workOrders.data', 1)
+        ->where('workOrders.data.0.id', $closedOne->getKey()));
 
-    // Filter status.
-    $this->actingAs($reader)->get(route('work-data.index', [
+    $this->actingAs($gm)->get(route('work-orders.index', [
         'tenant' => 'hq',
-        'status' => 'selesai',
+        'tab' => 'archive',
+        'post_mortem' => 'pending',
     ]))->assertOk()->assertInertia(fn ($page) => $page
-        ->has('workData.data', 2));
-});
-
-it('hides work data from users of another branch', function () {
-    [$workOrder, $hod] = makeClosedableWorkOrder();
-    $this->actingAs($hod)->post(route('work-orders.verify', [
-        'tenant' => 'hq',
-        'workOrder' => $workOrder->getKey(),
-    ]))->assertRedirect();
-
-    $workData = WorkData::query()->where('work_order_id', $workOrder->getKey())->sole();
-
-    Tenant::forgetCurrent();
-    initTenant('plant-1');
-    $foreignReader = createUser(['tenant_id' => Tenant::where('code', 'plant-1')->first()->id]);
-    $foreignReader->givePermissionTo('work-data.read');
-
-    $this->actingAs($foreignReader)->get(route('work-data.show', [
-        'tenant' => 'plant-1',
-        'workData' => $workData->getKey(),
-    ]))->assertNotFound();
-});
-
-it('refuses the index without the work-data.read permission', function () {
-    $reader = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
-
-    $this->actingAs($reader)->get(route('work-data.index', [
-        'tenant' => 'hq',
-    ]))->assertForbidden();
+        ->has('workOrders.data', 1)
+        ->where('workOrders.data.0.id', $other->getKey()));
 });

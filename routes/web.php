@@ -14,7 +14,6 @@ use App\Http\Controllers\QuickSearchController;
 use App\Http\Controllers\SamlController;
 use App\Http\Controllers\TenantController;
 use App\Http\Controllers\TenantSwitchController;
-use App\Http\Controllers\WorkDataController;
 use App\Http\Controllers\WorkOrderController;
 use App\Http\Controllers\WorkPlanningController;
 use App\Http\Controllers\WorkTimeLogController;
@@ -216,11 +215,8 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('work-orders.extend-requests.approve');
     Route::post('work-orders/{workOrder}/extend-requests/{extendRequest}/reject', [ExtendRequestController::class, 'reject'])
         ->name('work-orders.extend-requests.reject');
-
-    // FR-3.x Work Data â€” read-only + finalisasi analitik sekali (append-only).
-    Route::get('work-data', [WorkDataController::class, 'index'])->name('work-data.index');
-    Route::get('work-data/{workData}', [WorkDataController::class, 'show'])->name('work-data.show');
-    Route::post('work-data/{workData}/finalize', [WorkDataController::class, 'finalize'])->name('work-data.finalize');
+    Route::post('work-orders/{workOrder}/finalize', [WorkOrderController::class, 'finalizePostMortem'])
+        ->name('work-orders.finalize');
 
     // FR-2.4 Work Planning â€” detail jadwal + Extend Work Schedule (DGM/GM).
     Route::patch('work-planning/{workPlanning}', [WorkPlanningController::class, 'update'])
@@ -262,21 +258,6 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('daily-work.team');
     Route::get('daily-work/verification', [DailyWorkController::class, 'verificationIndex'])
         ->name('daily-work.verification');
-
-    // FR-5.x Daily Work Task 3 - template rutin per karyawan (HOD) +
-    // tugas tambahan adhoc (FR-5.2) + pratinjau harian bawahan (team).
-    Route::get('daily-work/templates', [DailyWorkController::class, 'templatesIndex'])
-        ->name('daily-work.templates');
-    Route::post('daily-work/templates', [DailyWorkController::class, 'templateStore'])
-        ->name('daily-work.templates.store');
-    Route::patch('daily-work/templates/{template}', [DailyWorkController::class, 'templateUpdate'])
-        ->name('daily-work.templates.update');
-    Route::delete('daily-work/templates/{template}', [DailyWorkController::class, 'templateDestroy'])
-        ->name('daily-work.templates.destroy');
-    Route::post('daily-work/adhoc', [DailyWorkController::class, 'adhocStore'])
-        ->name('daily-work.adhoc.store');
-    Route::get('daily-work/team', [DailyWorkController::class, 'teamIndex'])
-        ->name('daily-work.team');
 
     Route::get('divisions', [DivisionController::class, 'index'])->name('divisions.index');
     Route::get('divisions/{division}', [DivisionController::class, 'show'])->name('divisions.show');

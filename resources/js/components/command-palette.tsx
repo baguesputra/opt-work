@@ -35,7 +35,6 @@ import { index as permissionsIndex } from '@/routes/permissions';
 import { edit as profileEdit } from '@/routes/profile';
 import { index as rolesIndex } from '@/routes/roles';
 import { index as whatsappIndex } from '@/routes/whatsapp';
-import { index as workDataIndex } from '@/routes/work-data';
 import {
     approvals as workOrdersApprovals,
     create as workOrdersCreate,
@@ -181,20 +180,23 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         const hasEmployeeLink = auth?.user?.employee_id != null;
         const canDecideExtends =
             Boolean(can?.['work-order.extend-approve']) ||
-            Boolean(auth?.isSuperAdmin) ||
-            Boolean(auth?.user?.roles?.includes('general_manager')) ||
-            Boolean(auth?.user?.roles?.includes('deputy_general_manager'));
+            Boolean(can?.['work-planning.approve']) ||
+            Boolean(auth?.isSuperAdmin);
 
         if (tenant) {
             list.push(
-                {
-                    id: 'action-new-wo',
-                    group: 'Aksi Cepat',
-                    title: 'Buat Work Order Baru',
-                    subtitle: 'Ajukan permintaan pekerjaan baru di cabang aktif',
-                    href: toUrl(workOrdersCreate({ tenant })),
-                    icon: Plus,
-                },
+                ...(can?.['work-order.create']
+                    ? [
+                          {
+                              id: 'action-new-wo',
+                              group: 'Aksi Cepat' as const,
+                              title: 'Buat Work Order Baru',
+                              subtitle: 'Ajukan permintaan pekerjaan baru di cabang aktif',
+                              href: toUrl(workOrdersCreate({ tenant })),
+                              icon: Plus,
+                          },
+                      ]
+                    : []),
                 ...(can?.['daily-work.read']
                     ? [
                           {
@@ -259,34 +261,38 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                           },
                       ]
                     : []),
-                ...(can?.['work-data.read']
+                {
+                    id: 'nav-wo-archive',
+                    group: 'Navigasi',
+                    title: 'Arsip & Analitik Work Order',
+                    subtitle: 'Histori WO selesai & finalisasi post-mortem',
+                    href: workOrdersIndex.url({ tenant }, { query: { tab: 'archive' } }),
+                    icon: Database,
+                },
+                ...(can?.['employee.read']
                     ? [
                           {
-                              id: 'nav-work-data',
+                              id: 'nav-employees',
                               group: 'Navigasi' as const,
-                              title: 'Work Data & Analitik',
-                              subtitle: 'Histori pekerjaan selesai dan post-mortem',
-                              href: toUrl(workDataIndex({ tenant })),
-                              icon: Database,
+                              title: 'Data Karyawan',
+                              subtitle: 'Direktori pelaksana & status akun',
+                              href: toUrl(employees.index({ tenant })),
+                              icon: Users,
                           },
                       ]
                     : []),
-                {
-                    id: 'nav-employees',
-                    group: 'Navigasi',
-                    title: 'Data Karyawan',
-                    subtitle: 'Direktori pelaksana & status akun',
-                    href: toUrl(employees.index({ tenant })),
-                    icon: Users,
-                },
-                {
-                    id: 'nav-departments',
-                    group: 'Navigasi',
-                    title: 'Data Departemen',
-                    subtitle: 'Struktur departemen & kepala departemen',
-                    href: toUrl(departments.index({ tenant })),
-                    icon: Building2,
-                },
+                ...(can?.['department.read']
+                    ? [
+                          {
+                              id: 'nav-departments',
+                              group: 'Navigasi' as const,
+                              title: 'Data Departemen',
+                              subtitle: 'Struktur departemen & kepala departemen',
+                              href: toUrl(departments.index({ tenant })),
+                              icon: Building2,
+                          },
+                      ]
+                    : []),
             );
         }
 

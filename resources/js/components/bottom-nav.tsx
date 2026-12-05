@@ -97,16 +97,19 @@ export function BottomNav() {
         isSuperAdmin: auth?.isSuperAdmin,
         canReadRoles: auth?.can?.['role.read'],
         canReadPermissions: auth?.can?.['permission.read'],
-        canReadWorkData: auth?.can?.['work-data.read'],
         canReadDailyWork: auth?.can?.['daily-work.read'],
         canManageDailyWork: auth?.can?.['daily-work.create'],
         canApproveRequests: auth?.can?.['work-order.approve-request'],
         hasEmployeeLink: auth?.user?.employee_id != null,
         canDecideExtends:
             (auth?.can?.['work-order.extend-approve'] ?? false) ||
-            (auth?.isSuperAdmin ?? false) ||
-            (auth?.user?.roles?.includes('general_manager') ?? false) ||
-            (auth?.user?.roles?.includes('deputy_general_manager') ?? false),
+            (auth?.can?.['work-planning.approve'] ?? false) ||
+            (auth?.isSuperAdmin ?? false),
+        canReadEmployees: auth?.can?.['employee.read'],
+        canReadDepartments: auth?.can?.['department.read'],
+        canReadDivisions: auth?.can?.['division.read'],
+        canReadPositions: auth?.can?.['position.read'],
+        canReadTenants: auth?.can?.['tenant.read'],
     });
 
     return (

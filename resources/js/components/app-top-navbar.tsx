@@ -1,7 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
 import {
-    BarChart3,
     BriefcaseBusiness,
     Building2,
     CalendarCheck2,
@@ -53,7 +52,6 @@ import positions, { tree as positionsTreeIndex } from '@/routes/positions';
 import { index as rolesIndex } from '@/routes/roles';
 import tenants from '@/routes/tenants';
 import { index as whatsappIndex } from '@/routes/whatsapp';
-import { index as workDataIndex } from '@/routes/work-data';
 import {
     approvals as workOrdersApprovals,
     create as workOrdersCreate,
@@ -308,15 +306,13 @@ export function AppTopNavbar() {
         currentUrl.startsWith('/settings/permissions') ||
         currentUrl.startsWith('/settings/whatsapp') ||
         currentUrl.startsWith('/settings/gate');
-    const canReadWorkData = Boolean(can?.['work-data.read']);
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
     const canManageDailyWork = Boolean(can?.['daily-work.create']);
     const canApproveRequests = Boolean(can?.['work-order.approve-request']);
     const canDecideExtends =
         Boolean(can?.['work-order.extend-approve']) ||
-        isSuperAdmin ||
-        Boolean(auth?.user?.roles?.includes('general_manager')) ||
-        Boolean(auth?.user?.roles?.includes('deputy_general_manager'));
+        Boolean(can?.['work-planning.approve']) ||
+        isSuperAdmin;
 
     const openWoCount = navCounts?.openWorkOrders ?? 0;
     const pendingApprovalsCount = navCounts?.pendingApprovals ?? 0;
@@ -397,7 +393,7 @@ export function AppTopNavbar() {
 
     // Organisasi / Master dropdown
     const masterItems: DropdownEntry[] = [
-        ...(activeTenant
+        ...(activeTenant && can?.['employee.read']
             ? [
                   {
                       title: 'Karyawan',
@@ -405,18 +401,30 @@ export function AppTopNavbar() {
                       href: employees.index({ tenant: activeTenant }),
                       icon: Users,
                   },
+              ]
+            : []),
+        ...(activeTenant && can?.['department.read']
+            ? [
                   {
                       title: 'Departemen',
                       description: 'Unit kerja & Kepala Departemen',
                       href: departments.index({ tenant: activeTenant }),
                       icon: Building2,
                   },
+              ]
+            : []),
+        ...(activeTenant && can?.['division.read']
+            ? [
                   {
                       title: 'Divisi',
                       description: 'Sub-bagian per departemen',
                       href: divisions.index({ tenant: activeTenant }),
                       icon: Network,
                   },
+              ]
+            : []),
+        ...(activeTenant && can?.['position.read']
+            ? [
                   {
                       title: 'Posisi',
                       description: 'Master jabatan operasional',
@@ -431,7 +439,7 @@ export function AppTopNavbar() {
                   },
               ]
             : []),
-        ...(isSuperAdmin
+        ...(isSuperAdmin || can?.['tenant.read']
             ? [
                   {
                       title: 'Unit Bisnis',
@@ -467,27 +475,39 @@ export function AppTopNavbar() {
                                 <AppLogo subtitle="Work Information System" />
                             </Link>
 
-                            {activeTenant && (
-                                <div className="hidden items-center gap-1.5 border-l border-border/70 pl-3 md:flex lg:pl-4">
-                                    <Link
-                                        href={workOrdersCreate({ tenant: activeTenant })}
-                                        className="inline-flex h-7.5 items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none"
-                                    >
-                                        <Plus className="size-3 stroke-[2.25]" aria-hidden="true" />
-                                        <span>Buat Work Order</span>
-                                    </Link>
+                            {activeTenant &&
+                                (Boolean(can?.['work-order.create']) ||
+                                    Boolean(dailyWorkQuickHref)) && (
+                                    <div className="hidden items-center gap-1.5 border-l border-border/70 pl-3 md:flex lg:pl-4">
+                                        {can?.['work-order.create'] && (
+                                            <Link
+                                                href={workOrdersCreate({
+                                                    tenant: activeTenant,
+                                                })}
+                                                className="inline-flex h-7.5 items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none"
+                                            >
+                                                <Plus
+                                                    className="size-3 stroke-[2.25]"
+                                                    aria-hidden="true"
+                                                />
+                                                <span>Buat Work Order</span>
+                                            </Link>
+                                        )}
 
-                                    {dailyWorkQuickHref && (
-                                        <Link
-                                            href={dailyWorkQuickHref}
-                                            className="inline-flex h-7.5 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-ink transition-colors duration-150 hover:border-border-strong hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none dark:hover:bg-slate-800/60"
-                                        >
-                                            <Plus className="size-3 text-ink-muted" aria-hidden="true" />
-                                            <span>Catat Daily Work</span>
-                                        </Link>
-                                    )}
-                                </div>
-                            )}
+                                        {dailyWorkQuickHref && (
+                                            <Link
+                                                href={dailyWorkQuickHref}
+                                                className="inline-flex h-7.5 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-ink transition-colors duration-150 hover:border-border-strong hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none dark:hover:bg-slate-800/60"
+                                            >
+                                                <Plus
+                                                    className="size-3 text-ink-muted"
+                                                    aria-hidden="true"
+                                                />
+                                                <span>Catat Daily Work</span>
+                                            </Link>
+                                        )}
+                                    </div>
+                                )}
                         </div>
 
                         {/* Right: Global Search + Notifications + Help + User Profile */}
@@ -651,13 +671,6 @@ export function AppTopNavbar() {
                                             label="Tugas & Approval"
                                             items={dispatchItems}
                                             badge={dispatchBadgeCount}
-                                        />
-                                    )}
-                                    {canReadWorkData && (
-                                        <TopNavLink
-                                            href={workDataIndex({ tenant: activeTenant })}
-                                            icon={BarChart3}
-                                            label="Work Data"
                                         />
                                     )}
                                 </>
