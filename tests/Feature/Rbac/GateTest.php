@@ -118,6 +118,7 @@ it('shares the full hak-akses flag set with a user holding them', function () {
         'daily-work.update' => false,
         'daily-work.create' => false,
         'daily-work.delete' => false,
+        'daily-work.verify' => false,
     ]);
 });
 
@@ -174,6 +175,7 @@ it('shares only role.read with a read-only viewer', function () {
         'daily-work.update' => false,
         'daily-work.create' => false,
         'daily-work.delete' => false,
+        'daily-work.verify' => false,
     ]);
 });
 
@@ -228,6 +230,7 @@ it('shares the full hak-akses flag set with a super admin holding zero permissio
         'daily-work.update' => true,
         'daily-work.create' => true,
         'daily-work.delete' => true,
+        'daily-work.verify' => true,
     ]);
 });
 

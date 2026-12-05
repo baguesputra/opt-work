@@ -36,6 +36,7 @@ declare module '@inertiajs/core' {
                 openWorkOrders: number;
                 pendingApprovals: number;
                 pendingExtends: number;
+                pendingDailyVerifications: number;
             };
             [key: string]: unknown;
         };

@@ -152,3 +152,25 @@ it('restricts role and permission management out of admin_tenant and grants sche
         ->and(Role::findByName('admin_tenant')->hasPermissionTo('work-order.finalize'))->toBeTrue()
         ->and(Role::findByName('karyawan')->hasPermissionTo('work-order.finalize'))->toBeFalse();
 });
+
+it('seeds daily-work.verify and aligns daily-work permissions across roles', function () {
+    (new RoleAndPermissionSeeder)->run();
+
+    expect(Permission::where('name', 'daily-work.verify')->exists())->toBeTrue();
+
+    foreach (['admin_tenant', 'general_manager', 'deputy_general_manager', 'hod', 'team_leader'] as $roleName) {
+        expect(Role::findByName($roleName)->hasPermissionTo('daily-work.verify'))
+            ->toBeTrue("{$roleName} should have daily-work.verify");
+    }
+
+    foreach (['karyawan', 'field_staff', 'viewer', 'staf_admin_dept'] as $roleName) {
+        expect(Role::findByName($roleName)->hasPermissionTo('daily-work.verify'))
+            ->toBeFalse("{$roleName} should not have daily-work.verify");
+    }
+
+    expect(Role::findByName('field_staff')->hasPermissionTo('daily-work.create'))->toBeFalse()
+        ->and(Role::findByName('field_staff')->hasPermissionTo('daily-work.delete'))->toBeFalse()
+        ->and(Role::findByName('field_staff')->hasPermissionTo('daily-work.update'))->toBeTrue()
+        ->and(Role::findByName('staf_admin_dept')->hasPermissionTo('daily-work.read'))->toBeTrue()
+        ->and(Role::findByName('staf_admin_dept')->hasPermissionTo('daily-work.update'))->toBeTrue();
+});

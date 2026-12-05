@@ -112,7 +112,7 @@ export const ROLE_META: Record<string, RoleMeta> = {
     },
     field_staff: {
         label: 'Staf Lapangan',
-        description: 'Peran pelaksana lapangan (selalu berpasangan dengan karyawan) untuk daily work penuh.',
+        description: 'Peran pelaksana lapangan (berpasangan dengan karyawan) untuk mencatat dan menyerahkan daily work.',
         tier: 'operasional',
         rank: 9,
     },
@@ -360,6 +360,11 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
         label: 'Hapus Template Daily Work',
         description: 'Menghapus template tugas rutin harian karyawan.',
         verb: 'Hapus',
+    },
+    'daily-work.verify': {
+        label: 'Verifikasi & Pantau Tim Daily Work',
+        description: 'Menyetujui, menolak untuk revisi, atau mengecualikan (cuti/libur) tugas harian tim.',
+        verb: 'Verifikasi',
     },
 
     'department.read': {

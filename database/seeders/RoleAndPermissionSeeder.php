@@ -169,6 +169,7 @@ class RoleAndPermissionSeeder extends Seeder
 
         $dailyWorkPermissions = [
             'daily-work.create', 'daily-work.read', 'daily-work.update', 'daily-work.delete',
+            'daily-work.verify',
         ];
 
         $hakAksesPermissions = [
@@ -243,6 +244,7 @@ class RoleAndPermissionSeeder extends Seeder
 
         $dailyWorkPermissions = [
             'daily-work.create', 'daily-work.read', 'daily-work.update', 'daily-work.delete',
+            'daily-work.verify',
         ];
 
         $akunPermissions = [
@@ -300,10 +302,11 @@ class RoleAndPermissionSeeder extends Seeder
             ],
 
             // Staf admin department — co-approver permintaan lintas-department
-            // dari department-nya (keputusan user, OQ-8).
+            // dari department-nya (keputusan user, OQ-8) + pelaksana daily work.
             'staf_admin_dept' => [
                 'division.read', 'department.read', 'position.read', 'employee.read',
                 'work-order.read', 'work-order.create', 'work-order.approve-request',
+                'daily-work.read', 'daily-work.update',
                 'dashboard.read',
             ],
 
@@ -324,13 +327,13 @@ class RoleAndPermissionSeeder extends Seeder
                 'dashboard.read',
             ],
 
-            // field_staff selalu berpasangan dengan karyawan (ADR-0005) — tidak
-            // perlu memegang work-order.submit tersendiri agar invarian tetap terjaga.
+            // field_staff selalu berpasangan dengan karyawan (ADR-0005) — pelaksana
+            // lapangan, bukan pengelola template/verifikator daily work.
             'field_staff' => [
                 'division.read', 'department.read', 'position.read', 'employee.read',
                 'work-order.read',
                 'work-order.extend',
-                ...$dailyWorkPermissions,
+                'daily-work.read', 'daily-work.update',
                 'dashboard.read',
             ],
 

@@ -3,11 +3,13 @@
 namespace App\Http\Middleware;
 
 use App\ExtendRequestStatus;
+use App\Models\DailyWork;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\ExtendRequest;
 use App\Models\Tenant;
 use App\Models\WorkOrder;
+use App\Services\DailyWorkService;
 use App\WorkOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -151,6 +153,7 @@ class HandleInertiaRequests extends Middleware
                     'daily-work.update' => (bool) ($user?->can('daily-work.update')),
                     'daily-work.create' => (bool) ($user?->can('daily-work.create')),
                     'daily-work.delete' => (bool) ($user?->can('daily-work.delete')),
+                    'daily-work.verify' => (bool) ($user?->can('daily-work.verify')),
                 ],
             ],
             'tenant' => $currentTenant,
@@ -299,6 +302,8 @@ class HandleInertiaRequests extends Middleware
             'work_order.extend_rejected' => 'Extend WO Ditolak',
             'work_planning.extend_decided' => 'Keputusan Extend Jadwal',
             'daily_work.assigned' => 'Tugas Harian Baru',
+            'daily_work.rejected' => 'Tugas Harian Perlu Revisi',
+            'daily_work.verified' => 'Tugas Harian Disetujui',
             default => 'Notifikasi',
         };
     }
@@ -328,7 +333,12 @@ class HandleInertiaRequests extends Middleware
 
         if (str_starts_with($type, 'daily_work.') || isset($data['daily_work_id'])) {
             if (filled($fallbackTenantCode)) {
-                return route('daily-work.index', ['tenant' => $fallbackTenantCode], false);
+                $params = ['tenant' => $fallbackTenantCode];
+                if (isset($data['work_date']) && filled($data['work_date'])) {
+                    $params['date'] = (string) $data['work_date'];
+                }
+
+                return route('daily-work.index', $params, false);
             }
         }
 
@@ -338,7 +348,7 @@ class HandleInertiaRequests extends Middleware
     /**
      * Lightweight badge counters for the Enterprise Top Navbar (tenant-scoped).
      *
-     * @return array{openWorkOrders: int, pendingApprovals: int, pendingExtends: int}
+     * @return array{openWorkOrders: int, pendingApprovals: int, pendingExtends: int, pendingDailyVerifications: int}
      */
     private function resolveNavCounts($user, ?Tenant $activeTenant): array
     {
@@ -347,6 +357,7 @@ class HandleInertiaRequests extends Middleware
                 'openWorkOrders' => 0,
                 'pendingApprovals' => 0,
                 'pendingExtends' => 0,
+                'pendingDailyVerifications' => 0,
             ];
         }
 
@@ -395,10 +406,18 @@ class HandleInertiaRequests extends Middleware
                     ->count()
                 : 0;
 
+            $pendingDailyVerifications = $user->can('daily-work.verify')
+                ? DailyWork::query()
+                    ->where('status', DailyWork::STATUS_SUBMITTED)
+                    ->whereIn('employee_id', app(DailyWorkService::class)->managedEmployeeQuery($user)->select('id'))
+                    ->count()
+                : 0;
+
             return [
                 'openWorkOrders' => $openWorkOrders,
                 'pendingApprovals' => $pendingApprovals,
                 'pendingExtends' => $pendingExtends,
+                'pendingDailyVerifications' => $pendingDailyVerifications,
             ];
         } catch (\Throwable $e) {
             Log::warning('HandleInertiaRequests::resolveNavCounts: '.$e->getMessage());
@@ -407,6 +426,7 @@ class HandleInertiaRequests extends Middleware
                 'openWorkOrders' => 0,
                 'pendingApprovals' => 0,
                 'pendingExtends' => 0,
+                'pendingDailyVerifications' => 0,
             ];
         }
     }

@@ -50,6 +50,7 @@ function rbacAllowedVerbs(string $resource): array
     return match ($resource) {
         'work-order' => ['read', 'create', 'update', 'delete', 'review', 'assign', 'submit', 'verify', 'extend', 'extend-approve', 'approve-request', 'finalize'],
         'work-planning' => ['read', 'create', 'update', 'delete', 'approve'],
+        'daily-work' => ['read', 'create', 'update', 'delete', 'verify'],
         default => ['read', 'create', 'update', 'delete'],
     };
 }
