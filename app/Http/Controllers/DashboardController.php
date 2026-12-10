@@ -732,11 +732,12 @@ class DashboardController extends Controller
 
     /**
      * Hitung metrik Daily Work hari ini secara anti-bias:
-     * menggabungkan baris daily_works yang sudah ada dengan template aktif
-     * hari ini yang belum ter-materialize, serta mengecualikan status `excused`.
+     * menggabungkan baris daily_works wajib (`template`/`adhoc`) dengan template
+     * aktif hari ini yang belum ter-materialize, mengecualikan status `excused`,
+     * serta melaporkan Aktivitas Mandiri (`self_log`) secara terpisah.
      *
      * @param  Collection<int, string>  $reviewableDepartmentIds
-     * @return array{completionRate: int, done: int, inProgress: int, pending: int, submitted: int, excused: int, total: int, source: string}
+     * @return array{completionRate: int, done: int, inProgress: int, pending: int, submitted: int, excused: int, selfLogVerified: int, total: int, source: string}
      */
     private function computeDailyWorkMetrics(
         User $user,
@@ -766,7 +767,14 @@ class DashboardController extends Controller
             }
         }
 
-        $todayItems = $dailyQuery->get(['id', 'status', 'template_id', 'employee_id']);
+        $selfLogVerified = (clone $dailyQuery)
+            ->where('source', DailyWork::SOURCE_SELF_LOG)
+            ->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE])
+            ->count();
+
+        $todayItems = $dailyQuery
+            ->where('source', '!=', DailyWork::SOURCE_SELF_LOG)
+            ->get(['id', 'status', 'template_id', 'employee_id']);
 
         $weekday = $today->dayOfWeek;
         $templateQuery = DailyWorkTemplate::query()
@@ -806,6 +814,7 @@ class DashboardController extends Controller
             'pending' => $pending,
             'submitted' => $submitted,
             'excused' => $excused,
+            'selfLogVerified' => $selfLogVerified,
             'total' => $effectiveTotal,
             'source' => $todayItems->isNotEmpty() ? 'daily_works' : 'templates',
         ];

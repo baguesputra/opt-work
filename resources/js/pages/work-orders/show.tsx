@@ -68,6 +68,10 @@ import {
     submit,
     verifySubmit,
 } from '@/routes/work-orders';
+import {
+    index as dailyWorkIndex,
+    team as dailyWorkTeam,
+} from '@/routes/daily-work';
 import { show as showAttachment } from '@/routes/work-orders/attachments';
 import {
     approve as approveExtendRequest,
@@ -242,6 +246,14 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_start_time: boolean;
     can_pause_time: boolean;
     can_resume_time: boolean;
+    source_daily_work?: {
+        id: string;
+        title: string;
+        work_date: string;
+        source: string;
+        employee_id: string;
+        employee_name: string | null;
+    } | null;
 };
 
 /** Statuses where the HOD review decision is still open. */
@@ -1137,6 +1149,50 @@ export default function ShowWorkOrder(props: PageProps) {
 
                 {/* Thin Workflow Progress Stepper */}
                 <WorkflowStepper status={workOrder.status} events={events} />
+
+                {/* Daily Work Escalation Provenance Banner */}
+                {props.source_daily_work && (() => {
+                    const src = props.source_daily_work;
+                    const isOwner = auth.user.employee_id === src.employee_id;
+                    const canInspectTeam =
+                        Boolean(auth.isSuperAdmin) ||
+                        Boolean(auth.can?.['daily-work.create']) ||
+                        Boolean(auth.can?.['daily-work.verify']);
+                    const provenanceHref = isOwner
+                        ? dailyWorkIndex({ tenant }, { query: { date: src.work_date } })
+                        : canInspectTeam
+                          ? dailyWorkTeam(
+                                { tenant },
+                                { query: { employee: src.employee_id, date: src.work_date } },
+                            )
+                          : null;
+
+                    return (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand/25 bg-brand-soft/60 px-4 py-2.5 text-xs text-ink">
+                            <div className="flex items-center gap-2">
+                                <ClipboardCheck
+                                    aria-hidden="true"
+                                    className="size-4 shrink-0 text-brand"
+                                />
+                                <span>
+                                    Dieskalasi dari Daily Work:{' '}
+                                    <strong className="font-semibold">{src.title}</strong>
+                                    {src.employee_name ? ` · ${src.employee_name}` : ''} (
+                                    {src.work_date})
+                                </span>
+                            </div>
+                            {provenanceHref && (
+                                <Link
+                                    href={provenanceHref}
+                                    className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+                                >
+                                    Lihat Daily Work
+                                    <ExternalLink aria-hidden="true" className="size-3" />
+                                </Link>
+                            )}
+                        </div>
+                    );
+                })()}
 
                 {/* Flash Banners */}
                 {flash?.success && (

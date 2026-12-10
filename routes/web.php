@@ -250,6 +250,8 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('daily-work.verification');
     Route::post('daily-work/bulk-verify', [DailyWorkController::class, 'bulkVerify'])
         ->name('daily-work.bulk-verify');
+    Route::post('daily-work/self-log', [DailyWorkController::class, 'selfLogStore'])
+        ->name('daily-work.self-log');
 
     Route::patch('daily-work/{dailyWork}', [DailyWorkController::class, 'update'])
         ->name('daily-work.update');
@@ -261,6 +263,8 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('daily-work.reject');
     Route::post('daily-work/{dailyWork}/excuse', [DailyWorkController::class, 'excuse'])
         ->name('daily-work.excuse');
+    Route::post('daily-work/{dailyWork}/escalate', [DailyWorkController::class, 'escalateToWorkOrder'])
+        ->name('daily-work.escalate');
     Route::get('daily-work/{dailyWork}/attachments/{index}', [DailyWorkController::class, 'attachment'])
         ->name('daily-work.attachment');
 

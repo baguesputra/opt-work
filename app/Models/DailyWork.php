@@ -43,6 +43,9 @@ use Illuminate\Support\Carbon;
  * @property string|null $excuse_reason
  * @property string $source
  * @property string|null $template_id
+ * @property string|null $escalated_work_order_id
+ * @property Carbon|null $escalated_at
+ * @property int|null $escalated_by
  * @property int|null $created_by
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -73,11 +76,20 @@ use Illuminate\Support\Carbon;
     'excuse_reason',
     'source',
     'template_id',
+    'escalated_work_order_id',
+    'escalated_at',
+    'escalated_by',
     'created_by',
 ])]
 class DailyWork extends Model
 {
     use BelongsToTenant, HasFactory, HasUuids;
+
+    public const SOURCE_TEMPLATE = 'template';
+
+    public const SOURCE_ADHOC = 'adhoc';
+
+    public const SOURCE_SELF_LOG = 'self_log';
 
     public const STATUS_PENDING = 'pending';
 
@@ -104,6 +116,7 @@ class DailyWork extends Model
         'rejected_at' => 'datetime',
         'rejection_count' => 'integer',
         'excused_at' => 'datetime',
+        'escalated_at' => 'datetime',
     ];
 
     public function employee(): BelongsTo
@@ -134,6 +147,16 @@ class DailyWork extends Model
     public function excuser(): BelongsTo
     {
         return $this->belongsTo(User::class, 'excused_by');
+    }
+
+    public function escalatedWorkOrder(): BelongsTo
+    {
+        return $this->belongsTo(WorkOrder::class, 'escalated_work_order_id');
+    }
+
+    public function escalator(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'escalated_by');
     }
 
     public function isCompleted(): bool

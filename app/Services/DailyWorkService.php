@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * FR-5.x Daily Work Service:
@@ -198,5 +199,23 @@ class DailyWorkService
         }
 
         return $defaultDisk;
+    }
+
+    /**
+     * Resolve disk untuk lampiran Work Order (produksi S3, Storage::fake('s3')
+     * di test, atau fallback ke disk lokal saat bucket S3 belum dikonfigurasi).
+     */
+    public function workOrderAttachmentDisk(): string
+    {
+        if (filled(config('filesystems.disks.s3.bucket'))) {
+            return 's3';
+        }
+
+        $s3RuntimeConfig = Storage::disk('s3')->getConfig();
+        if (isset($s3RuntimeConfig['root']) && ($s3RuntimeConfig['driver'] ?? null) !== 's3') {
+            return 's3';
+        }
+
+        return $this->attachmentDisk();
     }
 }

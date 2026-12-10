@@ -4,11 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\DailyWork;
 use App\Models\DailyWorkTemplate;
+use App\Models\Department;
 use App\Models\Employee;
 use App\Models\User;
 use App\Notifications\DailyWorkAssigned;
 use App\Notifications\DailyWorkRejected;
 use App\Services\DailyWorkService;
+use App\Services\WorkOrderService;
+use App\WorkOrderCategory;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -17,6 +20,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -32,7 +37,10 @@ class DailyWorkController extends Controller
 {
     private const ALL_STATUSES = 'pending,in_progress,submitted,verified,done,rejected,excused';
 
-    public function __construct(private readonly DailyWorkService $dailyWorkService) {}
+    public function __construct(
+        private readonly DailyWorkService $dailyWorkService,
+        private readonly WorkOrderService $workOrderService,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -66,11 +74,11 @@ class DailyWorkController extends Controller
             )
             ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()]);
 
-        $allDayRows = (clone $baseQuery)->get(['status']);
+        $allDayRows = (clone $baseQuery)->get(['status', 'source']);
         $daySummary = $this->summarizeRows($allDayRows);
 
         $dailyWork = (clone $baseQuery)
-            ->with(['verifier', 'rejecter', 'excuser'])
+            ->with(['verifier', 'rejecter', 'excuser', 'escalatedWorkOrder:id,nomor_wo,status'])
             ->when($validated['search'] ?? null, fn ($query, $search) => $query->where('title', 'like', "%{$search}%"))
             ->when($validated['status'] ?? null, function ($query, $status): void {
                 if ($status === DailyWork::STATUS_VERIFIED) {
@@ -87,6 +95,8 @@ class DailyWorkController extends Controller
         $isEditableDate = $date->isSameDay($today)
             || ($date->isSameDay($today->subDay()) && $now->hour < 9);
 
+        $canCreateWo = $user->can('work-order.create');
+
         return Inertia::render('daily-work/index', [
             'dailyWork' => $dailyWork,
             'daySummary' => $daySummary,
@@ -96,10 +106,209 @@ class DailyWorkController extends Controller
             'can_update' => $employee !== null && $user->can('daily-work.update'),
             'can_manage' => $user->can('daily-work.create'),
             'can_verify' => $user->can('daily-work.verify'),
+            'can_create_wo' => $canCreateWo,
+            'active_departments' => $canCreateWo ? $this->activeDepartmentsPayload() : [],
+            'default_department_id' => $employee?->department_id,
             'filters' => [
                 'search' => $validated['search'] ?? '',
                 'status' => $validated['status'] ?? 'all',
             ],
+        ]);
+    }
+
+    /**
+     * Karyawan mencatat Aktivitas Mandiri (self_log) untuk pekerjaan cepat/insidental
+     * di luar template rutin — dipisahkan dari skor kepatuhan SOP wajib.
+     */
+    public function selfLogStore(Request $request): RedirectResponse
+    {
+        Gate::authorize('daily-work.update');
+
+        $user = $request->user();
+        $employee = $user->employee_id ? Employee::find($user->employee_id) : null;
+        abort_unless($employee !== null, 403);
+
+        $validated = $request->validate([
+            'work_date' => ['nullable', 'date_format:Y-m-d'],
+            'title' => ['required', 'string', 'max:255'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'description' => ['nullable', 'string', 'max:2000'],
+            'result_notes' => ['nullable', 'string', 'max:2000'],
+            'action' => ['nullable', 'in:in_progress,submit'],
+            'attachments' => ['nullable', 'array', 'max:3'],
+            'attachments.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:4096'],
+        ]);
+
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $now = CarbonImmutable::now($tz);
+        $workDate = isset($validated['work_date'])
+            ? CarbonImmutable::parse($validated['work_date'], $tz)->startOfDay()
+            : $now->startOfDay();
+
+        $dateProbe = new DailyWork(['work_date' => $workDate]);
+        if (! $dateProbe->isEditableDate($now)) {
+            throw ValidationException::withMessages([
+                'work_date' => 'Aktivitas mandiri hanya dapat dicatat untuk hari ini (atau kemarin sebelum pukul 09:00 WITA).',
+            ]);
+        }
+
+        $action = (string) ($validated['action'] ?? 'submit');
+        $isInProgress = $action === 'in_progress';
+
+        $dailyWork = DailyWork::query()->create([
+            'employee_id' => $employee->getKey(),
+            'work_date' => $workDate->toDateString(),
+            'title' => $validated['title'],
+            'location' => $validated['location'] ?? null,
+            'description' => $validated['description'] ?? null,
+            'result_notes' => $validated['result_notes'] ?? null,
+            'require_photo' => false,
+            'require_verification' => true,
+            'status' => $isInProgress ? DailyWork::STATUS_IN_PROGRESS : DailyWork::STATUS_SUBMITTED,
+            'submitted_at' => $isInProgress ? null : $now,
+            'done_at' => $isInProgress ? null : $now,
+            'source' => DailyWork::SOURCE_SELF_LOG,
+            'template_id' => null,
+            'created_by' => $user->getKey(),
+        ]);
+
+        $paths = [];
+        $disk = $this->dailyWorkService->attachmentDisk();
+        $directory = 'daily-works/'.$dailyWork->tenant_id.'/'.$dailyWork->getKey();
+
+        foreach ($request->file('attachments', []) as $file) {
+            if (count($paths) >= 3) {
+                break;
+            }
+            $stored = Storage::disk($disk)->putFile($directory, $file);
+            if ($stored !== false) {
+                $paths[] = $stored;
+            }
+        }
+
+        if ($paths !== []) {
+            $dailyWork->update(['attachments' => $paths]);
+        }
+
+        return $this->redirectToDate($dailyWork->work_date)
+            ->with('flash.toast', [
+                'type' => 'success',
+                'message' => $isInProgress
+                    ? 'Aktivitas mandiri disimpan sebagai Sedang Dikerjakan.'
+                    : 'Aktivitas mandiri dicatat dan dikirim ke antrean verifikasi.',
+            ]);
+    }
+
+    /**
+     * Eskalasi temuan Daily Work (rutin / ad-hoc / self_log) menjadi Work Order
+     * resmi dengan tautan dua arah dan penyalinan foto bukti.
+     */
+    public function escalateToWorkOrder(Request $request): RedirectResponse
+    {
+        Gate::authorize('work-order.create');
+
+        $dailyWork = $this->resolveDailyWorkFromRoute($request);
+        $user = $request->user();
+
+        $isAuthorized = $dailyWork->employee_id === $user->employee_id
+            || $this->dailyWorkService->canManageEmployee($user, $dailyWork->employee_id);
+        abort_unless($isAuthorized, 403);
+
+        if ($dailyWork->status === DailyWork::STATUS_EXCUSED) {
+            throw ValidationException::withMessages([
+                'status' => 'Tugas yang dikecualikan tidak dapat dieskalasi ke Work Order.',
+            ]);
+        }
+
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'description' => ['required', 'string', 'max:5000'],
+            'location' => ['nullable', 'string', 'max:255'],
+            'target_department_id' => [
+                'required',
+                Rule::exists('departments', 'id')
+                    ->where('tenant_id', tenant()?->getTenantKey())
+                    ->where('is_active', true),
+            ],
+            'category' => ['required', Rule::enum(WorkOrderCategory::class)],
+            'priority' => ['nullable', 'in:low,medium,high'],
+            'damage_type' => ['nullable', 'string', 'max:255'],
+            'copy_attachments' => ['nullable', 'boolean'],
+        ]);
+
+        $targetDepartment = Department::query()->findOrFail($validated['target_department_id']);
+
+        $workOrder = DB::transaction(function () use ($dailyWork, $user, $targetDepartment, $validated) {
+            $locked = DailyWork::query()
+                ->whereKey($dailyWork->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->escalated_work_order_id !== null) {
+                throw ValidationException::withMessages([
+                    'daily_work' => 'Tugas harian ini sudah pernah dieskalasi ke Work Order.',
+                ]);
+            }
+
+            $copiedAttachments = [];
+            $shouldCopy = filter_var($validated['copy_attachments'] ?? true, FILTER_VALIDATE_BOOLEAN);
+
+            if ($shouldCopy && is_array($locked->attachments) && $locked->attachments !== []) {
+                $sourceDisk = $this->dailyWorkService->attachmentDisk();
+                $targetDisk = $this->dailyWorkService->workOrderAttachmentDisk();
+
+                foreach (array_slice($locked->attachments, 0, 3) as $sourcePath) {
+                    if (! is_string($sourcePath) || $sourcePath === '' || ! Storage::disk($sourceDisk)->exists($sourcePath)) {
+                        continue;
+                    }
+                    $ext = pathinfo($sourcePath, PATHINFO_EXTENSION) ?: 'jpg';
+                    $destPath = 'work-orders/'.tenant()?->getTenantKey().'/'.Str::uuid().'.'.$ext;
+                    $contents = Storage::disk($sourceDisk)->get($sourcePath);
+                    if ($contents !== null && Storage::disk($targetDisk)->put($destPath, $contents)) {
+                        $copiedAttachments[] = $destPath;
+                    }
+                }
+            }
+
+            $createdWo = $this->workOrderService->create(
+                $user,
+                $targetDepartment,
+                [
+                    'title' => $validated['title'],
+                    'description' => $validated['description'],
+                    'location' => $validated['location'] ?? null,
+                    'category' => $validated['category'],
+                    'priority' => $validated['priority'] ?? null,
+                    'damage_type' => $validated['damage_type'] ?? null,
+                ],
+                $copiedAttachments,
+            );
+
+            $now = now();
+            $updateAttrs = [
+                'escalated_work_order_id' => $createdWo->getKey(),
+                'escalated_at' => $now,
+                'escalated_by' => $user->getKey(),
+            ];
+
+            if (in_array($locked->status, [DailyWork::STATUS_PENDING, DailyWork::STATUS_IN_PROGRESS], true)) {
+                $requiresVerification = (bool) $locked->require_verification;
+                $updateAttrs['status'] = $requiresVerification ? DailyWork::STATUS_SUBMITTED : DailyWork::STATUS_VERIFIED;
+                $updateAttrs['submitted_at'] = $now;
+                $updateAttrs['done_at'] = $locked->done_at ?? $now;
+                if (! $requiresVerification) {
+                    $updateAttrs['verified_at'] = $now;
+                }
+            }
+
+            $locked->update($updateAttrs);
+
+            return $createdWo;
+        });
+
+        return back()->with('flash.toast', [
+            'type' => 'success',
+            'message' => "Berhasil dieskalasi ke {$workOrder->nomor_wo}.",
         ]);
     }
 
@@ -784,10 +993,10 @@ class DailyWorkController extends Controller
                 ->where('employee_id', $employee->getKey())
                 ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()]);
 
-            $daySummary = $this->summarizeRows((clone $baseQuery)->get(['status']));
+            $daySummary = $this->summarizeRows((clone $baseQuery)->get(['status', 'source']));
 
             $dailyWork = (clone $baseQuery)
-                ->with(['verifier', 'rejecter', 'excuser'])
+                ->with(['verifier', 'rejecter', 'excuser', 'escalatedWorkOrder:id,nomor_wo,status'])
                 ->when($validated['search'] ?? null, fn ($query, $search) => $query->where('title', 'like', "%{$search}%"))
                 ->when($validated['status'] ?? null, function ($query, $status): void {
                     if ($status === DailyWork::STATUS_VERIFIED) {
@@ -801,6 +1010,8 @@ class DailyWorkController extends Controller
                 ->withQueryString()
                 ->through(fn (DailyWork $work) => $this->workEntry($work));
 
+            $canCreateWo = $user->can('work-order.create');
+
             return Inertia::render('daily-work/team', [
                 'mode' => 'detail',
                 'dailyWork' => $dailyWork,
@@ -808,6 +1019,7 @@ class DailyWorkController extends Controller
                 'employee' => [
                     'id' => $employee->getKey(),
                     'nama_employee' => $employee->nama_employee,
+                    'department_id' => $employee->department_id,
                     'department_name' => $employee->department?->nama_department,
                     'division_name' => $employee->division?->nama_division,
                 ],
@@ -815,6 +1027,8 @@ class DailyWorkController extends Controller
                 'today' => $today->toDateString(),
                 'can_verify' => $canVerify,
                 'can_manage' => $user->can('daily-work.create'),
+                'can_create_wo' => $canCreateWo,
+                'active_departments' => $canCreateWo ? $this->activeDepartmentsPayload() : [],
                 'filters' => [
                     'search' => $validated['search'] ?? '',
                     'status' => $validated['status'] ?? 'all',
@@ -841,6 +1055,10 @@ class DailyWorkController extends Controller
             ->values();
 
         $divisions = $allManagedEmployees
+            ->when(
+                filled($validated['department_id'] ?? null),
+                fn (Collection $emps) => $emps->where('department_id', $validated['department_id']),
+            )
             ->filter(fn (Employee $emp) => $emp->division_id !== null && $emp->division !== null)
             ->map(fn (Employee $emp) => [
                 'id' => $emp->division_id,
@@ -873,7 +1091,7 @@ class DailyWorkController extends Controller
             : DailyWork::query()
                 ->whereIn('employee_id', $filteredIds)
                 ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()])
-                ->get(['id', 'employee_id', 'status'])
+                ->get(['id', 'employee_id', 'status', 'source'])
                 ->groupBy('employee_id');
 
         $employeeSummaries = $filteredEmployees->map(function (Employee $emp) use ($rowsByEmployee): array {
@@ -899,6 +1117,9 @@ class DailyWorkController extends Controller
             'rejected' => $employeeSummaries->sum('rejected'),
             'excused' => $employeeSummaries->sum('excused'),
             'effective_total' => $employeeSummaries->sum('effective_total'),
+            'self_log_total' => $employeeSummaries->sum('self_log_total'),
+            'self_log_verified' => $employeeSummaries->sum('self_log_verified'),
+            'self_log_submitted' => $employeeSummaries->sum('self_log_submitted'),
         ];
         $teamTotals['completion_rate'] = $teamTotals['effective_total'] > 0
             ? (int) round(($teamTotals['completed'] / $teamTotals['effective_total']) * 100)
@@ -906,9 +1127,10 @@ class DailyWorkController extends Controller
 
         $verificationScope = (string) ($validated['verification_scope'] ?? 'all');
         $allManagedIds = $allManagedEmployees->pluck('id');
+        $searchTermRaw = trim((string) ($validated['search'] ?? ''));
 
         $verificationQuery = DailyWork::query()
-            ->with(['employee.department', 'employee.division'])
+            ->with(['employee.department', 'employee.division', 'escalatedWorkOrder:id,nomor_wo,status'])
             ->where('status', DailyWork::STATUS_SUBMITTED)
             ->when(
                 $allManagedIds->isNotEmpty(),
@@ -921,18 +1143,30 @@ class DailyWorkController extends Controller
             ->when(filled($validated['division_id'] ?? null), function ($query) use ($validated): void {
                 $query->whereHas('employee', fn ($emp) => $emp->where('division_id', $validated['division_id']));
             })
+            ->when($searchTermRaw !== '', function ($query) use ($searchTermRaw): void {
+                $query->where(function ($sub) use ($searchTermRaw): void {
+                    $sub->where('title', 'like', "%{$searchTermRaw}%")
+                        ->orWhereHas('employee', fn ($emp) => $emp->where('nama_employee', 'like', "%{$searchTermRaw}%"));
+                });
+            });
+
+        $pendingVerificationAllTotal = (clone $verificationQuery)->count();
+
+        $scopedVerificationQuery = (clone $verificationQuery)
             ->when($verificationScope === 'date', function ($query) use ($date): void {
                 $query->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()]);
             })
             ->orderByDesc('work_date')
             ->orderBy('submitted_at');
 
-        $pendingVerificationTotal = (clone $verificationQuery)->count();
-        $verificationQueue = $verificationQuery
+        $verificationQueueTotal = (clone $scopedVerificationQuery)->count();
+        $verificationQueue = $scopedVerificationQuery
             ->limit(100)
             ->get()
             ->map(fn (DailyWork $work) => $this->verificationEntry($work))
             ->values();
+
+        $canCreateWo = $user->can('work-order.create');
 
         return Inertia::render('daily-work/team', [
             'mode' => 'overview',
@@ -941,7 +1175,8 @@ class DailyWorkController extends Controller
             'today' => $today->toDateString(),
             'teamStats' => [
                 ...$teamTotals,
-                'pending_verifications' => $pendingVerificationTotal,
+                'pending_verifications' => $pendingVerificationAllTotal,
+                'verification_queue_total' => $verificationQueueTotal,
             ],
             'employeeSummaries' => $employeeSummaries,
             'verificationQueue' => $verificationQueue,
@@ -949,6 +1184,8 @@ class DailyWorkController extends Controller
             'divisions' => $divisions,
             'can_verify' => $canVerify,
             'can_manage' => $user->can('daily-work.create'),
+            'can_create_wo' => $canCreateWo,
+            'active_departments' => $canCreateWo ? $this->activeDepartmentsPayload() : [],
             'filters' => [
                 'search' => $validated['search'] ?? '',
                 'department_id' => $validated['department_id'] ?? 'all',
@@ -1013,18 +1250,25 @@ class DailyWorkController extends Controller
     }
 
     /**
+     * Ringkasan KPI harian memisahkan tugas wajib (`template`/`adhoc`) dari
+     * Aktivitas Mandiri (`self_log`) sehingga catatan mandiri tidak dapat
+     * menutupi SOP rutin yang terlewat.
+     *
      * @param  Collection<int, DailyWork>  $rows
-     * @return array{total: int, completed: int, submitted: int, in_progress: int, pending: int, rejected: int, excused: int, effective_total: int, completion_rate: int}
+     * @return array<string, int>
      */
     private function summarizeRows(Collection $rows): array
     {
-        $total = $rows->count();
-        $completed = $rows->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE])->count();
-        $submitted = $rows->where('status', DailyWork::STATUS_SUBMITTED)->count();
-        $inProgress = $rows->where('status', DailyWork::STATUS_IN_PROGRESS)->count();
-        $pending = $rows->where('status', DailyWork::STATUS_PENDING)->count();
-        $rejected = $rows->where('status', DailyWork::STATUS_REJECTED)->count();
-        $excused = $rows->where('status', DailyWork::STATUS_EXCUSED)->count();
+        $mandatory = $rows->filter(fn (DailyWork $row) => $row->source !== DailyWork::SOURCE_SELF_LOG);
+        $selfLogs = $rows->filter(fn (DailyWork $row) => $row->source === DailyWork::SOURCE_SELF_LOG);
+
+        $total = $mandatory->count();
+        $completed = $mandatory->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE])->count();
+        $submitted = $mandatory->where('status', DailyWork::STATUS_SUBMITTED)->count();
+        $inProgress = $mandatory->where('status', DailyWork::STATUS_IN_PROGRESS)->count();
+        $pending = $mandatory->where('status', DailyWork::STATUS_PENDING)->count();
+        $rejected = $mandatory->where('status', DailyWork::STATUS_REJECTED)->count();
+        $excused = $mandatory->where('status', DailyWork::STATUS_EXCUSED)->count();
         $effectiveTotal = max(0, $total - $excused);
         $completionRate = $effectiveTotal > 0 ? (int) round(($completed / $effectiveTotal) * 100) : 0;
 
@@ -1038,7 +1282,28 @@ class DailyWorkController extends Controller
             'excused' => $excused,
             'effective_total' => $effectiveTotal,
             'completion_rate' => $completionRate,
+            'self_log_total' => $selfLogs->count(),
+            'self_log_verified' => $selfLogs->whereIn('status', [DailyWork::STATUS_VERIFIED, DailyWork::STATUS_DONE])->count(),
+            'self_log_submitted' => $selfLogs->where('status', DailyWork::STATUS_SUBMITTED)->count(),
+            'self_log_in_progress' => $selfLogs->whereIn('status', [DailyWork::STATUS_IN_PROGRESS, DailyWork::STATUS_REJECTED])->count(),
         ];
+    }
+
+    /**
+     * @return list<array{id: string, nama_department: string}>
+     */
+    private function activeDepartmentsPayload(): array
+    {
+        return Department::query()
+            ->where('is_active', true)
+            ->orderBy('nama_department')
+            ->get(['id', 'nama_department'])
+            ->map(fn (Department $dept) => [
+                'id' => $dept->getKey(),
+                'nama_department' => $dept->nama_department,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -1116,6 +1381,13 @@ class DailyWorkController extends Controller
             'is_late' => $this->isSubmittedLate($work),
             'source' => $work->source,
             'template_id' => $work->template_id,
+            'escalated_work_order' => $work->escalatedWorkOrder ? [
+                'id' => $work->escalatedWorkOrder->getKey(),
+                'nomor_wo' => $work->escalatedWorkOrder->nomor_wo,
+                'status' => $work->escalatedWorkOrder->status instanceof \BackedEnum
+                    ? $work->escalatedWorkOrder->status->value
+                    : (string) $work->escalatedWorkOrder->status,
+            ] : null,
         ];
     }
 
@@ -1128,6 +1400,7 @@ class DailyWorkController extends Controller
             ...$this->workEntry($work),
             'employee_id' => $work->employee_id,
             'employee_name' => $work->employee?->nama_employee ?? '—',
+            'department_id' => $work->employee?->department_id,
             'department_name' => $work->employee?->department?->nama_department,
             'division_name' => $work->employee?->division?->nama_division,
         ];

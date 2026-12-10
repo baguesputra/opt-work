@@ -746,6 +746,7 @@ class WorkOrderController extends Controller
         $workOrderModel->load([
             'requester',
             'targetDepartment:id,kode_department,nama_department',
+            'sourceDailyWork.employee:id,nama_employee',
         ]);
 
         $requesterDepartmentName = $workOrderModel->requester
@@ -988,6 +989,14 @@ class WorkOrderController extends Controller
             'can_start_time' => $canStartTime,
             'can_pause_time' => $canPauseTime,
             'can_resume_time' => $canResumeTime,
+            'source_daily_work' => $workOrderModel->sourceDailyWork === null ? null : [
+                'id' => $workOrderModel->sourceDailyWork->getKey(),
+                'title' => $workOrderModel->sourceDailyWork->title,
+                'work_date' => $workOrderModel->sourceDailyWork->work_date->toDateString(),
+                'source' => $workOrderModel->sourceDailyWork->source,
+                'employee_id' => $workOrderModel->sourceDailyWork->employee_id,
+                'employee_name' => $workOrderModel->sourceDailyWork->employee?->nama_employee,
+            ],
         ]);
     }
 
@@ -1109,10 +1118,14 @@ class WorkOrderController extends Controller
 
         abort_if($path === null, 404);
 
-        abort_if(! Storage::disk('s3')->exists($path), 404);
+        $disk = app(\App\Services\DailyWorkService::class)->workOrderAttachmentDisk();
+
+        abort_if(! Storage::disk($disk)->exists($path), 404);
 
         // Redirect to the public CDN URL ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â no streaming through Laravel.
-        return redirect(Storage::disk('s3')->url($path));
+        return $disk === 's3'
+            ? redirect(Storage::disk('s3')->url($path))
+            : Storage::disk($disk)->response($path);
     }
 
     /**

@@ -3,6 +3,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     ArrowLeft,
+    ArrowUpRight,
     CalendarDays,
     CalendarOff,
     Check,
@@ -12,6 +13,7 @@ import {
     Clock,
     ListChecks,
     MapPin,
+    PenLine,
     RefreshCw,
     Search,
     ShieldCheck,
@@ -21,6 +23,11 @@ import {
     X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import {
+    type DepartmentOption,
+    type EscalatableDailyWork,
+    EscalateToWoDialog,
+} from '@/components/daily-work/escalate-to-wo-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -74,6 +81,7 @@ import {
     verify,
 } from '@/routes/daily-work';
 import { excuseDay } from '@/routes/daily-work/team';
+import { show as workOrdersShow } from '@/routes/work-orders';
 
 type DailyWorkItem = {
     id: string;
@@ -101,13 +109,19 @@ type DailyWorkItem = {
     excuser_name: string | null;
     excuse_reason: string | null;
     is_late: boolean;
-    source: 'template' | 'adhoc';
+    source: 'template' | 'adhoc' | 'self_log';
     template_id: string | null;
+    escalated_work_order: {
+        id: string;
+        nomor_wo: string;
+        status: string;
+    } | null;
 };
 
 type VerificationEntry = DailyWorkItem & {
     employee_id: string;
     employee_name: string;
+    department_id: string | null;
     department_name: string | null;
     division_name: string | null;
 };
@@ -126,6 +140,10 @@ type EmployeeSummary = {
     excused: number;
     effective_total: number;
     completion_rate: number;
+    self_log_total: number;
+    self_log_verified: number;
+    self_log_submitted: number;
+    self_log_in_progress: number;
 };
 
 type FilterOption = { id: string; name: string };
@@ -147,6 +165,10 @@ type OverviewProps = InertiaConfig['sharedPageProps'] & {
         effective_total: number;
         completion_rate: number;
         pending_verifications: number;
+        self_log_total: number;
+        self_log_verified: number;
+        self_log_submitted: number;
+        verification_queue_total?: number;
     };
     employeeSummaries: EmployeeSummary[];
     verificationQueue: VerificationEntry[];
@@ -154,6 +176,8 @@ type OverviewProps = InertiaConfig['sharedPageProps'] & {
     divisions: FilterOption[];
     can_verify: boolean;
     can_manage: boolean;
+    can_create_wo: boolean;
+    active_departments: DepartmentOption[];
     filters: {
         search: string;
         department_id: string;
@@ -182,10 +206,15 @@ type DetailProps = InertiaConfig['sharedPageProps'] & {
         excused: number;
         effective_total: number;
         completion_rate: number;
+        self_log_total: number;
+        self_log_verified: number;
+        self_log_submitted: number;
+        self_log_in_progress: number;
     };
     employee: {
         id: string;
         nama_employee: string;
+        department_id: string | null;
         department_name: string | null;
         division_name: string | null;
     };
@@ -193,6 +222,8 @@ type DetailProps = InertiaConfig['sharedPageProps'] & {
     today: string;
     can_verify: boolean;
     can_manage: boolean;
+    can_create_wo: boolean;
+    active_departments: DepartmentOption[];
     filters: {
         search: string;
         status: string;
@@ -415,6 +446,8 @@ function OverviewView(props: OverviewProps) {
         divisions,
         can_verify,
         can_manage,
+        can_create_wo,
+        active_departments,
         filters,
     } = props;
 
@@ -433,9 +466,20 @@ function OverviewView(props: OverviewProps) {
         employee_id: string;
         employee_name: string;
     } | null>(null);
+    const [escalateTarget, setEscalateTarget] = useState<{
+        item: EscalatableDailyWork;
+        defaultDepartmentId: string | null;
+    } | null>(null);
     const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
     const [busyId, setBusyId] = useState<string | null>(null);
     const skipFirstQuery = useRef(true);
+
+    useEffect(() => {
+        setSearchTerm(filters.search);
+        setAppliedSearch(filters.search);
+        setDepartmentId(filters.department_id);
+        setDivisionId(filters.division_id);
+    }, [filters.search, filters.department_id, filters.division_id]);
 
     useEffect(() => {
         const timer = setTimeout(() => setAppliedSearch(searchTerm), 300);
@@ -468,6 +512,13 @@ function OverviewView(props: OverviewProps) {
     useEffect(() => {
         if (skipFirstQuery.current) {
             skipFirstQuery.current = false;
+            return;
+        }
+        if (
+            appliedSearch === filters.search &&
+            departmentId === filters.department_id &&
+            divisionId === filters.division_id
+        ) {
             return;
         }
         router.get(
@@ -568,12 +619,15 @@ function OverviewView(props: OverviewProps) {
                 {/* Stat Strip */}
                 <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4">
                     <div className="bg-card p-3.5">
-                        <p className="text-xs text-ink-muted">Kepatuhan Tim</p>
+                        <p className="text-xs text-ink-muted">Kepatuhan Tim (SOP)</p>
                         <p className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
                             {teamStats.completion_rate}%
                         </p>
                         <p className="text-[11px] text-ink-subtle">
-                            {teamStats.completed}/{teamStats.effective_total} tugas selesai
+                            {teamStats.completed}/{teamStats.effective_total} selesai
+                            {teamStats.self_log_total > 0
+                                ? ` · +${teamStats.self_log_verified}/${teamStats.self_log_total} mandiri`
+                                : ''}
                         </p>
                     </div>
                     <div className="bg-card p-3.5">
@@ -590,7 +644,12 @@ function OverviewView(props: OverviewProps) {
                         <p className="mt-1 font-mono text-2xl font-bold text-amber-600 tabular-nums dark:text-amber-400">
                             {teamStats.pending_verifications}
                         </p>
-                        <p className="text-[11px] text-ink-subtle">Antrean aktif semua tanggal</p>
+                        <p className="text-[11px] text-ink-subtle">
+                            Antrean aktif semua tanggal
+                            {filters.verification_scope === 'date'
+                                ? ` · ${teamStats.verification_queue_total ?? verificationQueue.length} pada tanggal ini`
+                                : ''}
+                        </p>
                     </div>
                     <div className="bg-card p-3.5">
                         <p className="text-xs text-ink-muted">Revisi / Dikecualikan</p>
@@ -610,15 +669,31 @@ function OverviewView(props: OverviewProps) {
                         />
                         <Input
                             type="search"
-                            aria-label="Cari karyawan"
-                            placeholder="Cari nama karyawan…"
+                            aria-label={
+                                tab === 'verification'
+                                    ? 'Cari karyawan atau judul tugas'
+                                    : 'Cari karyawan'
+                            }
+                            placeholder={
+                                tab === 'verification'
+                                    ? 'Cari karyawan atau judul tugas…'
+                                    : 'Cari nama karyawan…'
+                            }
                             value={searchTerm}
                             onChange={(event) => setSearchTerm(event.target.value)}
                             className="h-10 pl-9"
                         />
                     </div>
                     {departments.length > 1 && (
-                        <Select value={departmentId} onValueChange={setDepartmentId}>
+                        <Select
+                            value={departmentId}
+                            onValueChange={(nextDept) => {
+                                setDepartmentId(nextDept);
+                                if (divisionId !== 'all') {
+                                    setDivisionId('all');
+                                }
+                            }}
+                        >
                             <SelectTrigger aria-label="Filter departemen" className="h-10 sm:w-52">
                                 <SelectValue placeholder="Semua departemen" />
                             </SelectTrigger>
@@ -750,7 +825,12 @@ function OverviewView(props: OverviewProps) {
                                                                 {emp.excused} libur/cuti
                                                             </Badge>
                                                         )}
-                                                        {emp.total === 0 && (
+                                                        {emp.self_log_total > 0 && (
+                                                            <Badge className="border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                                                                +{emp.self_log_total} mandiri
+                                                            </Badge>
+                                                        )}
+                                                        {emp.total === 0 && emp.self_log_total === 0 && (
                                                             <span className="text-ink-subtle">
                                                                 Tidak ada jadwal
                                                             </span>
@@ -872,6 +952,35 @@ function OverviewView(props: OverviewProps) {
                             )}
                         </div>
 
+                        {(filters.verification_scope === 'date' ||
+                            (teamStats.verification_queue_total ?? verificationQueue.length) >
+                                verificationQueue.length) && (
+                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-sunken/70 px-3.5 py-2 text-xs text-ink-muted">
+                                <span>
+                                    {filters.verification_scope === 'date'
+                                        ? `Menampilkan ${verificationQueue.length} dari ${teamStats.verification_queue_total ?? verificationQueue.length} antrean pada ${formatDateId(date)} (total ${teamStats.pending_verifications} lintas semua tanggal).`
+                                        : `Menampilkan 100 antrean pertama dari total ${teamStats.verification_queue_total} antrean. Gunakan filter atau verifikasi batch saat ini untuk memuat sisanya.`}
+                                </span>
+                                {filters.verification_scope === 'date' &&
+                                    teamStats.pending_verifications >
+                                        (teamStats.verification_queue_total ??
+                                            verificationQueue.length) && (
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                goTo({
+                                                    tab: 'verification',
+                                                    verification_scope: 'all',
+                                                })
+                                            }
+                                            className="font-medium text-brand hover:underline"
+                                        >
+                                            Lihat semua tanggal
+                                        </button>
+                                    )}
+                            </div>
+                        )}
+
                         {verificationQueue.length > 0 ? (
                             <div className="flex flex-col gap-3">
                                 {verificationQueue.map((item) => {
@@ -940,6 +1049,47 @@ function OverviewView(props: OverviewProps) {
                                                 </div>
 
                                                 <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                                                    {item.source === 'adhoc' ? (
+                                                        <Badge className="gap-1 border-transparent bg-owner-urgent-subtle text-owner-urgent">
+                                                            <Sparkles
+                                                                aria-hidden="true"
+                                                                className="size-3"
+                                                            />
+                                                            Tugas tambahan
+                                                        </Badge>
+                                                    ) : item.source === 'self_log' ? (
+                                                        <Badge className="gap-1 border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                                                            <PenLine
+                                                                aria-hidden="true"
+                                                                className="size-3"
+                                                            />
+                                                            Aktivitas Mandiri
+                                                        </Badge>
+                                                    ) : (
+                                                        <Badge className="gap-1 border-transparent bg-info-subtle text-info">
+                                                            <RefreshCw
+                                                                aria-hidden="true"
+                                                                className="size-3"
+                                                            />
+                                                            Rutin
+                                                        </Badge>
+                                                    )}
+                                                    {item.escalated_work_order && (
+                                                        <Link
+                                                            href={workOrdersShow({
+                                                                tenant,
+                                                                workOrder:
+                                                                    item.escalated_work_order.id,
+                                                            })}
+                                                            className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand hover:underline"
+                                                        >
+                                                            {item.escalated_work_order.nomor_wo}
+                                                            <ArrowUpRight
+                                                                aria-hidden="true"
+                                                                className="size-3"
+                                                            />
+                                                        </Link>
+                                                    )}
                                                     <span>
                                                         Tanggal: {formatDateId(item.work_date)}
                                                     </span>
@@ -997,40 +1147,69 @@ function OverviewView(props: OverviewProps) {
                                                     </div>
                                                 )}
 
-                                                {can_verify && (
+                                                {(can_verify ||
+                                                    (can_create_wo &&
+                                                        !item.escalated_work_order)) && (
                                                     <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            variant="outline"
-                                                            disabled={busyId === item.id}
-                                                            onClick={() =>
-                                                                setRejectTarget({
-                                                                    id: item.id,
-                                                                    title: item.title,
-                                                                    employee_name:
-                                                                        item.employee_name,
-                                                                })
-                                                            }
-                                                        >
-                                                            <X
-                                                                aria-hidden="true"
-                                                                className="size-3.5 text-danger"
-                                                            />
-                                                            Tolak / Revisi
-                                                        </Button>
-                                                        <Button
-                                                            type="button"
-                                                            size="sm"
-                                                            disabled={busyId === item.id}
-                                                            onClick={() => handleVerifyOne(item.id)}
-                                                        >
-                                                            <Check
-                                                                aria-hidden="true"
-                                                                className="size-3.5"
-                                                            />
-                                                            Setujui Selesai
-                                                        </Button>
+                                                        {can_create_wo &&
+                                                            !item.escalated_work_order && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    onClick={() =>
+                                                                        setEscalateTarget({
+                                                                            item,
+                                                                            defaultDepartmentId:
+                                                                                item.department_id,
+                                                                        })
+                                                                    }
+                                                                >
+                                                                    <ArrowUpRight
+                                                                        aria-hidden="true"
+                                                                        className="size-3.5"
+                                                                    />
+                                                                    Eskalasi ke WO
+                                                                </Button>
+                                                            )}
+                                                        {can_verify && (
+                                                            <>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={busyId === item.id}
+                                                                    onClick={() =>
+                                                                        setRejectTarget({
+                                                                            id: item.id,
+                                                                            title: item.title,
+                                                                            employee_name:
+                                                                                item.employee_name,
+                                                                        })
+                                                                    }
+                                                                >
+                                                                    <X
+                                                                        aria-hidden="true"
+                                                                        className="size-3.5 text-danger"
+                                                                    />
+                                                                    Tolak / Revisi
+                                                                </Button>
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    disabled={busyId === item.id}
+                                                                    onClick={() =>
+                                                                        handleVerifyOne(item.id)
+                                                                    }
+                                                                >
+                                                                    <Check
+                                                                        aria-hidden="true"
+                                                                        className="size-3.5"
+                                                                    />
+                                                                    Setujui Selesai
+                                                                </Button>
+                                                            </>
+                                                        )}
                                                     </div>
                                                 )}
                                             </CardContent>
@@ -1062,6 +1241,14 @@ function OverviewView(props: OverviewProps) {
                 onOpenChange={(open) => !open && setExcuseTarget(null)}
             />
 
+            <EscalateToWoDialog
+                item={escalateTarget?.item ?? null}
+                open={escalateTarget !== null}
+                onOpenChange={(open) => !open && setEscalateTarget(null)}
+                departments={active_departments}
+                defaultDepartmentId={escalateTarget?.defaultDepartmentId ?? null}
+            />
+
             <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
                 <DialogContent className="max-w-2xl p-3">
                     {lightboxUrl && (
@@ -1079,7 +1266,17 @@ function OverviewView(props: OverviewProps) {
 
 function DetailView(props: DetailProps) {
     const tenant = useRequiredTenant('daily-work.team');
-    const { dailyWork, daySummary, employee, date, today, can_verify, filters } = props;
+    const {
+        dailyWork,
+        daySummary,
+        employee,
+        date,
+        today,
+        can_verify,
+        can_create_wo,
+        active_departments,
+        filters,
+    } = props;
     const [searchTerm, setSearchTerm] = useState(filters.search);
     const [statusFilter, setStatusFilter] = useState(filters.status);
     const [navigating, setNavigating] = useState(false);
@@ -1093,6 +1290,7 @@ function DetailView(props: DetailProps) {
         | { mode: 'item'; id: string; title: string }
         | null
     >(null);
+    const [escalateItem, setEscalateItem] = useState<EscalatableDailyWork | null>(null);
     const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
     const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -1283,11 +1481,31 @@ function DetailView(props: DetailProps) {
                                                 <Sparkles aria-hidden="true" className="size-3" />
                                                 Tugas tambahan
                                             </Badge>
+                                        ) : item.source === 'self_log' ? (
+                                            <Badge className="gap-1 border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                                                <PenLine aria-hidden="true" className="size-3" />
+                                                Aktivitas Mandiri
+                                            </Badge>
                                         ) : (
                                             <Badge className="gap-1 border-transparent bg-info-subtle text-info">
                                                 <RefreshCw aria-hidden="true" className="size-3" />
                                                 Rutin
                                             </Badge>
+                                        )}
+                                        {item.escalated_work_order && (
+                                            <Link
+                                                href={workOrdersShow({
+                                                    tenant,
+                                                    workOrder: item.escalated_work_order.id,
+                                                })}
+                                                className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand hover:underline"
+                                            >
+                                                {item.escalated_work_order.nomor_wo}
+                                                <ArrowUpRight
+                                                    aria-hidden="true"
+                                                    className="size-3"
+                                                />
+                                            </Link>
                                         )}
                                         {item.due_time && <span>Target {item.due_time}</span>}
                                         {item.location && (
@@ -1337,9 +1555,34 @@ function DetailView(props: DetailProps) {
                                         </div>
                                     )}
 
-                                    {can_verify && (
+                                    {(can_verify ||
+                                        (can_create_wo &&
+                                            !item.escalated_work_order &&
+                                            item.status !== 'excused')) && (
                                         <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-2.5">
-                                            {item.status === 'submitted' && (
+                                            {can_create_wo &&
+                                                !item.escalated_work_order &&
+                                                item.status !== 'excused' && (
+                                                    <Button
+                                                        type="button"
+                                                        size="sm"
+                                                        variant="outline"
+                                                        onClick={() =>
+                                                            setEscalateItem({
+                                                                ...item,
+                                                                employee_name:
+                                                                    employee.nama_employee,
+                                                            })
+                                                        }
+                                                    >
+                                                        <ArrowUpRight
+                                                            aria-hidden="true"
+                                                            className="size-3.5"
+                                                        />
+                                                        Eskalasi ke WO
+                                                    </Button>
+                                                )}
+                                            {can_verify && item.status === 'submitted' && (
                                                 <>
                                                     <Button
                                                         type="button"
@@ -1375,7 +1618,8 @@ function DetailView(props: DetailProps) {
                                                     </Button>
                                                 </>
                                             )}
-                                            {item.status !== 'verified' &&
+                                            {can_verify &&
+                                                item.status !== 'verified' &&
                                                 item.status !== 'done' &&
                                                 item.status !== 'excused' && (
                                                     <Button
@@ -1452,6 +1696,14 @@ function DetailView(props: DetailProps) {
                 date={date}
                 open={excuseTarget !== null}
                 onOpenChange={(open) => !open && setExcuseTarget(null)}
+            />
+
+            <EscalateToWoDialog
+                item={escalateItem}
+                open={escalateItem !== null}
+                onOpenChange={(open) => !open && setEscalateItem(null)}
+                departments={active_departments}
+                defaultDepartmentId={employee.department_id}
             />
 
             <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>

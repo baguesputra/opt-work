@@ -239,6 +239,16 @@ class WorkOrder extends Model
     }
 
     /**
+     * Tugas Daily Work asal apabila WO ini lahir lewat eskalasi lapangan.
+     *
+     * @return HasOne<DailyWork, $this>
+     */
+    public function sourceDailyWork(): HasOne
+    {
+        return $this->hasOne(DailyWork::class, 'escalated_work_order_id');
+    }
+
+    /**
      * Resolve route binding for implicit model binding.
      * The route parameter is `work_order` (snake_case from resource route).
      */

@@ -2,6 +2,7 @@ import type { InertiaConfig } from '@inertiajs/core';
 import { Head, Link, router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
+    ArrowUpRight,
     CalendarDays,
     CalendarOff,
     Camera,
@@ -13,7 +14,9 @@ import {
     ListChecks,
     Lock,
     MapPin,
+    PenLine,
     Play,
+    Plus,
     RefreshCw,
     Search,
     Send,
@@ -23,6 +26,10 @@ import {
     Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import {
+    type DepartmentOption,
+    EscalateToWoDialog,
+} from '@/components/daily-work/escalate-to-wo-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -57,11 +64,13 @@ import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
 import {
     index,
+    selfLog as selfLogAction,
     submit as submitAction,
     team as teamRoute,
     templates as templatesRoute,
     update,
 } from '@/routes/daily-work';
+import { show as workOrdersShow } from '@/routes/work-orders';
 
 type DailyWorkItem = {
     id: string;
@@ -89,8 +98,13 @@ type DailyWorkItem = {
     excuser_name: string | null;
     excuse_reason: string | null;
     is_late: boolean;
-    source: 'template' | 'adhoc';
+    source: 'template' | 'adhoc' | 'self_log';
     template_id: string | null;
+    escalated_work_order: {
+        id: string;
+        nomor_wo: string;
+        status: string;
+    } | null;
 };
 
 type DaySummary = {
@@ -103,6 +117,10 @@ type DaySummary = {
     excused: number;
     effective_total: number;
     completion_rate: number;
+    self_log_total: number;
+    self_log_verified: number;
+    self_log_submitted: number;
+    self_log_in_progress: number;
 };
 
 type Pagination = {
@@ -122,6 +140,9 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_update: boolean;
     can_manage: boolean;
     can_verify: boolean;
+    can_create_wo: boolean;
+    active_departments: DepartmentOption[];
+    default_department_id: string | null;
     filters: {
         search: string;
         status: string;
@@ -379,17 +400,242 @@ function SubmitDailyWorkDialog({
     );
 }
 
+function SelfLogDialog({
+    date,
+    open,
+    onOpenChange,
+}: {
+    date: string;
+    open: boolean;
+    onOpenChange: (open: boolean) => void;
+}) {
+    const tenant = useRequiredTenant('daily-work.index');
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [previews, setPreviews] = useState<string[]>([]);
+
+    const form = useForm<{
+        title: string;
+        location: string;
+        result_notes: string;
+        attachments: File[];
+    }>({
+        title: '',
+        location: '',
+        result_notes: '',
+        attachments: [],
+    });
+
+    useEffect(() => {
+        if (open) {
+            form.reset();
+            form.clearErrors();
+            setPreviews([]);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [open]);
+
+    useEffect(() => {
+        const urls = form.data.attachments.map((file) => URL.createObjectURL(file));
+        setPreviews(urls);
+        return () => urls.forEach((url) => URL.revokeObjectURL(url));
+    }, [form.data.attachments]);
+
+    const handleFilesSelected = (files: FileList | null) => {
+        if (!files || files.length === 0) {
+            return;
+        }
+        const merged = [...form.data.attachments, ...Array.from(files)].slice(0, 3);
+        form.setData('attachments', merged);
+    };
+
+    const submitWithAction = (action: 'in_progress' | 'submit') => {
+        form.transform((data) => ({
+            ...data,
+            work_date: date,
+            action,
+        }));
+        form.post(selfLogAction.url({ tenant }), {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                onOpenChange(false);
+                form.reset();
+                form.clearErrors();
+            },
+        });
+    };
+
+    const remainingSlots = Math.max(0, 3 - form.data.attachments.length);
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+                <DialogHeader>
+                    <DialogTitle>Catat Aktivitas Mandiri</DialogTitle>
+                    <DialogDescription>
+                        Untuk pekerjaan cepat/insidental di luar template rutin ({formatDateId(date)}
+                        ). Akan masuk ke antrean verifikasi atasan secara terpisah dari SOP wajib.
+                    </DialogDescription>
+                </DialogHeader>
+
+                <form
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        submitWithAction('submit');
+                    }}
+                    className="flex flex-col gap-4"
+                >
+                    <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="selflog-title">Nama Pekerjaan / Aktivitas *</Label>
+                        <Input
+                            id="selflog-title"
+                            required
+                            placeholder="Mis. Cek cepat printer tenant Lt. 2 / setting proyektor rapat"
+                            value={form.data.title}
+                            onChange={(event) => form.setData('title', event.target.value)}
+                            aria-invalid={Boolean(form.errors.title)}
+                        />
+                        {form.errors.title && (
+                            <p className="text-xs text-danger">{form.errors.title}</p>
+                        )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="selflog-location">Lokasi Pelaksanaan (opsional)</Label>
+                        <Input
+                            id="selflog-location"
+                            placeholder="Mis. Tenant A-12 / Ruang Meeting BM"
+                            value={form.data.location}
+                            onChange={(event) => form.setData('location', event.target.value)}
+                        />
+                        {form.errors.location && (
+                            <p className="text-xs text-danger">{form.errors.location}</p>
+                        )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                        <Label htmlFor="selflog-notes">Catatan Hasil / Tindakan (opsional)</Label>
+                        <Textarea
+                            id="selflog-notes"
+                            rows={3}
+                            placeholder="Ringkasan apa yang dikerjakan dan hasilnya…"
+                            value={form.data.result_notes}
+                            onChange={(event) => form.setData('result_notes', event.target.value)}
+                        />
+                        {form.errors.result_notes && (
+                            <p className="text-xs text-danger">{form.errors.result_notes}</p>
+                        )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                        <Label>
+                            Foto Bukti <span className="text-ink-muted">(Opsional, maks 3)</span>
+                        </Label>
+
+                        {previews.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                {previews.map((url, idx) => (
+                                    <div key={url} className="relative">
+                                        <img
+                                            src={url}
+                                            alt={`Foto aktivitas ${idx + 1}`}
+                                            className="size-16 rounded-lg border border-brand/40 object-cover"
+                                        />
+                                        <button
+                                            type="button"
+                                            aria-label="Hapus foto"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'attachments',
+                                                    form.data.attachments.filter(
+                                                        (_, i) => i !== idx,
+                                                    ),
+                                                )
+                                            }
+                                            className="absolute -top-1.5 -right-1.5 rounded-full bg-danger p-1 text-white shadow"
+                                        >
+                                            <Trash2 className="size-3" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+
+                        {remainingSlots > 0 && (
+                            <>
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp"
+                                    multiple
+                                    className="hidden"
+                                    onChange={(event) => {
+                                        handleFilesSelected(event.target.files);
+                                        event.target.value = '';
+                                    }}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="h-10 border-dashed"
+                                >
+                                    <ImagePlus aria-hidden="true" className="size-4" />
+                                    Tambah Foto ({remainingSlots} slot tersisa)
+                                </Button>
+                            </>
+                        )}
+
+                        {(form.errors.attachments || form.errors['attachments.0']) && (
+                            <p className="text-xs text-danger">
+                                {form.errors.attachments || form.errors['attachments.0']}
+                            </p>
+                        )}
+                    </div>
+
+                    <DialogFooter className="gap-2 sm:gap-2">
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => onOpenChange(false)}
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={form.processing}
+                            onClick={() => submitWithAction('in_progress')}
+                        >
+                            <Play aria-hidden="true" className="size-3.5" />
+                            Simpan (Proses)
+                        </Button>
+                        <Button type="submit" disabled={form.processing}>
+                            <Send aria-hidden="true" className="size-4" />
+                            Simpan & Serahkan
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
 function DailyWorkCard({
     item,
     canUpdate,
+    canCreateWo,
     isEditableDate,
     onOpenSubmit,
+    onOpenEscalate,
     onOpenPhoto,
 }: {
     item: DailyWorkItem;
     canUpdate: boolean;
+    canCreateWo: boolean;
     isEditableDate: boolean;
     onOpenSubmit: (item: DailyWorkItem) => void;
+    onOpenEscalate: (item: DailyWorkItem) => void;
     onOpenPhoto: (url: string) => void;
 }) {
     const tenant = useRequiredTenant('daily-work.index');
@@ -448,11 +694,29 @@ function DailyWorkCard({
                             <Sparkles aria-hidden="true" className="size-3" />
                             Tugas tambahan
                         </Badge>
+                    ) : item.source === 'self_log' ? (
+                        <Badge className="gap-1 border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                            <PenLine aria-hidden="true" className="size-3" />
+                            Aktivitas Mandiri
+                        </Badge>
                     ) : (
                         <Badge className="gap-1 border-transparent bg-info-subtle text-info">
                             <RefreshCw aria-hidden="true" className="size-3" />
                             Rutin
                         </Badge>
+                    )}
+
+                    {item.escalated_work_order && (
+                        <Link
+                            href={workOrdersShow({
+                                tenant,
+                                workOrder: item.escalated_work_order.id,
+                            })}
+                            className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand hover:underline"
+                        >
+                            {item.escalated_work_order.nomor_wo}
+                            <ArrowUpRight aria-hidden="true" className="size-3" />
+                        </Link>
                     )}
 
                     {item.due_time && (
@@ -553,6 +817,21 @@ function DailyWorkCard({
                     </p>
                 )}
 
+                {/* Escalate action even on submitted/verified items (if not yet escalated & not excused) */}
+                {!canAct && canCreateWo && !item.escalated_work_order && item.status !== 'excused' && (
+                    <div className="flex justify-end border-t border-border pt-2.5">
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onOpenEscalate(item)}
+                        >
+                            <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                            Eskalasi ke WO
+                        </Button>
+                    </div>
+                )}
+
                 {/* Action bar for editable owner */}
                 {canAct && (
                     <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
@@ -574,6 +853,18 @@ function DailyWorkCard({
                             className="h-10 flex-1"
                         />
                         <div className="flex flex-wrap gap-1.5">
+                            {canCreateWo && !item.escalated_work_order && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => onOpenEscalate(item)}
+                                    className="h-10"
+                                >
+                                    <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                                    Eskalasi ke WO
+                                </Button>
+                            )}
                             {item.status !== 'in_progress' && item.status !== 'submitted' && (
                                 <Button
                                     type="button"
@@ -629,6 +920,9 @@ export default function DailyWorkIndex({
     can_update,
     can_manage,
     can_verify,
+    can_create_wo,
+    active_departments,
+    default_department_id,
     filters,
 }: PageProps) {
     const tenant = useRequiredTenant('daily-work.index');
@@ -637,6 +931,8 @@ export default function DailyWorkIndex({
     const [statusFilter, setStatusFilter] = useState(filters?.status ?? 'all');
     const [navigating, setNavigating] = useState(false);
     const [submittingItem, setSubmittingItem] = useState<DailyWorkItem | null>(null);
+    const [selfLogOpen, setSelfLogOpen] = useState(false);
+    const [escalatingItem, setEscalatingItem] = useState<DailyWorkItem | null>(null);
     const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
     const skipFirstQuery = useRef(true);
 
@@ -723,6 +1019,16 @@ export default function DailyWorkIndex({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                        {can_update && is_editable_date && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setSelfLogOpen(true)}
+                            >
+                                <Plus aria-hidden="true" className="size-4" />
+                                Catat Aktivitas
+                            </Button>
+                        )}
                         {(can_manage || can_verify) && (
                             <Button asChild variant="outline" size="sm">
                                 <Link href={teamRoute({ tenant })}>
@@ -745,16 +1051,16 @@ export default function DailyWorkIndex({
                 {/* Day Progress Strip */}
                 <Card className="border-border py-3.5 shadow-card">
                     <CardContent className="flex flex-col gap-2.5 px-4">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <div className="flex items-center gap-2">
                                 <span className="text-xs font-medium text-ink-muted">
-                                    Progres Terverifikasi Hari Ini
+                                    Progres SOP Wajib Hari Ini
                                 </span>
                                 <span className="font-mono text-base font-bold text-ink tabular-nums">
                                     {daySummary.completion_rate}%
                                 </span>
                             </div>
-                            <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                            <div className="ml-auto flex flex-wrap items-center gap-3 text-xs text-ink-muted">
                                 <span>
                                     <strong className="text-emerald-600 dark:text-emerald-400">
                                         {daySummary.completed}
@@ -773,6 +1079,12 @@ export default function DailyWorkIndex({
                                 )}
                                 {daySummary.excused > 0 && (
                                     <span>{daySummary.excused} dikecualikan</span>
+                                )}
+                                {daySummary.self_log_total > 0 && (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 font-medium text-violet-700 dark:text-violet-300">
+                                        +{daySummary.self_log_total} Aktivitas Mandiri (
+                                        {daySummary.self_log_verified} terverifikasi)
+                                    </span>
                                 )}
                             </div>
                         </div>
@@ -842,8 +1154,10 @@ export default function DailyWorkIndex({
                                 key={item.id}
                                 item={item}
                                 canUpdate={can_update}
+                                canCreateWo={can_create_wo}
                                 isEditableDate={is_editable_date}
                                 onOpenSubmit={setSubmittingItem}
+                                onOpenEscalate={setEscalatingItem}
                                 onOpenPhoto={setLightboxUrl}
                             />
                         ))}
@@ -898,6 +1212,24 @@ export default function DailyWorkIndex({
                         setSubmittingItem(null);
                     }
                 }}
+            />
+
+            <SelfLogDialog
+                date={date}
+                open={selfLogOpen}
+                onOpenChange={setSelfLogOpen}
+            />
+
+            <EscalateToWoDialog
+                item={escalatingItem}
+                open={escalatingItem !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setEscalatingItem(null);
+                    }
+                }}
+                departments={active_departments}
+                defaultDepartmentId={default_department_id}
             />
 
             <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
