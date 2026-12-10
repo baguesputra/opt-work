@@ -43,7 +43,6 @@ import {
     index as dailyWorkIndex,
     team as dailyWorkTeam,
     templates as dailyWorkTemplates,
-    verification as dailyWorkVerification,
 } from '@/routes/daily-work';
 import departments from '@/routes/departments';
 import divisions from '@/routes/divisions';
@@ -158,6 +157,36 @@ function TopNavLink({
     );
 }
 
+function isDropdownEntryActive(
+    entry: DropdownEntry,
+    rawPageUrl: string,
+    isCurrentOrParentUrl: (url: NonNullable<NavItem['href']>) => boolean,
+): boolean {
+    const targetUrl = new URL(toUrl(entry.href), 'http://localhost');
+    const currentParsed = new URL(rawPageUrl, 'http://localhost');
+    const targetTab = targetUrl.searchParams.get('tab');
+
+    if (targetTab) {
+        return (
+            currentParsed.pathname === targetUrl.pathname &&
+            currentParsed.searchParams.get('tab') === targetTab
+        );
+    }
+
+    if (targetUrl.pathname.endsWith('/daily-work')) {
+        return currentParsed.pathname === targetUrl.pathname;
+    }
+
+    if (targetUrl.pathname.endsWith('/daily-work/team')) {
+        return (
+            currentParsed.pathname === targetUrl.pathname &&
+            currentParsed.searchParams.get('tab') !== 'verification'
+        );
+    }
+
+    return isCurrentOrParentUrl(entry.href);
+}
+
 function TopNavDropdown({
     icon: Icon,
     label,
@@ -169,8 +198,11 @@ function TopNavDropdown({
     items: DropdownEntry[];
     badge?: number;
 }) {
+    const { url: rawPageUrl } = usePage();
     const { isCurrentOrParentUrl } = useCurrentUrl();
-    const active = items.some((item) => isCurrentOrParentUrl(item.href));
+    const active = items.some((item) =>
+        isCurrentOrParentUrl(toUrl(item.href).split('?')[0]),
+    );
 
     if (items.length === 0) return null;
 
@@ -221,7 +253,11 @@ function TopNavDropdown({
             >
                 {items.map((item) => {
                     const ItemIcon = item.icon;
-                    const itemActive = isCurrentOrParentUrl(item.href);
+                    const itemActive = isDropdownEntryActive(
+                        item,
+                        rawPageUrl,
+                        isCurrentOrParentUrl,
+                    );
 
                     return (
                         <DropdownMenuItem key={toUrl(item.href)} asChild>
@@ -352,7 +388,10 @@ export function AppTopNavbar() {
                         {
                             title: 'Antrean Verifikasi',
                             description: 'Setujui atau revisi hasil tugas tim',
-                            href: dailyWorkVerification({ tenant: activeTenant }),
+                            href: dailyWorkTeam(
+                                { tenant: activeTenant },
+                                { query: { tab: 'verification' } },
+                            ),
                             icon: ListChecks,
                             badge: pendingDailyVerifications,
                         },
