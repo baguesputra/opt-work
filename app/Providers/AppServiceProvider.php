@@ -86,7 +86,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('sso-callback', function (Request $request) {
             return Limit::perMinute(10)->by($request->ip())->response(function () {
                 return redirect()
-                    ->route('saml.denied')
+                    ->route('sso.gagal')
                     ->with('saml.denial_reason', 'rate_limited');
             });
         });

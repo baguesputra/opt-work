@@ -80,7 +80,7 @@ class FortifyServiceProvider extends ServiceProvider
             'ssoEnabled' => (bool) config('auth.sso.enabled', true)
                 && (filled(config('services.saml2.metadata')) || filled(config('services.saml2.acs'))),
             'allowLocalLogin' => (bool) config('auth.allow_local_login', true),
-            'samlRedirectUrl' => route('saml.redirect'),
+            'samlRedirectUrl' => route('sso.redirect'),
         ]));
 
         Fortify::resetPasswordView(fn (Request $request) => Inertia::render('auth/reset-password', [

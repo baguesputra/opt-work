@@ -39,7 +39,7 @@ export default function SamlDenied({
 
                 <div className="mt-6 space-y-2.5">
                     <Button asChild className="w-full">
-                        <a href={ssoEnabled ? '/saml/redirect' : '/login'}>
+                        <a href={ssoEnabled ? '/auth/sso/redirect' : '/login'}>
                             {ssoEnabled
                                 ? 'Coba masuk dengan SSO lagi'
                                 : 'Kembali ke halaman login'}

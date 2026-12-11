@@ -31,7 +31,7 @@ class LoginLanding
         Auth::guard('web')->logout();
 
         return redirect()
-            ->route('saml.denied')
+            ->route('sso.gagal')
             ->with('saml.denial_reason', $reason);
     }
 

@@ -30,7 +30,7 @@ export default function Login({
     isLocalBypass = false,
     ssoEnabled = true,
     allowLocalLogin = true,
-    samlRedirectUrl = '/saml/redirect',
+    samlRedirectUrl = '/auth/sso/redirect',
 }: PageProps) {
     const [showPassword, setShowPassword] = useState(false);
 

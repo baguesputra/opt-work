@@ -67,8 +67,8 @@ class GateSyncController extends Controller
                 'allowLocalLogin' => (bool) config('auth.allow_local_login', true),
                 'metadataUrl' => config('services.saml2.metadata'),
                 'spEntityId' => config('services.saml2.sp_entityid'),
-                'spAcsUrl' => url((string) config('services.saml2.sp_acs', 'saml/acs')),
-                'spMetadataUrl' => route('saml.metadata'),
+                'spAcsUrl' => url((string) config('services.saml2.sp_acs', 'auth/sso/callback')),
+                'spMetadataUrl' => route('sso.metadata'),
             ],
             'summary' => [
                 'tenants' => $tenants->count(),

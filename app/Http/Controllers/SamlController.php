@@ -632,7 +632,7 @@ class SamlController extends Controller
                 ->withErrors(['saml' => 'Login melalui SSO OptiGate gagal. Silakan coba lagi atau gunakan login lokal.']);
         }
 
-        return redirect()->route('saml.denied')
+        return redirect()->route('sso.gagal')
             ->with('saml.denial_reason', 'sso_failed');
     }
 }

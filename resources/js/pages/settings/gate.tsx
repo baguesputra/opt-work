@@ -657,7 +657,7 @@ export default function GateSettingsPage({
                                             rel="noreferrer"
                                             className="text-[11px] font-medium text-brand hover:underline"
                                         >
-                                            Lihat XML Metadata SP (/saml/metadata) →
+                                            Lihat XML Metadata SP (/auth/sso/metadata) →
                                         </a>
                                     </div>
                                 </dl>

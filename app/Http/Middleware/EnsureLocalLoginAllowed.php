@@ -26,10 +26,10 @@ class EnsureLocalLoginAllowed
             }
 
             if ($request->header('X-Inertia')) {
-                return Inertia::location(route('saml.redirect'));
+                return Inertia::location(route('sso.redirect'));
             }
 
-            return redirect()->route('saml.redirect');
+            return redirect()->route('sso.redirect');
         }
 
         return $next($request);

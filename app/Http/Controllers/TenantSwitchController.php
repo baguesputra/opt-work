@@ -124,7 +124,7 @@ class TenantSwitchController extends Controller
         $user = $request->user();
 
         if (! $user) {
-            return redirect()->route('saml.redirect');
+            return redirect()->route('sso.redirect');
         }
 
         // Check if user is superadmin and can operate on this tenant

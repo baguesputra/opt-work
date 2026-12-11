@@ -30,7 +30,7 @@ Route::get('/', function () {
             && (filled(config('services.saml2.metadata')) || filled(config('services.saml2.acs')));
 
         if ($ssoConfigured && (config('auth.mode', 'local') === 'sso' || ! config('auth.allow_local_login', true))) {
-            return redirect()->route('saml.redirect');
+            return redirect()->route('sso.redirect');
         }
 
         return redirect()->route('login');
@@ -80,61 +80,57 @@ Route::middleware(['auth', 'ensure.platform.tenant.access'])->prefix('tenants')-
     Route::get('{tenant}', [TenantController::class, 'show'])->name('show');
 });
 
-Route::prefix('saml')->group(function () {
-    // SP-initiated SSO: send the user to the identity provider.
-    Route::get('redirect', [SamlController::class, 'redirect'])->name('saml.redirect');
+$renderSsoDenied = function () {
+    $messages = [
+        'no_company_data' => 'Login berhasil, tetapi akun Anda tidak membawa data perusahaan dari portal. Hubungi administrator.',
+        'no_match' => 'Perusahaan pada akun Anda belum terdaftar sebagai unit bisnis. Minta administrator menjalankan sinkronisasi.',
+        'multiple_matches' => 'Data perusahaan Anda terdeteksi ganda pada sistem. Hubungi administrator untuk perbaikan.',
+        'inactive' => 'Unit bisnis Anda sedang tidak aktif. Hubungi administrator untuk mengaktifkannya kembali.',
+        'no_role' => 'Akun Anda belum memiliki peran aktif. Minta administrator menetapkan peran Anda terlebih dahulu.',
+        'no_tenant' => 'Akun Anda belum terhubung ke unit bisnis mana pun. Hubungi administrator.',
+        'banned' => 'Akun Anda terkait dengan karyawan yang sedang diblokir. Hubungi administrator.',
+        'inactive_account' => 'Akun karyawan Anda dinonaktifkan di OptiGate/sistem. Hubungi administrator.',
+        'not_registered' => 'Akun SSO Anda belum terdaftar pada data karyawan OptiGate cabang mana pun. Hubungi administrator untuk sinkronisasi.',
+        'local_account_conflict' => 'Email ini terhubung dengan akun lokal atau identitas SSO berbeda. Hubungi administrator untuk penautan akun.',
+        'rate_limited' => 'Terlalu banyak percobaan login SSO. Tunggu sebentar lalu coba lagi.',
+        'sso_failed' => 'Autentikasi SSO OptiGate gagal diproses. Silakan coba lagi.',
+        'guest_provisioning' => 'Akun Anda hanya memiliki peran tamu dan belum memiliki akses ke unit bisnis. Minta administrator menambahkan peran.',
+    ];
 
-    // Assertion consumer service: receives SAML responses over both HTTP-POST
-    // and HTTP-Redirect bindings.
-    Route::match(['get', 'post'], 'acs', [SamlController::class, 'acs'])
-        ->middleware('throttle:sso-callback')
-        ->name('saml.acs');
+    $reason = session('saml.denial_reason');
 
-    // Post-login denial landing when assertion or account check fails.
-    Route::get('denied', function () {
-        $messages = [
-            'no_company_data' => 'Login berhasil, tetapi akun Anda tidak membawa data perusahaan dari portal. Hubungi administrator.',
-            'no_match' => 'Perusahaan pada akun Anda belum terdaftar sebagai unit bisnis. Minta administrator menjalankan sinkronisasi.',
-            'multiple_matches' => 'Data perusahaan Anda terdeteksi ganda pada sistem. Hubungi administrator untuk perbaikan.',
-            'inactive' => 'Unit bisnis Anda sedang tidak aktif. Hubungi administrator untuk mengaktifkannya kembali.',
-            'no_role' => 'Akun Anda belum memiliki peran aktif. Minta administrator menetapkan peran Anda terlebih dahulu.',
-            'no_tenant' => 'Akun Anda belum terhubung ke unit bisnis mana pun. Hubungi administrator.',
-            'banned' => 'Akun Anda terkait dengan karyawan yang sedang diblokir. Hubungi administrator.',
-            'inactive_account' => 'Akun karyawan Anda dinonaktifkan di OptiGate/sistem. Hubungi administrator.',
-            'not_registered' => 'Akun SSO Anda belum terdaftar pada data karyawan OptiGate cabang mana pun. Hubungi administrator untuk sinkronisasi.',
-            'local_account_conflict' => 'Email ini terhubung dengan akun lokal atau identitas SSO berbeda. Hubungi administrator untuk penautan akun.',
-            'rate_limited' => 'Terlalu banyak percobaan login SSO. Tunggu sebentar lalu coba lagi.',
-            'sso_failed' => 'Autentikasi SSO OptiGate gagal diproses. Silakan coba lagi.',
-            'guest_provisioning' => 'Akun Anda hanya memiliki peran tamu dan belum memiliki akses ke unit bisnis. Minta administrator menambahkan peran.',
-        ];
+    return inertia('saml/denied', [
+        'message' => $messages[$reason] ?? 'Anda tidak dapat mengakses sistem saat ini. Hubungi administrator.',
+        'authMode' => config('auth.mode', 'local'),
+        'ssoEnabled' => (bool) config('auth.sso.enabled', true),
+        'allowLocalLogin' => (bool) config('auth.allow_local_login', true),
+        'gateBaseUrl' => rtrim((string) config('services.gate.base_url', 'https://gate.appdutamall.com'), '/'),
+    ]);
+};
 
-        $reason = session('saml.denial_reason');
-
-        return inertia('saml/denied', [
-            'message' => $messages[$reason] ?? 'Anda tidak dapat mengakses sistem saat ini. Hubungi administrator.',
-            'authMode' => config('auth.mode', 'local'),
-            'ssoEnabled' => (bool) config('auth.sso.enabled', true),
-            'allowLocalLogin' => (bool) config('auth.allow_local_login', true),
-            'gateBaseUrl' => rtrim((string) config('services.gate.base_url', 'https://gate.appdutamall.com'), '/'),
-        ]);
-    })->name('saml.denied');
-
-    Route::match(['get', 'post'], 'sls', [SamlController::class, 'sls'])->name('saml.sls');
-    Route::match(['get', 'post'], 'logout', [SamlController::class, 'sls'])->name('saml.logout');
-
-    Route::post('slo', [SamlController::class, 'initiateLogout'])->name('saml.slo');
-
-    Route::get('metadata', [SamlController::class, 'metadata'])->name('saml.metadata');
-});
-
-// Compatibility aliases matching D:\Project\tenancy SAML SSO route style.
-Route::prefix('auth/sso')->group(function () {
+// Primary OptiGate SAML SSO routes (matching D:\Project\tenancy & D:\Project\koperasi-app).
+Route::prefix('auth/sso')->group(function () use ($renderSsoDenied) {
     Route::get('redirect', [SamlController::class, 'redirect'])->name('sso.redirect');
     Route::match(['get', 'post'], 'callback', [SamlController::class, 'acs'])
         ->middleware('throttle:sso-callback')
         ->name('sso.callback');
+    Route::get('logout', [SamlController::class, 'initiateLogout'])->name('sso.logout');
     Route::match(['get', 'post'], 'slo', [SamlController::class, 'sls'])->name('sso.slo');
     Route::get('metadata', [SamlController::class, 'metadata'])->name('sso.metadata');
+    Route::get('gagal', $renderSsoDenied)->name('sso.gagal');
+});
+
+// Backwards-compatible SAML endpoint aliases.
+Route::prefix('saml')->group(function () use ($renderSsoDenied) {
+    Route::get('redirect', [SamlController::class, 'redirect'])->name('saml.redirect');
+    Route::match(['get', 'post'], 'acs', [SamlController::class, 'acs'])
+        ->middleware('throttle:sso-callback')
+        ->name('saml.acs');
+    Route::get('denied', $renderSsoDenied)->name('saml.denied');
+    Route::match(['get', 'post'], 'sls', [SamlController::class, 'sls'])->name('saml.sls');
+    Route::match(['get', 'post'], 'logout', [SamlController::class, 'sls'])->name('saml.logout');
+    Route::post('slo', [SamlController::class, 'initiateLogout'])->name('saml.slo');
+    Route::get('metadata', [SamlController::class, 'metadata'])->name('saml.metadata');
 });
 
 Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function () {

@@ -100,7 +100,7 @@ return Application::configure(basePath: dirname(__DIR__))
             $forceSso = $ssoConfigured
                 && (config('auth.mode', 'local') === 'sso' || ! config('auth.allow_local_login', true));
 
-            return route($forceSso ? 'saml.redirect' : 'login');
+            return route($forceSso ? 'sso.redirect' : 'login');
         });
 
         // Authenticated users bouncing off guest-only routes (e.g. GET /login)

@@ -38,21 +38,27 @@ return [
         'entityid' => env('SAML_IDP_ENTITYID') ?: env('SAML_METADATA_URL'),
         'certificate' => env('SAML_X509_CERT') ?: env('SAML_IDP_CERT'),
         'acs' => (env('SAML_X509_CERT') ?: env('SAML_IDP_CERT'))
-            ? (env('SAML_SSO_URL') ?: env('SAML_IDP_SSO_URL'))
+            ? (env('SAML_IDP_SSO_URL') ?: env('SAML_SSO_URL'))
             : null,
-        'slo' => env('SAML_SLO_URL') ?: env('SAML_IDP_SLO_URL'),
+        'slo' => env('SAML_IDP_SLO_URL') ?: env('SAML_SLO_URL'),
 
         /*
         | Service provider (this application) endpoints.
         |
         | sp_entityid & sp_acs must match what is registered in OptiGate portal.
         */
-        'sp_entityid' => env('SAML_SP_ENTITYID')
-            ?: env('SAML_SPENTITY_ID')
-            ?: rtrim((string) env('APP_URL', 'http://localhost:8003'), '/').'/saml/metadata',
-        'sp_acs' => env('SAML_SP_ACS') ?: env('SAML_SP_ACS_URL', 'saml/acs'),
-        'sp_sls' => env('SAML_SP_SLS') ?: env('SAML_SP_SLS_URL', 'saml/sls'),
-        'sp_name_id_format' => env('SAML_NAME_ID_FORMAT', 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress'),
+        'sp_entityid' => env('SAML_SPENTITY_ID')
+            ?: env('SAML_SP_ENTITYID')
+            ?: env('SSO_REDIRECT_URI')
+            ?: rtrim((string) env('APP_URL', 'http://localhost:8003'), '/').'/auth/sso/callback',
+        'sp_acs' => env('SAML_SP_ACS_URL')
+            ?: env('SAML_SP_ACS')
+            ?: env('SSO_REDIRECT_URI')
+            ?: rtrim((string) env('APP_URL', 'http://localhost:8003'), '/').'/auth/sso/callback',
+        'sp_sls' => env('SAML_SP_SLS_URL')
+            ?: env('SAML_SP_SLS')
+            ?: rtrim((string) env('APP_URL', 'http://localhost:8003'), '/').'/auth/sso/slo',
+        'sp_name_id_format' => env('SAML_NAME_ID_FORMAT', 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent'),
         'sp_sign_assertions' => filter_var(env('SAML_SP_SIGN_ASSERTIONS', false), FILTER_VALIDATE_BOOLEAN),
         'sp_certificate' => env('SAML_SP_CERT'),
         'sp_private_key' => env('SAML_SP_PRIVATE_KEY'),
