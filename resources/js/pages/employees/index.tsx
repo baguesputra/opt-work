@@ -69,6 +69,10 @@ import {
     OrganizationValue,
     TextValue,
 } from "@/components/employees/employee-display";
+import {
+    DensityToggle,
+    type RegisterDensity,
+} from "@/components/enterprise/register-card";
 import { cn } from "@/lib/utils";
 import type { InertiaConfig } from "@inertiajs/core";
 
@@ -390,7 +394,7 @@ function EmployeeCard({
                     <Button
                         asChild
                         variant="outline"
-                        className="h-10"
+                        className="h-8.5"
                         aria-label={`Lihat ${employee.nama_employee}`}
                     >
                         <Link href={show({ tenant, employee: employee.id })}>
@@ -405,7 +409,7 @@ function EmployeeCard({
                                 employee.is_banned ? "outline" : "ghost"
                             }
                             onClick={() => onBanToggle(employee)}
-                            className="h-10"
+                            className="h-8.5"
                         >
                             {employee.is_banned ? (
                                 <>
@@ -502,7 +506,7 @@ function ColumnVisibilityDropdown({
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="h-10 gap-1.5">
+                <Button variant="outline" size="sm" className="h-8.5 gap-1.5">
                     <Columns className="size-4" />
                     Kolom
                 </Button>
@@ -629,7 +633,7 @@ function EmployeeRow({
                         variant="ghost"
                         size="icon"
                         asChild
-                        className="h-10 w-10"
+                        className="h-8 w-8"
                         aria-label={`Lihat ${employee.nama_employee}`}
                     >
                         <Link href={show({ tenant, employee: employee.id })}>
@@ -641,7 +645,7 @@ function EmployeeRow({
                             variant="ghost"
                             size="icon"
                             className={cn(
-                                "h-10 w-10",
+                                "h-8 w-8",
                                 employee.is_banned
                                     ? "text-success hover:bg-success/10"
                                     : "text-destructive hover:bg-destructive/10",
@@ -736,6 +740,7 @@ export default function Employees({
     const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>([
         ...DEFAULT_VISIBLE_COLUMNS,
     ]);
+    const [density, setDensity] = useState<RegisterDensity>("normal");
     const { syncing, runSync } = useEmployeeSync();
     const skipFirstQuery = useRef(true);
 
@@ -942,7 +947,7 @@ export default function Employees({
                                 onChange={(event) =>
                                     setSearchTerm(event.target.value)
                                 }
-                                className="h-9 pl-9"
+                                className="h-8.5 pl-9"
                             />
                             {searchTerm && (
                                 <Button
@@ -959,6 +964,7 @@ export default function Employees({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2.5">
+                            <DensityToggle value={density} onChange={setDensity} />
                             <ColumnVisibilityDropdown
                                 visibleColumns={visibleColumns}
                                 setVisibleColumns={setVisibleColumns}
@@ -977,7 +983,7 @@ export default function Employees({
                                 <SelectTrigger
                                     size="sm"
                                     aria-label="Jumlah per halaman"
-                                    className="h-9 w-[125px]"
+                                    className="h-8.5 w-[125px]"
                                 >
                                     <SelectValue placeholder="Per halaman" />
                                 </SelectTrigger>
@@ -1009,7 +1015,7 @@ export default function Employees({
                             <SelectTrigger
                                 size="sm"
                                 aria-label="Filter departemen"
-                                className="h-9 w-[170px]"
+                                className="h-8.5 w-[170px]"
                             >
                                 <SelectValue placeholder="Departemen" />
                             </SelectTrigger>
@@ -1037,7 +1043,7 @@ export default function Employees({
                             <SelectTrigger
                                 size="sm"
                                 aria-label="Filter divisi"
-                                className="h-9 w-[170px]"
+                                className="h-8.5 w-[170px]"
                             >
                                 <SelectValue placeholder="Divisi" />
                             </SelectTrigger>
@@ -1063,7 +1069,7 @@ export default function Employees({
                             <SelectTrigger
                                 size="sm"
                                 aria-label="Filter posisi"
-                                className="h-9 w-[150px]"
+                                className="h-8.5 w-[150px]"
                             >
                                 <SelectValue placeholder="Posisi" />
                             </SelectTrigger>
@@ -1095,7 +1101,7 @@ export default function Employees({
                             <SelectTrigger
                                 size="sm"
                                 aria-label="Filter status akun"
-                                className="h-9 w-[160px]"
+                                className="h-8.5 w-[160px]"
                             >
                                 <SelectValue placeholder="Akun" />
                             </SelectTrigger>
@@ -1113,7 +1119,7 @@ export default function Employees({
                             <SelectTrigger
                                 size="sm"
                                 aria-label="Filter status karyawan"
-                                className="h-9 w-[140px]"
+                                className="h-8.5 w-[140px]"
                             >
                                 <SelectValue placeholder="Status" />
                             </SelectTrigger>
@@ -1130,7 +1136,7 @@ export default function Employees({
                                 variant="ghost"
                                 size="sm"
                                 onClick={clearFilters}
-                                className="h-9 text-ink-muted hover:text-ink"
+                                className="h-8.5 text-ink-muted hover:text-ink"
                             >
                                 <SearchX className="size-3.5" />
                                 Reset filter ({activeFilterCount})
@@ -1170,7 +1176,7 @@ export default function Employees({
                                                 ? clearFilters
                                                 : runSync
                                         }
-                                        className="h-10"
+                                        className="h-8.5"
                                     >
                                         {hasActiveFilters
                                             ? "Reset filter"
@@ -1196,7 +1202,10 @@ export default function Employees({
 
                 {/* Desktop table */}
                 <div
-                    className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-card transition-opacity duration-150 lg:block aria-busy:pointer-events-none aria-busy:opacity-60"
+                    className={cn(
+                        "hidden overflow-hidden rounded-lg border border-border bg-card shadow-card transition-opacity duration-150 lg:block aria-busy:pointer-events-none aria-busy:opacity-60",
+                        density === "compact" && "[&_td]:py-1.5 [&_th]:h-8",
+                    )}
                     aria-busy={navigating}
                 >
                     <Table>

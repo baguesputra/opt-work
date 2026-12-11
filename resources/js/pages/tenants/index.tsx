@@ -2,6 +2,7 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
     ArrowRight,
+    ArrowUpRight,
     Building2,
     LoaderCircle,
     RefreshCw,
@@ -11,9 +12,24 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { index, show, sync } from '@/routes/tenants';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    DensityToggle,
+    RegisterCard,
+    RegisterFooter,
+    RegisterToolbar,
+    type RegisterDensity,
+} from '@/components/enterprise/register-card';
+import { EmptyState } from '@/components/enterprise/empty-state';
 import { Input } from '@/components/ui/input';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import type { InertiaConfig } from '@inertiajs/core';
 
@@ -58,26 +74,18 @@ const STATUS_OPTIONS = [
     { value: 'inactive', label: 'Nonaktif' },
 ] as const;
 
-function StatusBadge({ active }: { active: boolean }) {
+function RegisterStatusTag({ active }: { active: boolean }) {
     return (
-        <Badge
-            variant="outline"
+        <span
             className={cn(
-                'gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider',
+                'inline-flex items-center rounded px-2 py-0.5 text-[10.5px] font-semibold tracking-wider uppercase',
                 active
-                    ? 'border-success/25 bg-success-subtle text-success'
-                    : 'border-border bg-surface-sunken text-ink-subtle',
+                    ? 'bg-success-subtle text-success'
+                    : 'bg-surface-sunken text-ink-subtle',
             )}
         >
-            <span
-                aria-hidden
-                className={cn(
-                    'size-1.5 rounded-full',
-                    active ? 'bg-success' : 'bg-ink-subtle',
-                )}
-            />
             {active ? 'Aktif' : 'Nonaktif'}
-        </Badge>
+        </span>
     );
 }
 
@@ -103,7 +111,11 @@ function SyncButton() {
     }
 
     return (
-        <Button onClick={runSync} disabled={syncing || tenants.total === 0}>
+        <Button
+            size="sm"
+            onClick={runSync}
+            disabled={syncing || tenants.total === 0}
+        >
             {syncing ? (
                 <LoaderCircle aria-hidden className="animate-spin" />
             ) : (
@@ -114,74 +126,13 @@ function SyncButton() {
     );
 }
 
-function UnitCard({ branch }: { branch: Branch }) {
-    const isActive = branch.is_active;
-
-    return (
-        <Link
-            href={show(branch.code)}
-            className={cn(
-                'group relative flex flex-col gap-4 rounded-xl border border-border bg-card p-5 shadow-card outline-none transition-[border-color,background-color] duration-150',
-                'hover:border-border-strong hover:bg-slate-50/40 focus-visible:ring-[3px] focus-visible:ring-brand/25 dark:hover:bg-slate-800/30',
-                !isActive && 'opacity-70 hover:opacity-100',
-            )}
-        >
-            <div className="flex items-start justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-3">
-                    <span
-                        aria-hidden
-                        className={cn(
-                            'flex size-11 shrink-0 items-center justify-center rounded-lg transition-colors',
-                            isActive
-                                ? 'bg-brand/10 text-brand group-hover:bg-brand/15'
-                                : 'bg-surface-sunken text-ink-subtle',
-                        )}
-                    >
-                        <Building2 className="size-5" />
-                    </span>
-                    <span className="min-w-0">
-                        <span className="block truncate text-sm font-semibold tracking-tight text-ink">
-                            {branch.name}
-                        </span>
-                        <span className="mt-0.5 block font-mono text-xs text-ink-muted">
-                            {branch.code}
-                        </span>
-                    </span>
-                </div>
-                <StatusBadge active={isActive} />
-            </div>
-
-            <div className="flex items-center justify-between border-t border-border pt-3">
-                <span className="text-[11px] text-ink-subtle">
-                    {branch.optigate_company_id
-                        ? `Optigate #${branch.optigate_company_id}`
-                        : 'Tanpa ID Optigate'}
-                </span>
-                <span
-                    className={cn(
-                        'inline-flex items-center gap-1 text-xs font-semibold transition-all duration-200',
-                        isActive
-                            ? 'text-brand group-hover:translate-x-0.5'
-                            : 'text-ink-subtle',
-                    )}
-                >
-                    {isActive ? 'Kelola unit' : 'Lihat detail'}
-                    <ArrowRight
-                        aria-hidden
-                        className="size-3.5 transition-transform duration-200 group-hover:translate-x-0.5"
-                    />
-                </span>
-            </div>
-        </Link>
-    );
-}
-
 export default function Tenants({ tenants, filters, errors }: PageProps) {
     const { flash } = usePage<FlashProps>().props;
 
     const [searchTerm, setSearchTerm] = useState(filters.search);
     const [applied, setApplied] = useState<Filters>(filters);
     const [navigating, setNavigating] = useState(false);
+    const [density, setDensity] = useState<RegisterDensity>('normal');
     const skipFirstQuery = useRef(true);
 
     useEffect(() => {
@@ -258,170 +209,230 @@ export default function Tenants({ tenants, filters, errors }: PageProps) {
                     </Alert>
                 )}
 
-                {/* Filter bar */}
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="group relative w-full max-w-sm">
-                        <Search
-                            aria-hidden
-                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle transition-colors group-focus-within:text-brand"
-                        />
-                        <label className="sr-only" htmlFor="tenant-search">
-                            Cari nama atau kode unit bisnis
-                        </label>
-                        <Input
-                            id="tenant-search"
-                            type="search"
-                            placeholder="Cari nama atau kode..."
-                            value={searchTerm}
-                            onChange={(event) =>
-                                setSearchTerm(event.target.value)
-                            }
-                            className="h-10 rounded-lg bg-card pl-9"
-                        />
-                    </div>
-
-                    <div
-                        role="group"
-                        aria-label="Filter status"
-                        className="inline-flex w-fit items-center gap-1 rounded-lg border border-border bg-card p-1"
-                    >
-                        {STATUS_OPTIONS.map((option) => {
-                            const isActive = applied.status === option.value;
-
-                            return (
-                                <button
-                                    key={option.value}
-                                    type="button"
-                                    aria-pressed={isActive}
-                                    onClick={() =>
-                                        setApplied((current) => ({
-                                            ...current,
-                                            status: option.value,
-                                        }))
-                                    }
-                                    className={cn(
-                                        'h-8 rounded-md px-3.5 text-xs font-semibold transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40',
-                                        isActive
-                                            ? 'bg-brand text-white shadow-card'
-                                            : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
-                                    )}
-                                >
-                                    {option.label}
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                {/* Result grid */}
-                <div className="relative" aria-busy={navigating}>
-                    {navigating && (
-                        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-card/70 backdrop-blur-[2px]">
-                            <LoaderCircle
+                {/* Procore Corporate Register (Reusable RegisterCard + DensityToggle) */}
+                <RegisterCard loading={navigating} density={density}>
+                    <RegisterToolbar>
+                        <div className="group relative w-full max-w-xs">
+                            <Search
                                 aria-hidden
-                                className="size-6 animate-spin text-brand"
+                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle transition-colors group-focus-within:text-brand"
+                            />
+                            <label className="sr-only" htmlFor="tenant-search">
+                                Cari nama atau kode unit bisnis
+                            </label>
+                            <Input
+                                id="tenant-search"
+                                type="search"
+                                placeholder="Cari nama atau kode..."
+                                value={searchTerm}
+                                onChange={(event) =>
+                                    setSearchTerm(event.target.value)
+                                }
+                                className="h-8 bg-card pl-8 text-[13px]"
                             />
                         </div>
-                    )}
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="hidden text-xs font-medium text-ink-subtle tabular-nums sm:inline">
+                                {tenants.total} unit terdaftar
+                            </span>
+
+                            <div
+                                role="group"
+                                aria-label="Filter status"
+                                className="inline-flex h-8 w-fit items-center rounded-md border border-border bg-card p-0.5"
+                            >
+                                {STATUS_OPTIONS.map((option) => {
+                                    const isActive =
+                                        applied.status === option.value;
+
+                                    return (
+                                        <button
+                                            key={option.value}
+                                            type="button"
+                                            aria-pressed={isActive}
+                                            onClick={() =>
+                                                setApplied((current) => ({
+                                                    ...current,
+                                                    status: option.value,
+                                                }))
+                                            }
+                                            className={cn(
+                                                'h-full cursor-pointer rounded px-2.5 text-xs transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/25',
+                                                isActive
+                                                    ? 'bg-primary font-medium text-primary-foreground'
+                                                    : 'text-ink-muted hover:text-ink',
+                                            )}
+                                        >
+                                            {option.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            <DensityToggle
+                                value={density}
+                                onChange={setDensity}
+                            />
+                        </div>
+                    </RegisterToolbar>
 
                     {tenants.data.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-20 text-center">
-                            {hasActiveFilters ? (
-                                <>
-                                    <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-surface-sunken">
-                                        <SearchX
-                                            aria-hidden
-                                            className="size-5 text-ink-subtle"
-                                        />
-                                    </div>
-                                    <p className="text-base font-semibold tracking-tight text-ink">
-                                        Hasil tidak ditemukan
-                                    </p>
-                                    <p className="mt-1 max-w-xs text-sm text-ink-muted">
-                                        Coba kata kunci lain atau reset filter
-                                        untuk melihat semua unit bisnis.
-                                    </p>
+                        hasActiveFilters ? (
+                            <EmptyState
+                                icon={SearchX}
+                                title="Hasil tidak ditemukan"
+                                description="Coba kata kunci lain atau reset filter untuk melihat semua unit bisnis."
+                                action={
                                     <Button
                                         variant="outline"
+                                        size="sm"
                                         onClick={clearFilters}
-                                        className="mt-5"
                                     >
                                         Reset Filter
                                     </Button>
-                                </>
-                            ) : (
-                                <>
-                                    <div className="mb-4 flex size-12 items-center justify-center rounded-full bg-brand/10">
-                                        <Building2
-                                            aria-hidden
-                                            className="size-5 text-brand"
-                                        />
-                                    </div>
-                                    <p className="text-base font-semibold tracking-tight text-ink">
-                                        Belum ada unit bisnis
-                                    </p>
-                                    <p className="mt-1 max-w-sm text-sm text-ink-muted">
-                                        Unit bisnis disinkronkan dari Optigate.
-                                        Jalankan sinkronisasi untuk menarik data
-                                        perusahaan pertama kali.
-                                    </p>
-                                </>
-                            )}
-                        </div>
+                                }
+                            />
+                        ) : (
+                            <EmptyState
+                                icon={Building2}
+                                title="Belum ada unit bisnis"
+                                description="Unit bisnis disinkronkan dari Optigate. Jalankan sinkronisasi untuk menarik data perusahaan pertama kali."
+                            />
+                        )
                     ) : (
-                        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-                            {tenants.data.map((branch) => (
-                                <UnitCard key={branch.id} branch={branch} />
-                            ))}
-                        </div>
-                    )}
-                </div>
+                        <>
+                            <Table>
+                                <TableHeader>
+                                    <TableRow>
+                                        <TableHead className="w-12 text-[11px] font-semibold tracking-[0.05em] uppercase">
+                                            #
+                                        </TableHead>
+                                        <TableHead className="w-[110px] text-[11px] font-semibold tracking-[0.05em] uppercase">
+                                            Kode
+                                        </TableHead>
+                                        <TableHead className="text-[11px] font-semibold tracking-[0.05em] uppercase">
+                                            Nama Unit Bisnis
+                                        </TableHead>
+                                        <TableHead className="w-[140px] text-[11px] font-semibold tracking-[0.05em] uppercase">
+                                            ID Optigate
+                                        </TableHead>
+                                        <TableHead className="w-[120px] text-[11px] font-semibold tracking-[0.05em] uppercase">
+                                            Status
+                                        </TableHead>
+                                        <TableHead className="w-[150px] text-[11px] font-semibold tracking-[0.05em] uppercase">
+                                            Diarsipkan
+                                        </TableHead>
+                                        <TableHead className="w-[110px] text-right text-[11px] font-semibold tracking-[0.05em] uppercase">
+                                            Aksi
+                                        </TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {tenants.data.map((branch, idx) => (
+                                        <TableRow
+                                            key={branch.id}
+                                            className={cn(
+                                                !branch.is_active && 'opacity-70',
+                                            )}
+                                        >
+                                            <TableCell className="font-mono text-xs text-ink-subtle">
+                                                {(tenants.from ?? 1) + idx}
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs font-semibold text-ink uppercase">
+                                                {branch.code}
+                                            </TableCell>
+                                            <TableCell>
+                                                <Link
+                                                    href={show(branch.code)}
+                                                    className="font-medium text-ink underline-offset-4 hover:text-brand hover:underline"
+                                                >
+                                                    {branch.name}
+                                                </Link>
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs text-ink-muted">
+                                                {branch.optigate_company_id
+                                                    ? `#${branch.optigate_company_id}`
+                                                    : '—'}
+                                            </TableCell>
+                                            <TableCell>
+                                                <RegisterStatusTag
+                                                    active={branch.is_active}
+                                                />
+                                            </TableCell>
+                                            <TableCell className="font-mono text-xs text-ink-subtle">
+                                                {branch.deactivated_at ?? '—'}
+                                            </TableCell>
+                                            <TableCell className="text-right">
+                                                <Button
+                                                    asChild
+                                                    variant="outline"
+                                                    size="sm"
+                                                    className="h-7 px-2.5 text-xs"
+                                                >
+                                                    <Link
+                                                        href={show(branch.code)}
+                                                    >
+                                                        {branch.is_active
+                                                            ? 'Kelola'
+                                                            : 'Detail'}
+                                                        <ArrowUpRight
+                                                            aria-hidden
+                                                            className="size-3"
+                                                        />
+                                                    </Link>
+                                                </Button>
+                                            </TableCell>
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
 
-                {/* Pagination */}
-                {tenants.data.length > 0 && (
-                    <div className="flex flex-col items-center justify-between gap-3 sm:flex-row">
-                        <p className="text-xs text-ink-muted">
-                            {tenants.from != null && tenants.to != null
-                                ? `Menampilkan ${tenants.from}–${tenants.to} dari ${tenants.total} unit bisnis`
-                                : `${tenants.total} unit bisnis`}
-                        </p>
-                        <div className="flex items-center gap-2">
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={!tenants.prev_page_url}
-                                onClick={() =>
-                                    router.get(
-                                        tenants.prev_page_url ?? index(),
-                                        undefined,
-                                        { preserveScroll: true },
-                                    )
-                                }
-                            >
-                                <ArrowLeft aria-hidden />
-                                Sebelumnya
-                            </Button>
-                            <span className="px-1 text-xs font-medium tabular-nums text-ink-muted">
-                                {tenants.current_page} / {tenants.last_page}
-                            </span>
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={!tenants.next_page_url}
-                                onClick={() =>
-                                    router.get(
-                                        tenants.next_page_url ?? index(),
-                                        undefined,
-                                        { preserveScroll: true },
-                                    )
-                                }
-                            >
-                                Selanjutnya
-                                <ArrowRight aria-hidden />
-                            </Button>
-                        </div>
-                    </div>
-                )}
+                            <RegisterFooter>
+                                <p className="text-xs text-ink-muted">
+                                    {tenants.from != null && tenants.to != null
+                                        ? `Menampilkan ${tenants.from}–${tenants.to} dari ${tenants.total} unit bisnis`
+                                        : `${tenants.total} unit bisnis`}
+                                </p>
+                                <div className="flex items-center gap-2">
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={!tenants.prev_page_url}
+                                        onClick={() =>
+                                            router.get(
+                                                tenants.prev_page_url ?? index(),
+                                                undefined,
+                                                { preserveScroll: true },
+                                            )
+                                        }
+                                    >
+                                        <ArrowLeft aria-hidden />
+                                        Sebelumnya
+                                    </Button>
+                                    <span className="px-1 font-mono text-xs font-medium text-ink-muted tabular-nums">
+                                        {tenants.current_page} / {tenants.last_page}
+                                    </span>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        disabled={!tenants.next_page_url}
+                                        onClick={() =>
+                                            router.get(
+                                                tenants.next_page_url ?? index(),
+                                                undefined,
+                                                { preserveScroll: true },
+                                            )
+                                        }
+                                    >
+                                        Selanjutnya
+                                        <ArrowRight aria-hidden />
+                                    </Button>
+                                </div>
+                            </RegisterFooter>
+                        </>
+                    )}
+                </RegisterCard>
             </div>
         </>
     );

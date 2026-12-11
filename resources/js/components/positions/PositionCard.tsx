@@ -79,8 +79,8 @@ export function PositionCard({
     return (
         <div
             className={cn(
-                "rounded-2xl border bg-surface/70 backdrop-blur-xl border-border shadow-glass p-6",
-                "transition-shadow hover:shadow-glass-deep",
+                "rounded-lg border border-border bg-card p-5 shadow-card",
+                "transition-shadow hover:shadow-raised",
                 className,
             )}
         >
@@ -153,7 +153,7 @@ export function PositionCard({
                         <Button
                             variant="default"
                             size="sm"
-                            className="h-10 gap-1.5"
+                            className="h-8.5 gap-1.5"
                             onClick={onEdit}
                         >
                             Edit
@@ -163,7 +163,7 @@ export function PositionCard({
                         <Button
                             variant="destructive"
                             size="sm"
-                            className="h-10 gap-1.5"
+                            className="h-8.5 gap-1.5"
                             onClick={onDelete}
                         >
                             Hapus

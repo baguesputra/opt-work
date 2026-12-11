@@ -1,7 +1,15 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { LoaderCircle, RefreshCw } from 'lucide-react';
+import { GitBranch, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useState } from 'react';
-import { index, show, sync } from '@/routes/divisions';
+import { show, sync } from '@/routes/divisions';
+import { EmptyState } from '@/components/enterprise/empty-state';
+import {
+    DensityToggle,
+    RegisterCard,
+    RegisterFooter,
+    RegisterToolbar,
+    type RegisterDensity,
+} from '@/components/enterprise/register-card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
@@ -61,7 +69,8 @@ function DivisionActions() {
                 onClick={runSync}
                 disabled={syncing}
                 variant="outline"
-                size="lg"
+                size="sm"
+                className="h-8.5 gap-1.5"
             >
                 {syncing ? (
                     <>
@@ -95,26 +104,23 @@ export default function Divisions(props: PageProps) {
     const { divisions, last_synced_at } = props;
     const tenant = useRequiredTenant('divisions.index');
     const { flash } = usePage<FlashProps>().props;
+    const [density, setDensity] = useState<RegisterDensity>('normal');
+    const lastSyncedLabel = last_synced_at
+        ? new Date(last_synced_at).toLocaleString('id-ID', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+          })
+        : null;
 
     return (
         <>
             <Head title="Divisi" />
 
-            <div className="space-y-6">
+            <div className="space-y-5">
                 {flash?.success && (
                     <Alert role="status">
                         <AlertDescription>{flash.success}</AlertDescription>
                     </Alert>
-                )}
-
-                {last_synced_at && (
-                    <p className="text-sm text-muted-foreground">
-                        Last synced:{' '}
-                        {new Date(last_synced_at).toLocaleString(undefined, {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                        })}
-                    </p>
                 )}
 
                 {flash?.error && (
@@ -123,29 +129,43 @@ export default function Divisions(props: PageProps) {
                     </Alert>
                 )}
 
-                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-                    <Table>
-                        <TableHeader>
-                            <TableRow>
-                                <TableHead className="pl-5">Kode</TableHead>
-                                <TableHead>Nama Divisi</TableHead>
-                                <TableHead className="pr-5">Department Induk</TableHead>
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {divisions.data.length === 0 ? (
+                <RegisterCard density={density}>
+                    <RegisterToolbar>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
+                            <span className="font-medium text-ink">
+                                {divisions.data.length} divisi
+                            </span>
+                            {lastSyncedLabel && (
+                                <>
+                                    <span aria-hidden="true" className="text-border-strong">
+                                        ·
+                                    </span>
+                                    <span>Tersinkron: {lastSyncedLabel}</span>
+                                </>
+                            )}
+                        </div>
+                        <DensityToggle value={density} onChange={setDensity} />
+                    </RegisterToolbar>
+
+                    {divisions.data.length === 0 ? (
+                        <EmptyState
+                            icon={GitBranch}
+                            title="Belum ada divisi"
+                            description='Klik "Sync Divisi" untuk menarik data divisi dari OptiGate.'
+                        />
+                    ) : (
+                        <Table>
+                            <TableHeader>
                                 <TableRow>
-                                    <TableCell
-                                        colSpan={3}
-                                        className="h-24 text-center text-ink-muted"
-                                    >
-                                        Belum ada divisi. Klik "Sync Divisi" untuk menarik dari portal.
-                                    </TableCell>
+                                    <TableHead className="pl-5">Kode</TableHead>
+                                    <TableHead>Nama Divisi</TableHead>
+                                    <TableHead className="pr-5">Department Induk</TableHead>
                                 </TableRow>
-                            ) : (
-                                divisions.data.map((division) => (
+                            </TableHeader>
+                            <TableBody>
+                                {divisions.data.map((division) => (
                                     <TableRow key={division.id}>
-                                        <TableCell className="font-mono text-sm">
+                                        <TableCell className="pl-5 font-mono text-sm">
                                             {division.kode_division ?? '…'}
                                         </TableCell>
                                         <TableCell className="font-semibold">
@@ -159,7 +179,7 @@ export default function Divisions(props: PageProps) {
                                                 {division.nama_division}
                                             </Link>
                                         </TableCell>
-                                        <TableCell className="text-muted-foreground">
+                                        <TableCell className="pr-5 text-muted-foreground">
                                             {division.department
                                                 ?.nama_department ??
                                                 (division.is_direct
@@ -167,19 +187,22 @@ export default function Divisions(props: PageProps) {
                                                     : 'Belum dipetakan')}
                                         </TableCell>
                                     </TableRow>
-                                ))
-                            )}
-                        </TableBody>
-                    </Table>
-                </div>
+                                ))}
+                            </TableBody>
+                        </Table>
+                    )}
 
-                {typeof divisions.links?.next === 'string' && (
-                    <div className="flex justify-end">
-                        <Button asChild variant="outline">
-                            <Link href={divisions.links.next}>Selanjutnya</Link>
-                        </Button>
-                    </div>
-                )}
+                    {typeof divisions.links?.next === 'string' && (
+                        <RegisterFooter>
+                            <span className="text-xs text-ink-muted">
+                                Menampilkan {divisions.data.length} divisi pada halaman ini
+                            </span>
+                            <Button asChild variant="outline" size="sm" className="h-8">
+                                <Link href={divisions.links.next}>Selanjutnya</Link>
+                            </Button>
+                        </RegisterFooter>
+                    )}
+                </RegisterCard>
             </div>
         </>
     );

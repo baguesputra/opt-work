@@ -51,15 +51,15 @@ type FlashProps = PageProps & InertiaConfig["sharedPageProps"] & { flash?: { suc
 
 function TreeToolbar({ tenant, onExpandAll, onCollapseAll, onRefresh, loading }: { tenant: string; onExpandAll: () => void; onCollapseAll: () => void; onRefresh: () => void; loading: boolean }) {
     return (
-        <div className="sticky top-16 z-40 flex flex-col gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between lg:px-6">
+        <div className="sticky top-12 z-20 flex flex-col gap-3 border-b border-border bg-card px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between md:top-0 lg:px-6">
             <div className="flex items-center gap-3">
                 <h2 className="text-lg font-semibold text-foreground">Pohon Hierarki Posisi</h2>
                 <Badge variant="secondary" className="text-xs"> <Layers className="size-3 mr-1" aria-hidden="true" /> Hierarki Posisi </Badge>
             </div>
             <div className="flex flex-wrap items-center gap-3">
-                <TooltipProvider> <Tooltip> <TooltipTrigger asChild> <Button variant="outline" size="sm" onClick={onExpandAll} disabled={loading} className="h-10 gap-2"> <Expand className="size-4" aria-hidden="true" /> <span className="hidden sm:inline">Perluas Semua</span> </Button> </TooltipTrigger> <TooltipContent side="top" align="center"> <p className="text-xs">Perluas semua cabang</p> </TooltipContent> </Tooltip> </TooltipProvider>
-                <TooltipProvider> <Tooltip> <TooltipTrigger asChild> <Button variant="outline" size="sm" onClick={onCollapseAll} disabled={loading} className="h-10 gap-2"> <Minimize className="size-4" aria-hidden="true" /> <span className="hidden sm:inline">Collapse Semua</span> </Button> </TooltipTrigger> <TooltipContent side="top" align="center"> <p className="text-xs">Collapse semua cabang</p> </TooltipContent> </Tooltip> </TooltipProvider>
-                <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading} className="h-10 gap-2"> <RefreshCw className={cn("size-4", loading && "animate-spin")} aria-hidden="true" /> <span className="hidden sm:inline">Refresh</span> </Button>
+                <TooltipProvider> <Tooltip> <TooltipTrigger asChild> <Button variant="outline" size="sm" onClick={onExpandAll} disabled={loading} className="h-8.5 gap-2"> <Expand className="size-4" aria-hidden="true" /> <span className="hidden sm:inline">Perluas Semua</span> </Button> </TooltipTrigger> <TooltipContent side="top" align="center"> <p className="text-xs">Perluas semua cabang</p> </TooltipContent> </Tooltip> </TooltipProvider>
+                <TooltipProvider> <Tooltip> <TooltipTrigger asChild> <Button variant="outline" size="sm" onClick={onCollapseAll} disabled={loading} className="h-8.5 gap-2"> <Minimize className="size-4" aria-hidden="true" /> <span className="hidden sm:inline">Collapse Semua</span> </Button> </TooltipTrigger> <TooltipContent side="top" align="center"> <p className="text-xs">Collapse semua cabang</p> </TooltipContent> </Tooltip> </TooltipProvider>
+                <Button variant="outline" size="sm" onClick={onRefresh} disabled={loading} className="h-8.5 gap-2"> <RefreshCw className={cn("size-4", loading && "animate-spin")} aria-hidden="true" /> <span className="hidden sm:inline">Refresh</span> </Button>
             </div>
         </div>
     );
@@ -74,7 +74,7 @@ Tree.layout = {
 
 function TreeActions() {
     const tenant = useRequiredTenant("positions.tree");
-    return ( <Button onClick={() => router.visit(index({ tenant }), { replace: true })} variant="secondary" size="sm" className="h-10 gap-2"> <ChevronLeft className="size-4" aria-hidden="true" /> Kembali ke Daftar </Button> );
+    return ( <Button onClick={() => router.visit(index({ tenant }), { replace: true })} variant="secondary" size="sm" className="h-8.5 gap-2"> <ChevronLeft className="size-4" aria-hidden="true" /> Kembali ke Daftar </Button> );
 }
 
 export default function Tree({ rootPositions, initialRoot }: PageProps) {

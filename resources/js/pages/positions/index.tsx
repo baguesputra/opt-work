@@ -15,6 +15,12 @@ import {
     TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+    DensityToggle,
+    RegisterCard,
+    RegisterToolbar,
+    type RegisterDensity,
+} from "@/components/enterprise/register-card";
 import { RegistryBand } from "@/components/registry-band";
 import { Headcount } from "@/components/registry/Headcount";
 import { PaginationFooter } from "@/components/registry/PaginationFooter";
@@ -298,6 +304,7 @@ export default function Positions(props: PageProps) {
         page: 1,
     });
     const [navigating, setNavigating] = useState(false);
+    const [density, setDensity] = useState<RegisterDensity>("normal");
     const skipFirstQuery = useRef(true);
 
     // Debounce search
@@ -429,7 +436,17 @@ export default function Positions(props: PageProps) {
                         description="Posisi akan muncul setelah sinkronisasi dari OptiGate."
                     />
                 ) : (
-                    <div className="overflow-hidden rounded-xl border border-border bg-surface shadow-card">
+                    <RegisterCard density={density} loading={navigating && data.length > 0}>
+                        <RegisterToolbar>
+                            <span className="text-xs font-medium text-ink-muted">
+                                <span className="font-semibold text-ink tabular-nums">
+                                    {total}
+                                </span>{" "}
+                                position
+                            </span>
+                            <DensityToggle value={density} onChange={setDensity} />
+                        </RegisterToolbar>
+
                         {/* Mobile/Tablet: Card grid (< xl) */}
                         <ul
                             className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:gap-x-8 lg:gap-y-2 lg:divide-y-0 xl:hidden"
@@ -510,7 +527,7 @@ export default function Positions(props: PageProps) {
                                 />
                             )}
                         </div>
-                    </div>
+                    </RegisterCard>
                 )}
             </div>
         </>

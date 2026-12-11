@@ -47,7 +47,7 @@ export function PositionCardMobile({
     const CategoryIcon = categoryConfig.icon;
 
     return (
-        <li className={cn("bg-surface/70 backdrop-blur-xl border border-border rounded-xl shadow-card p-4 transition-shadow hover:shadow-raised", className)}>
+        <li className={cn("rounded-lg border border-border bg-card p-4 shadow-card transition-shadow hover:shadow-raised", className)}>
             <Link
                 href={show({ tenant, position: id })}
                 className="block group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 rounded-lg -m-2 p-2"

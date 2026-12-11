@@ -11,6 +11,13 @@ import {
 import { useCallback, useState } from 'react';
 import { show, sync } from '@/routes/departments';
 import { index as employeesIndex } from '@/routes/employees';
+import { EmptyState } from '@/components/enterprise/empty-state';
+import {
+    DensityToggle,
+    RegisterCard,
+    RegisterToolbar,
+    type RegisterDensity,
+} from '@/components/enterprise/register-card';
 import { RegistryBand } from '@/components/registry-band';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -322,8 +329,8 @@ function DepartmentActions() {
                 <Button
                     onClick={runSync}
                     disabled={syncing}
-                    size="lg"
-                    className="h-10 gap-2 px-3 shadow-card sm:px-4"
+                    size="sm"
+                    className="h-8.5 gap-1.5 px-3 shadow-card sm:px-3.5"
                 >
                     {syncing ? (
                         <>
@@ -355,6 +362,7 @@ export default function Departments(props: PageProps) {
     const { departments, stats } = props;
     const tenant = useRequiredTenant('departments.index');
     const { flash } = usePage<FlashProps>().props as FlashProps;
+    const [density, setDensity] = useState<RegisterDensity>('normal');
 
     const { data, ...pagination } = departments;
     const isEmpty = data.length === 0;
@@ -402,24 +410,25 @@ export default function Departments(props: PageProps) {
                 />
 
                 {isEmpty ? (
-                    <div className="rounded-xl border border-dashed border-border-strong/60 bg-card px-6 py-16 text-center shadow-card">
-                        <span
-                            aria-hidden="true"
-                            className="mx-auto flex size-12 items-center justify-center rounded-xl bg-brand/10 text-brand"
-                        >
-                            <Building2 className="size-5" />
-                        </span>
-                        <p className="mt-4 text-base font-semibold tracking-[-0.01em] text-ink">
-                            Belum ada department
-                        </p>
-                        <p className="mx-auto mt-1.5 max-w-sm text-sm leading-relaxed text-ink-muted">
-                            Department ditarik dari Optigate. Jalankan
-                            sinkronisasi untuk memuat struktur organisasi
-                            cabang ini.
-                        </p>
-                    </div>
+                    <RegisterCard>
+                        <EmptyState
+                            icon={Building2}
+                            title="Belum ada department"
+                            description="Department ditarik dari Optigate. Jalankan sinkronisasi untuk memuat struktur organisasi cabang ini."
+                        />
+                    </RegisterCard>
                 ) : (
-                    <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+                    <RegisterCard density={density}>
+                        <RegisterToolbar>
+                            <span className="text-xs font-medium text-ink-muted">
+                                <span className="font-semibold text-ink tabular-nums">
+                                    {stats.departments}
+                                </span>{' '}
+                                department
+                            </span>
+                            <DensityToggle value={density} onChange={setDensity} />
+                        </RegisterToolbar>
+
                         {/* Below the registry breakpoint: cards keep every field
                             visible instead of squeezing the table. */}
                         <ul className="grid grid-cols-1 divide-y divide-border lg:grid-cols-2 lg:gap-x-8 lg:gap-y-2 lg:divide-y-0 xl:hidden">
@@ -476,7 +485,7 @@ export default function Departments(props: PageProps) {
                                                 <TableCell className="relative py-3 pl-5">
                                                     <span
                                                         aria-hidden="true"
-                                                        className="absolute inset-y-0 left-0 w-0.5 bg-brand opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+                                                        className="absolute inset-y-0 left-0 w-0.5 bg-primary opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
                                                     />
                                                     <p className="truncate font-mono text-[10px] font-medium tracking-[0.14em] text-ink-muted uppercase">
                                                         {department.kode_department}
@@ -500,7 +509,7 @@ export default function Departments(props: PageProps) {
                                                             })}
                                                             className={cn(
                                                                 linkFocusRing,
-                                                                'text-ink transition-colors group-hover/row:text-brand',
+                                                                'text-ink transition-colors group-hover/row:text-primary',
                                                             )}
                                                         >
                                                             {name}
@@ -566,7 +575,7 @@ export default function Departments(props: PageProps) {
                         {pagination.last_page > 1 && (
                             <PaginationFooter pagination={pagination} />
                         )}
-                    </div>
+                    </RegisterCard>
                 )}
             </div>
         </>

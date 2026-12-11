@@ -277,7 +277,7 @@ export default function PositionTree() {
             <Head title="Struktur Jabatan" />
 
             {/* Toolbar — sticky seperti halaman Posisi. */}
-            <div className="sticky top-16 z-40 flex flex-col gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur-sm sm:flex-row sm:items-center sm:justify-between lg:px-6">
+            <div className="sticky top-12 z-20 flex flex-col gap-3 border-b border-border bg-card px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between md:top-0 lg:px-6">
                 <div className="relative w-full max-w-xs sm:max-w-md">
                     <Search
                         aria-hidden
