@@ -19,7 +19,7 @@ function permissionManager(array $permissions): User
 }
 
 it('redirects guests away from the permissions index', function () {
-    $this->get('/settings/permissions')->assertRedirect(route('saml.redirect'));
+    $this->get('/settings/permissions')->assertRedirect(route('sso.redirect'));
 });
 
 it('denies the permissions index without permission.read', function () {

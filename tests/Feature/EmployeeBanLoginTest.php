@@ -92,7 +92,7 @@ it('bounces a SAML login for a karyawan banned in the asserted cabang', function
     // The assertion itself completes (provisioning is ban-blind); the
     // web-stack guard bounces the first landing request one hop in.
     $this->get($acs->headers->get('Location'))
-        ->assertRedirect(route('saml.denied'))
+        ->assertRedirect(route('sso.gagal'))
         ->assertSessionHas('saml.denial_reason', 'banned');
 
     $this->assertGuest();
@@ -107,7 +107,7 @@ it('bounces a password login for an account linked to a banned karyawan', functi
     ])->assertRedirect(route('dashboard', ['tenant' => 'hq']));
 
     $this->get(route('dashboard', ['tenant' => 'hq']))
-        ->assertRedirect(route('saml.denied'))
+        ->assertRedirect(route('sso.gagal'))
         ->assertSessionHas('saml.denial_reason', 'banned');
 
     $this->assertGuest();
@@ -118,7 +118,7 @@ it('kills a live session on the very next request', function () {
 
     $this->actingAs($akun)
         ->get(route('dashboard', ['tenant' => 'hq']))
-        ->assertRedirect(route('saml.denied'))
+        ->assertRedirect(route('sso.gagal'))
         ->assertSessionHas('saml.denial_reason', 'banned');
 
     $this->assertGuest();
@@ -129,7 +129,7 @@ it('restores the whole path after an unban', function () {
 
     $this->actingAs($akun)
         ->get(route('dashboard', ['tenant' => 'hq']))
-        ->assertRedirect(route('saml.denied'));
+        ->assertRedirect(route('sso.gagal'));
 
     $admin = makeSuperAdmin(createUser(['tenant_id' => $this->hq->id]));
 

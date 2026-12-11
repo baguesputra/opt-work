@@ -95,7 +95,7 @@ test('a signed response without the guest role in the catalogue denies a first-t
     $response = $this->withSession(['state' => FakeIdentityProvider::STATE])
         ->get(FakeIdentityProvider::assertionResponseUrl());
 
-    $response->assertRedirect(route('saml.denied', absolute: false))
+    $response->assertRedirect(route('sso.gagal', absolute: false))
         ->assertSessionHas('saml.denial_reason', 'no_role');
 
     $user = User::query()->where('email', FakeIdentityProvider::EMAIL)->sole();

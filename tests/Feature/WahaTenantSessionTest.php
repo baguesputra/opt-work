@@ -422,7 +422,7 @@ it('fails the ping when the tenant has no registered session', function () {
 // ---------------------------------------------------------------------------
 
 it('redirects guests away from the whatsapp settings', function () {
-    $this->get('/settings/whatsapp')->assertRedirect(route('saml.redirect'));
+    $this->get('/settings/whatsapp')->assertRedirect(route('sso.redirect'));
 });
 
 it('denies the whatsapp settings without whatsapp.read', function () {

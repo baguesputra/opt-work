@@ -81,7 +81,7 @@ it('never matches partially or fuzzily', function () {
     assertionUserWithRole();
 
     loginWithAssertion(['company' => 'PT Optigate'])
-        ->assertRedirect(route('saml.denied', absolute: false));
+        ->assertRedirect(route('sso.gagal', absolute: false));
 
     expect(session('saml.denial_reason'))->toBe(SamlTenantResolver::REASON_NO_MATCH);
 });
@@ -90,7 +90,7 @@ it('denies access when no tenant matches and never auto-creates one', function (
     assertionUserWithRole();
 
     loginWithAssertion(['company' => 'Perusahaan Tak Terdaftar'])
-        ->assertRedirect(route('saml.denied', absolute: false));
+        ->assertRedirect(route('sso.gagal', absolute: false));
 
     expect(session('saml.denial_reason'))->toBe(SamlTenantResolver::REASON_NO_MATCH)
         ->and(Tenant::query()->count())->toBe(0);
@@ -116,7 +116,7 @@ it('denies access when more than one tenant matches and never picks one', functi
     assertionUserWithRole();
 
     loginWithAssertion()
-        ->assertRedirect(route('saml.denied', absolute: false));
+        ->assertRedirect(route('sso.gagal', absolute: false));
 
     expect(session('saml.denial_reason'))->toBe(SamlTenantResolver::REASON_MULTIPLE_MATCHES);
 });
@@ -139,7 +139,7 @@ it('denies access when the matching tenant is inactive', function () {
     assertionUserWithRole();
 
     loginWithAssertion()
-        ->assertRedirect(route('saml.denied', absolute: false));
+        ->assertRedirect(route('sso.gagal', absolute: false));
 
     expect(session('saml.denial_reason'))->toBe(SamlTenantResolver::REASON_INACTIVE);
 });
@@ -149,7 +149,7 @@ it('denies access when the matching tenant was deactivated by the sync', functio
     assertionUserWithRole();
 
     loginWithAssertion()
-        ->assertRedirect(route('saml.denied', absolute: false));
+        ->assertRedirect(route('sso.gagal', absolute: false));
 
     expect(session('saml.denial_reason'))->toBe(SamlTenantResolver::REASON_INACTIVE);
 });
@@ -158,7 +158,7 @@ it('denies access when the assertion carries no company data', function () {
     assertionUserWithRole();
 
     loginWithAssertion(['company' => null])
-        ->assertRedirect(route('saml.denied', absolute: false));
+        ->assertRedirect(route('sso.gagal', absolute: false));
 
     expect(session('saml.denial_reason'))->toBe(SamlTenantResolver::REASON_NO_COMPANY_DATA);
 });

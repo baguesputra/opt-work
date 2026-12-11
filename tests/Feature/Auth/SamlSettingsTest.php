@@ -5,11 +5,12 @@ use Laravel\Socialite\Facades\Socialite;
 use Tests\Support\FakeIdentityProvider;
 
 /**
- * The OptiGate portal registers these exact service provider values:
+ * The OptiGate portal registers these exact service provider values
+ * (matching D:\Project\tenancy & D:\Project\koperasi-app):
  *
- *   SP Entity ID : {APP_URL}/saml/metadata
- *   ACS URL      : {APP_URL}/saml/acs
- *   SLO URL      : {APP_URL}/saml/logout
+ *   SP Entity ID : {APP_URL}/auth/sso/callback
+ *   ACS URL      : {APP_URL}/auth/sso/callback
+ *   SLO URL      : {APP_URL}/auth/sso/slo
  *
  * Every generated SAML message must advertise them, even when the browser
  * reaches this application through a different hostname (127.0.0.1 vs
@@ -28,7 +29,7 @@ beforeEach(function () {
 test('the authn request anchors the acs and issuer to the app url even on another host', function () {
     $appUrl = rtrim((string) config('app.url'), '/');
 
-    $response = $this->get('http://127.0.0.1:8000/saml/redirect');
+    $response = $this->get('http://127.0.0.1:8000/auth/sso/redirect');
 
     $response->assertRedirect();
 
@@ -36,23 +37,23 @@ test('the authn request anchors the acs and issuer to the app url even on anothe
         (string) $response->headers->get('Location')
     );
 
-    expect($authnRequest->getAssertionConsumerServiceURL())->toBe($appUrl.'/saml/acs')
-        ->and($authnRequest->getIssuer()->getValue())->toBe($appUrl.'/saml/metadata');
+    expect($authnRequest->getAssertionConsumerServiceURL())->toBe($appUrl.'/auth/sso/callback')
+        ->and($authnRequest->getIssuer()->getValue())->toBe($appUrl.'/auth/sso/callback');
 });
 
 test('the published metadata anchors every endpoint to the app url even on another host', function () {
     $appUrl = rtrim((string) config('app.url'), '/');
 
-    $response = $this->get('http://127.0.0.1:8000/saml/metadata');
+    $response = $this->get('http://127.0.0.1:8000/auth/sso/metadata');
 
     $response->assertOk();
 
     $metadata = (string) $response->getContent();
 
     expect($metadata)
-        ->toContain('entityID="'.$appUrl.'/saml/metadata"')
-        ->toContain($appUrl.'/saml/acs')
-        ->toContain($appUrl.'/saml/logout')
+        ->toContain('entityID="'.$appUrl.'/auth/sso/callback"')
+        ->toContain($appUrl.'/auth/sso/callback')
+        ->toContain($appUrl.'/auth/sso/slo')
         ->not->toContain('127.0.0.1:8000');
 });
 

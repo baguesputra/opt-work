@@ -9,7 +9,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 test('guests are redirected to the sso portal', function () {
     $response = $this->get(route('dashboard', ['tenant' => 'hq']));
-    $response->assertRedirect(route('saml.redirect'));
+    $response->assertRedirect(route('sso.redirect'));
 });
 
 test('authenticated users can visit the dashboard', function () {

@@ -27,7 +27,7 @@ it('bounces authenticated users away from the login screen', function () {
 });
 
 it('sends guests to the sso portal while sso is enabled', function () {
-    $this->get(route('home'))->assertRedirect(route('saml.redirect'));
+    $this->get(route('home'))->assertRedirect(route('sso.redirect'));
 });
 
 it('sends guests to the local login screen when sso is disabled', function () {

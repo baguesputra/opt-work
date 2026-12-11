@@ -18,7 +18,7 @@ function roleManager(array $permissions): User
 }
 
 it('redirects guests away from the roles index', function () {
-    $this->get('/hak-akses')->assertRedirect(route('saml.redirect'));
+    $this->get('/hak-akses')->assertRedirect(route('sso.redirect'));
 });
 
 it('denies the roles index without role.read', function () {

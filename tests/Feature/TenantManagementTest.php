@@ -25,7 +25,7 @@ beforeEach(function () {
 });
 
 test('guests are redirected to the sso portal', function () {
-    $this->get('/tenants')->assertRedirect(route('saml.redirect'));
+    $this->get('/tenants')->assertRedirect(route('sso.redirect'));
 });
 
 test('a branch administrator cannot administer branch records', function () {

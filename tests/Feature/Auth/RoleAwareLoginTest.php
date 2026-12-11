@@ -23,7 +23,7 @@ it('rejects password login for a user holding no role', function () {
     $this->post(route('login.store'), [
         'email' => $user->email,
         'password' => 'password',
-    ])->assertRedirect(route('saml.denied'))
+    ])->assertRedirect(route('sso.gagal'))
         ->assertSessionHas('saml.denial_reason', 'no_role');
 
     $this->assertGuest();
@@ -74,7 +74,7 @@ it('denies a role-holding user whose account has no tenant membership', function
     $this->post(route('login.store'), [
         'email' => $user->email,
         'password' => 'password',
-    ])->assertRedirect(route('saml.denied'))
+    ])->assertRedirect(route('sso.gagal'))
         ->assertSessionHas('saml.denial_reason', 'no_tenant');
 
     $this->assertGuest();
