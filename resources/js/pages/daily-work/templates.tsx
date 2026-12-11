@@ -30,6 +30,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -675,11 +676,10 @@ function AdhocDialog({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         <div className="flex flex-col gap-1.5">
                             <Label htmlFor="adhoc-date">Tanggal</Label>
-                            <Input
+                            <DatePicker
                                 id="adhoc-date"
-                                type="date"
                                 value={form.data.work_date}
-                                onChange={(event) => form.setData('work_date', event.target.value)}
+                                onChange={(nextDate) => form.setData('work_date', nextDate)}
                                 aria-invalid={Boolean(form.errors.work_date)}
                                 required
                             />
@@ -872,12 +872,12 @@ export default function DailyWorkTemplates({
                             placeholder="Cari template…"
                             value={searchTerm}
                             onChange={(event) => setSearchTerm(event.target.value)}
-                            className="h-10 pl-9"
+                            className="h-8.5 pl-9"
                         />
                     </div>
                     {divisions.length > 0 && (
                         <Select value={divisionFilter} onValueChange={setDivisionFilter}>
-                            <SelectTrigger aria-label="Filter divisi" className="h-10 sm:w-48">
+                            <SelectTrigger aria-label="Filter divisi" className="h-8.5 sm:w-48">
                                 <SelectValue placeholder="Semua divisi" />
                             </SelectTrigger>
                             <SelectContent>
@@ -891,7 +891,7 @@ export default function DailyWorkTemplates({
                         </Select>
                     )}
                     <Select value={employeeFilter} onValueChange={setEmployeeFilter}>
-                        <SelectTrigger aria-label="Filter karyawan" className="h-10 sm:w-52">
+                        <SelectTrigger aria-label="Filter karyawan" className="h-8.5 sm:w-52">
                             <SelectValue placeholder="Semua karyawan" />
                         </SelectTrigger>
                         <SelectContent>
@@ -904,7 +904,7 @@ export default function DailyWorkTemplates({
                         </SelectContent>
                     </Select>
                     <Select value={activeFilter} onValueChange={setActiveFilter}>
-                        <SelectTrigger aria-label="Filter status aktif" className="h-10 sm:w-40">
+                        <SelectTrigger aria-label="Filter status aktif" className="h-8.5 sm:w-40">
                             <SelectValue placeholder="Semua status" />
                         </SelectTrigger>
                         <SelectContent>

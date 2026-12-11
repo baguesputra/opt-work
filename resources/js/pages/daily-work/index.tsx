@@ -42,6 +42,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { ImageLightbox } from '@/components/enterprise/image-lightbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -1122,11 +1123,11 @@ export default function DailyWorkIndex({
                             placeholder="Cari tugas…"
                             value={searchTerm}
                             onChange={(event) => setSearchTerm(event.target.value)}
-                            className="h-10 pl-9"
+                            className="h-8.5 pl-9"
                         />
                     </div>
                     <Select value={statusFilter} onValueChange={setStatusFilter}>
-                        <SelectTrigger aria-label="Filter status" className="h-10 sm:w-52">
+                        <SelectTrigger aria-label="Filter status" className="h-8.5 sm:w-52">
                             <SelectValue placeholder="Semua status" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1232,17 +1233,15 @@ export default function DailyWorkIndex({
                 defaultDepartmentId={default_department_id}
             />
 
-            <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
-                <DialogContent className="max-w-2xl p-3">
-                    {lightboxUrl && (
-                        <img
-                            src={lightboxUrl}
-                            alt="Pratinjau foto bukti"
-                            className="max-h-[80vh] w-full rounded-lg object-contain"
-                        />
-                    )}
-                </DialogContent>
-            </Dialog>
+            <ImageLightbox
+                images={lightboxUrl ? [{ url: lightboxUrl, alt: 'Pratinjau foto bukti' }] : []}
+                index={lightboxUrl ? 0 : null}
+                onIndexChange={(next) => {
+                    if (next === null) {
+                        setLightboxUrl(null);
+                    }
+                }}
+            />
         </>
     );
 }

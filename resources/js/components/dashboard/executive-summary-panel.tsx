@@ -56,23 +56,22 @@ export type ActionAlertsData = {
 };
 
 const DEPT_STATUS_BADGE: Record<DepartmentSummaryItem['status'], string> = {
-    busy: 'bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300',
-    available:
-        'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300',
-    normal: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+    busy: 'bg-danger-subtle text-danger',
+    available: 'bg-success-subtle text-success',
+    normal: 'bg-surface-sunken text-ink-muted',
 };
 
 const STATUS_DONUT_COLORS: Record<string, { stroke: string; dot: string }> = {
-    completed: { stroke: '#10B981', dot: 'bg-emerald-500' },
-    in_progress: { stroke: '#2563EB', dot: 'bg-blue-600' },
-    pending: { stroke: '#F59E0B', dot: 'bg-amber-500' },
-    overdue: { stroke: '#EF4444', dot: 'bg-red-500' },
+    completed: { stroke: 'var(--chart-3)', dot: 'bg-success' },
+    in_progress: { stroke: 'var(--chart-4)', dot: 'bg-info' },
+    pending: { stroke: 'var(--chart-2)', dot: 'bg-brand' },
+    overdue: { stroke: 'var(--chart-5)', dot: 'bg-danger' },
 };
 
 const CATEGORY_DONUT_COLORS: Record<string, { stroke: string; dot: string }> = {
-    accident: { stroke: '#EF4444', dot: 'bg-red-500' },
-    owner: { stroke: '#F59E0B', dot: 'bg-amber-500' },
-    normal: { stroke: '#1E3A8A', dot: 'bg-[#1E3A8A] dark:bg-blue-500' },
+    accident: { stroke: 'var(--chart-5)', dot: 'bg-danger' },
+    owner: { stroke: 'var(--chart-2)', dot: 'bg-brand' },
+    normal: { stroke: 'var(--chart-1)', dot: 'bg-primary' },
 };
 
 type Props = {
@@ -160,8 +159,8 @@ export function ExecutiveSummaryPanel({
             segLen,
             offset,
             colors: colorMap[slice.key] ?? {
-                stroke: '#64748B',
-                dot: 'bg-slate-500',
+                stroke: 'var(--ink-subtle)',
+                dot: 'bg-ink-subtle',
             },
         };
     });
@@ -348,7 +347,7 @@ export function ExecutiveSummaryPanel({
                                             <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
                                                 {urgentWidth > 0 && (
                                                     <div
-                                                        className="h-full bg-red-500"
+                                                        className="h-full bg-danger"
                                                         style={{
                                                             width: `${urgentWidth}%`,
                                                         }}
@@ -356,7 +355,7 @@ export function ExecutiveSummaryPanel({
                                                 )}
                                                 {activeWidth > 0 && (
                                                     <div
-                                                        className="h-full bg-blue-600"
+                                                        className="h-full bg-info"
                                                         style={{
                                                             width: `${activeWidth}%`,
                                                         }}
@@ -364,7 +363,7 @@ export function ExecutiveSummaryPanel({
                                                 )}
                                                 {closedWidth > 0 && (
                                                     <div
-                                                        className="h-full bg-emerald-500"
+                                                        className="h-full bg-success"
                                                         style={{
                                                             width: `${closedWidth}%`,
                                                         }}
@@ -395,11 +394,11 @@ export function ExecutiveSummaryPanel({
                                 <span>Klik departemen untuk filter kalender</span>
                                 <span className="flex items-center gap-2">
                                     <span className="inline-flex items-center gap-1">
-                                        <span className="size-1.5 rounded-full bg-blue-600" />
+                                        <span className="size-1.5 rounded-full bg-info" />
                                         Aktif
                                     </span>
                                     <span className="inline-flex items-center gap-1">
-                                        <span className="size-1.5 rounded-full bg-emerald-500" />
+                                        <span className="size-1.5 rounded-full bg-success" />
                                         Selesai
                                     </span>
                                 </span>
@@ -455,7 +454,7 @@ export function ExecutiveSummaryPanel({
                                         r={radius}
                                         fill="none"
                                         stroke="currentColor"
-                                        className="text-slate-100 dark:text-slate-800"
+                                        className="text-border/60"
                                         strokeWidth={16}
                                     />
                                     {composition.total > 0 &&
@@ -487,7 +486,7 @@ export function ExecutiveSummaryPanel({
                                         )}
                                 </svg>
                                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                                    <span className="font-mono text-2xl font-bold text-ink tabular-nums">
+                                    <span className="font-sans text-2xl font-bold tracking-[-0.025em] text-ink tabular-nums">
                                         {focusedSlice
                                             ? focusedSlice.count
                                             : composition.total}

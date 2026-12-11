@@ -21,6 +21,11 @@ import { useEffect, useRef, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
 import { StatusBadge, type WoStatus } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
+import {
+    DensityToggle,
+    type RegisterDensity,
+} from '@/components/enterprise/register-card';
 import { Input } from '@/components/ui/input';
 import {
     Select,
@@ -210,35 +215,28 @@ function DeadlineRail({
     );
 }
 
-function StatCard({
+function StatCell({
     label,
     value,
     icon,
-    iconWrap,
+    iconColor = 'text-ink-subtle',
 }: {
     label: string;
     value: string | number;
     icon: React.ReactNode;
-    iconWrap: string;
+    iconColor?: string;
 }) {
     return (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3.5 shadow-card">
-            <div className="min-w-0">
-                <p className="text-[11px] font-semibold tracking-wide text-ink-subtle uppercase">
-                    {label}
-                </p>
-                <p className="mt-1 text-2xl leading-none font-bold tracking-tight text-ink tabular-nums">
-                    {value}
-                </p>
+        <div className="bg-card px-4 py-3.5 sm:px-5 sm:py-4">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
+                <span aria-hidden="true" className={iconColor}>
+                    {icon}
+                </span>
+                <span className="truncate">{label}</span>
             </div>
-            <div
-                className={cn(
-                    'flex size-9 shrink-0 items-center justify-center rounded-lg',
-                    iconWrap,
-                )}
-            >
-                {icon}
-            </div>
+            <p className="mt-2 font-sans text-[24px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
+                {value}
+            </p>
         </div>
     );
 }
@@ -374,6 +372,7 @@ export default function WorkOrders({
     const canFinalize = Boolean(auth?.can?.['work-order.finalize']);
 
     const [search, setSearch] = useState(filters.search ?? '');
+    const [density, setDensity] = useState<RegisterDensity>('normal');
     const isInitialMount = useRef(true);
 
     const data = workOrders.data;
@@ -497,8 +496,8 @@ export default function WorkOrders({
             />
 
             <div className="space-y-5">
-                {/* 2-Tab Unified Bar: Operational Queue vs Archive & Post-Mortem */}
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-2 py-1.5 shadow-card">
+                {/* 2-Tab Underline Bar: Operational Queue vs Archive & Post-Mortem */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
                     <nav
                         aria-label="Tampilan Work Order"
                         className="flex flex-wrap items-center gap-1"
@@ -508,18 +507,24 @@ export default function WorkOrders({
                             onClick={() => switchTab('all')}
                             aria-current={!isArchiveTab ? 'page' : undefined}
                             className={cn(
-                                'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors',
+                                'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
                                 !isArchiveTab
-                                    ? 'bg-brand-soft font-semibold text-brand-deep dark:text-brand-strong'
-                                    : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                                    ? 'font-semibold text-ink'
+                                    : 'font-medium text-ink-muted hover:text-ink',
                             )}
                         >
                             <ClipboardList aria-hidden className="size-3.5" />
                             <span>Daftar Work Order</span>
                             {typeof tabCounts?.all === 'number' && (
-                                <span className="rounded-full bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums ring-1 ring-border">
+                                <span className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums">
                                     {tabCounts.all}
                                 </span>
+                            )}
+                            {!isArchiveTab && (
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
+                                />
                             )}
                         </button>
 
@@ -528,43 +533,47 @@ export default function WorkOrders({
                             onClick={() => switchTab('archive')}
                             aria-current={isArchiveTab ? 'page' : undefined}
                             className={cn(
-                                'inline-flex cursor-pointer items-center gap-2 rounded-lg px-3.5 py-2 text-xs font-medium transition-colors',
+                                'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
                                 isArchiveTab
-                                    ? 'bg-brand-soft font-semibold text-brand-deep dark:text-brand-strong'
-                                    : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                                    ? 'font-semibold text-ink'
+                                    : 'font-medium text-ink-muted hover:text-ink',
                             )}
                         >
                             <Database aria-hidden className="size-3.5" />
                             <span>Arsip &amp; Analitik (Selesai)</span>
                             {typeof tabCounts?.archive === 'number' && (
-                                <span className="rounded-full bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums ring-1 ring-border">
+                                <span className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums">
                                     {tabCounts.archive}
                                 </span>
                             )}
                             {(tabCounts?.pendingPostMortem ?? 0) > 0 && (
                                 <span
                                     title="Menunggu pengisian analitik post-mortem"
-                                    className="rounded-full border border-warning/30 bg-warning-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning-ink tabular-nums"
+                                    className="rounded border border-warning/30 bg-warning-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning-ink tabular-nums"
                                 >
                                     {tabCounts?.pendingPostMortem} pending
                                 </span>
+                            )}
+                            {isArchiveTab && (
+                                <span
+                                    aria-hidden="true"
+                                    className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
+                                />
                             )}
                         </button>
                     </nav>
                 </div>
 
-                {/* Summary KPI Strip */}
+                {/* Procore Flat Hairline KPI Strip */}
                 {isArchiveTab ? (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <StatCard
+                    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-2 lg:grid-cols-4">
+                        <StatCell
                             label="Total WO Selesai"
                             value={archiveStats?.totalClosed ?? 0}
-                            icon={
-                                <CheckCircle2 className="size-4.5 text-success" />
-                            }
-                            iconWrap="bg-success-subtle"
+                            icon={<CheckCircle2 className="size-3.5" />}
+                            iconColor="text-success"
                         />
-                        <StatCard
+                        <StatCell
                             label="Rata-Rata Durasi"
                             value={
                                 archiveStats?.avgHours !== null &&
@@ -572,65 +581,57 @@ export default function WorkOrders({
                                     ? `${archiveStats.avgHours} jam`
                                     : '—'
                             }
-                            icon={<Clock className="size-4.5 text-info" />}
-                            iconWrap="bg-info-subtle"
+                            icon={<Clock className="size-3.5" />}
+                            iconColor="text-info"
                         />
-                        <StatCard
+                        <StatCell
                             label="Post-Mortem Terkunci"
                             value={archiveStats?.finalizedCount ?? 0}
-                            icon={
-                                <FileCheck2 className="size-4.5 text-brand" />
-                            }
-                            iconWrap="bg-brand-soft"
+                            icon={<FileCheck2 className="size-3.5" />}
+                            iconColor="text-brand"
                         />
-                        <StatCard
+                        <StatCell
                             label="Menunggu Analitik"
                             value={archiveStats?.pendingCount ?? 0}
-                            icon={
-                                <Hourglass className="size-4.5 text-warning" />
-                            }
-                            iconWrap="bg-warning-subtle"
+                            icon={<Hourglass className="size-3.5" />}
+                            iconColor="text-warning"
                         />
                     </div>
                 ) : (
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                        <StatCard
+                    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-2 lg:grid-cols-4">
+                        <StatCell
                             label="Total Work Order"
                             value={statsAll.total}
-                            icon={
-                                <ClipboardList className="size-4.5 text-brand" />
-                            }
-                            iconWrap="bg-brand-soft"
+                            icon={<ClipboardList className="size-3.5" />}
+                            iconColor="text-brand"
                         />
-                        <StatCard
+                        <StatCell
                             label="WO Selesai (Arsip)"
                             value={statsAll.completed}
-                            icon={
-                                <CheckCircle2 className="size-4.5 text-success" />
-                            }
-                            iconWrap="bg-success-subtle"
+                            icon={<CheckCircle2 className="size-3.5" />}
+                            iconColor="text-success"
                         />
-                        <StatCard
+                        <StatCell
                             label="Dikerjakan (Halaman Ini)"
                             value={statsAll.inProgress}
-                            icon={<Hammer className="size-4.5 text-info" />}
-                            iconWrap="bg-info-subtle"
+                            icon={<Hammer className="size-3.5" />}
+                            iconColor="text-info"
                         />
-                        <StatCard
+                        <StatCell
                             label="Menunggu / Antrian"
                             value={statsAll.pending}
-                            icon={<Clock className="size-4.5 text-warning" />}
-                            iconWrap="bg-warning-subtle"
+                            icon={<Clock className="size-3.5" />}
+                            iconColor="text-warning"
                         />
                     </div>
                 )}
 
-                {/* Filter Toolbar */}
-                <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-card lg:flex-row lg:items-center lg:justify-between">
-                    <div className="relative w-full lg:max-w-sm">
+                {/* Unified h-8 Filter Toolbar */}
+                <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3 shadow-card lg:flex-row lg:items-center lg:justify-between">
+                    <div className="relative w-full lg:max-w-xs">
                         <Search
                             aria-hidden
-                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
+                            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
                         />
                         <Input
                             type="search"
@@ -642,11 +643,11 @@ export default function WorkOrders({
                                     : 'Cari nomor WO atau judul pekerjaan...'
                             }
                             aria-label="Cari Work Order"
-                            className="h-9 pl-9"
+                            className="h-8 pl-8 text-[13px]"
                         />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                         {departments.length > 0 && (
                             <Select
                                 value={filters.department_id ?? '__all__'}
@@ -658,7 +659,7 @@ export default function WorkOrders({
                                     })
                                 }
                             >
-                                <SelectTrigger className="h-9 w-[170px] text-xs">
+                                <SelectTrigger className="h-8 w-[165px] text-xs">
                                     <SelectValue placeholder="Departemen" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -691,7 +692,7 @@ export default function WorkOrders({
                                         })
                                     }
                                 >
-                                    <SelectTrigger className="h-9 w-[175px] text-xs">
+                                    <SelectTrigger className="h-8 w-[165px] text-xs">
                                         <SelectValue placeholder="Status Analitik" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -707,31 +708,39 @@ export default function WorkOrders({
                                     </SelectContent>
                                 </Select>
 
-                                <Input
-                                    type="date"
-                                    aria-label="Tanggal selesai dari"
-                                    value={filters.from ?? ''}
-                                    onChange={(e) =>
-                                        navigateWithQuery({
-                                            from: e.target.value || null,
-                                            page: null,
-                                        })
-                                    }
-                                    className="h-9 w-[145px] text-xs"
-                                />
+                                <div className="w-[148px]">
+                                    <DatePicker
+                                        aria-label="Tanggal selesai dari"
+                                        placeholder="Dari tanggal"
+                                        value={filters.from ?? ''}
+                                        onChange={(nextDate) =>
+                                            navigateWithQuery({
+                                                from: nextDate || null,
+                                                page: null,
+                                            })
+                                        }
+                                        clearable
+                                        align="end"
+                                        className="h-8 text-xs"
+                                    />
+                                </div>
 
-                                <Input
-                                    type="date"
-                                    aria-label="Tanggal selesai sampai"
-                                    value={filters.to ?? ''}
-                                    onChange={(e) =>
-                                        navigateWithQuery({
-                                            to: e.target.value || null,
-                                            page: null,
-                                        })
-                                    }
-                                    className="h-9 w-[145px] text-xs"
-                                />
+                                <div className="w-[148px]">
+                                    <DatePicker
+                                        aria-label="Tanggal selesai sampai"
+                                        placeholder="Sampai tanggal"
+                                        value={filters.to ?? ''}
+                                        onChange={(nextDate) =>
+                                            navigateWithQuery({
+                                                to: nextDate || null,
+                                                page: null,
+                                            })
+                                        }
+                                        clearable
+                                        align="end"
+                                        className="h-8 text-xs"
+                                    />
+                                </div>
                             </>
                         ) : (
                             <>
@@ -747,7 +756,7 @@ export default function WorkOrders({
                                         })
                                     }
                                 >
-                                    <SelectTrigger className="h-9 w-[160px] text-xs">
+                                    <SelectTrigger className="h-8 w-[155px] text-xs">
                                         <SelectValue placeholder="Status" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -774,7 +783,7 @@ export default function WorkOrders({
                                         })
                                     }
                                 >
-                                    <SelectTrigger className="h-9 w-[165px] text-xs">
+                                    <SelectTrigger className="h-8 w-[155px] text-xs">
                                         <SelectValue placeholder="Kategori" />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -797,12 +806,14 @@ export default function WorkOrders({
                                 variant="ghost"
                                 size="sm"
                                 onClick={resetFilters}
-                                className="h-9 text-xs text-ink-muted hover:text-ink"
+                                className="h-8 text-xs text-ink-muted hover:text-ink"
                             >
                                 <FilterX className="size-3.5" />
                                 Reset
                             </Button>
                         )}
+
+                        <DensityToggle value={density} onChange={setDensity} />
                     </div>
                 </div>
 
@@ -856,7 +867,12 @@ export default function WorkOrders({
                         </div>
 
                         {/* Desktop View (>= md) */}
-                        <div className="hidden overflow-hidden rounded-xl border border-border bg-card shadow-card md:block">
+                        <div
+                            className={cn(
+                                'hidden overflow-hidden rounded-lg border border-border bg-card shadow-card md:block',
+                                density === 'compact' && '[&_td]:py-2 [&_th]:h-8',
+                            )}
+                        >
                             {isArchiveTab ? (
                                 <Table>
                                     <TableHeader>

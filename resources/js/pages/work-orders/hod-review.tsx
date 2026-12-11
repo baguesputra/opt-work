@@ -10,6 +10,7 @@ import {
 } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -248,15 +249,14 @@ export default function HodReviewPage({
                                     <Label htmlFor="scheduled_date">
                                         Tanggal Jadwal
                                     </Label>
-                                    <Input
+                                    <DatePicker
                                         id="scheduled_date"
-                                        type="date"
                                         min={todayISO()}
                                         value={reviewForm.data.scheduled_date}
-                                        onChange={(event) =>
+                                        onChange={(nextDate) =>
                                             reviewForm.setData(
                                                 'scheduled_date',
-                                                event.target.value,
+                                                nextDate,
                                             )
                                         }
                                         aria-invalid={
@@ -589,15 +589,14 @@ export default function HodReviewPage({
                                     <Label htmlFor="update_scheduled_date">
                                         Tanggal Jadwal Baru
                                     </Label>
-                                    <Input
+                                    <DatePicker
                                         id="update_scheduled_date"
-                                        type="date"
                                         min={todayISO()}
                                         value={scheduleForm.data.scheduled_date}
-                                        onChange={(event) =>
+                                        onChange={(nextDate) =>
                                             scheduleForm.setData(
                                                 'scheduled_date',
-                                                event.target.value,
+                                                nextDate,
                                             )
                                         }
                                         aria-invalid={false}

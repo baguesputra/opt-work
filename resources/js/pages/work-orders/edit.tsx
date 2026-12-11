@@ -3,6 +3,7 @@ import type { InertiaConfig } from '@inertiajs/core';
 import WorkOrderController from '@/actions/App/Http/Controllers/WorkOrderController';
 import { show } from '@/routes/work-orders';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -185,9 +186,8 @@ export default function EditWorkOrder({
                             </Label>
                             {allowsScheduling ? (
                                 <>
-                                    <Input
+                                    <DatePicker
                                         id="requested_schedule_date"
-                                        type="date"
                                         min={(() => {
                                             const d = new Date();
                                             const y = d.getFullYear();
@@ -196,11 +196,13 @@ export default function EditWorkOrder({
                                             return `${y}-${m}-${day}`;
                                         })()}
                                         value={form.data.requested_schedule_date}
-                                        onChange={(e) =>
+                                        onChange={(nextDate) =>
                                             form.setData(
                                                 'requested_schedule_date',
-                                                e.target.value,
+                                                nextDate,
                                             )}
+                                        clearable
+                                        placeholder="Pilih jadwal"
                                         aria-invalid={Boolean(
                                             form.errors.requested_schedule_date,
                                         )}

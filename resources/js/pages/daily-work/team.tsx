@@ -617,10 +617,10 @@ function OverviewView(props: OverviewProps) {
                 </div>
 
                 {/* Stat Strip */}
-                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-4">
                     <div className="bg-card p-3.5">
-                        <p className="text-xs text-ink-muted">Kepatuhan Tim (SOP)</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Kepatuhan Tim (SOP)</p>
+                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
                             {teamStats.completion_rate}%
                         </p>
                         <p className="text-[11px] text-ink-subtle">
@@ -631,8 +631,8 @@ function OverviewView(props: OverviewProps) {
                         </p>
                     </div>
                     <div className="bg-card p-3.5">
-                        <p className="text-xs text-ink-muted">Karyawan Terpantau</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Karyawan Terpantau</p>
+                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
                             {teamStats.employees_count}
                         </p>
                         <p className="text-[11px] text-ink-subtle">
@@ -640,8 +640,8 @@ function OverviewView(props: OverviewProps) {
                         </p>
                     </div>
                     <div className="bg-card p-3.5">
-                        <p className="text-xs text-ink-muted">Menunggu Verifikasi</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-amber-600 tabular-nums dark:text-amber-400">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Menunggu Verifikasi</p>
+                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-warning tabular-nums">
                             {teamStats.pending_verifications}
                         </p>
                         <p className="text-[11px] text-ink-subtle">
@@ -652,8 +652,8 @@ function OverviewView(props: OverviewProps) {
                         </p>
                     </div>
                     <div className="bg-card p-3.5">
-                        <p className="text-xs text-ink-muted">Revisi / Dikecualikan</p>
-                        <p className="mt-1 font-mono text-2xl font-bold text-ink tabular-nums">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Revisi / Dikecualikan</p>
+                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
                             {teamStats.rejected} / {teamStats.excused}
                         </p>
                         <p className="text-[11px] text-ink-subtle">Revisi / Cuti & Libur</p>
@@ -681,7 +681,7 @@ function OverviewView(props: OverviewProps) {
                             }
                             value={searchTerm}
                             onChange={(event) => setSearchTerm(event.target.value)}
-                            className="h-10 pl-9"
+                            className="h-8.5 pl-9"
                         />
                     </div>
                     {departments.length > 1 && (
@@ -694,7 +694,7 @@ function OverviewView(props: OverviewProps) {
                                 }
                             }}
                         >
-                            <SelectTrigger aria-label="Filter departemen" className="h-10 sm:w-52">
+                            <SelectTrigger aria-label="Filter departemen" className="h-8.5 sm:w-52">
                                 <SelectValue placeholder="Semua departemen" />
                             </SelectTrigger>
                             <SelectContent>
@@ -709,7 +709,7 @@ function OverviewView(props: OverviewProps) {
                     )}
                     {divisions.length > 0 && (
                         <Select value={divisionId} onValueChange={setDivisionId}>
-                            <SelectTrigger aria-label="Filter divisi" className="h-10 sm:w-52">
+                            <SelectTrigger aria-label="Filter divisi" className="h-8.5 sm:w-52">
                                 <SelectValue placeholder="Semua divisi" />
                             </SelectTrigger>
                             <SelectContent>
@@ -1428,7 +1428,7 @@ function DetailView(props: DetailProps) {
                                     goTo({ page: '1' });
                                 }
                             }}
-                            className="h-10 pl-9"
+                            className="h-8.5 pl-9"
                         />
                     </div>
                     <Select
@@ -1441,7 +1441,7 @@ function DetailView(props: DetailProps) {
                             });
                         }}
                     >
-                        <SelectTrigger aria-label="Filter status" className="h-10 sm:w-52">
+                        <SelectTrigger aria-label="Filter status" className="h-8.5 sm:w-52">
                             <SelectValue placeholder="Semua status" />
                         </SelectTrigger>
                         <SelectContent>

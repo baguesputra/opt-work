@@ -228,11 +228,11 @@ export function OperationalTrendChart({
                     {/* Legend */}
                     <div className="mr-1 hidden items-center gap-3.5 text-xs text-ink-muted sm:flex">
                         <span className="inline-flex items-center gap-1.5">
-                            <span className="size-2 rounded-full bg-[#1E3A8A] dark:bg-[#60A5FA]" />
+                            <span className="size-2 rounded-full bg-primary" />
                             WO Masuk
                         </span>
                         <span className="inline-flex items-center gap-1.5">
-                            <span className="size-2 rounded-full bg-[#10B981]" />
+                            <span className="size-2 rounded-full bg-success" />
                             WO Selesai
                         </span>
                     </div>
@@ -319,7 +319,7 @@ export function OperationalTrendChart({
                     <p className="text-[11px] font-medium text-ink-muted">
                         Total WO Selesai
                     </p>
-                    <p className="mt-0.5 font-mono text-lg font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                    <p className="mt-0.5 font-sans text-lg font-semibold text-success tabular-nums">
                         {trend.summary.totalResolved}
                     </p>
                 </div>
@@ -378,12 +378,12 @@ export function OperationalTrendChart({
                         >
                             <stop
                                 offset="0%"
-                                stopColor="#2563EB"
-                                stopOpacity="0.14"
+                                stopColor="var(--chart-1)"
+                                stopOpacity="0.16"
                             />
                             <stop
                                 offset="100%"
-                                stopColor="#2563EB"
+                                stopColor="var(--chart-1)"
                                 stopOpacity="0.0"
                             />
                         </linearGradient>
@@ -396,12 +396,12 @@ export function OperationalTrendChart({
                         >
                             <stop
                                 offset="0%"
-                                stopColor="#10B981"
-                                stopOpacity="0.14"
+                                stopColor="var(--chart-3)"
+                                stopOpacity="0.16"
                             />
                             <stop
                                 offset="100%"
-                                stopColor="#10B981"
+                                stopColor="var(--chart-3)"
                                 stopOpacity="0.0"
                             />
                         </linearGradient>
@@ -418,7 +418,7 @@ export function OperationalTrendChart({
                                     y1={y}
                                     y2={y}
                                     stroke="currentColor"
-                                    className="text-slate-100 dark:text-slate-800"
+                                    className="text-border/60"
                                     strokeWidth={1}
                                 />
                                 <text
@@ -441,7 +441,7 @@ export function OperationalTrendChart({
                             width={slotW}
                             height={plotH}
                             rx={4}
-                            className="fill-slate-100/80 dark:fill-slate-800/50"
+                            className="fill-surface-raised"
                         />
                     )}
 
@@ -468,7 +468,7 @@ export function OperationalTrendChart({
                                         width={barW}
                                         height={openedH}
                                         rx={2.5}
-                                        className="fill-[#1E3A8A] transition-opacity dark:fill-[#60A5FA]"
+                                        className="fill-primary transition-opacity"
                                         opacity={
                                             activeIdx === null ||
                                             activeIdx === i
@@ -482,7 +482,7 @@ export function OperationalTrendChart({
                                         width={barW}
                                         height={resolvedH}
                                         rx={2.5}
-                                        className="fill-[#10B981] transition-opacity"
+                                        className="fill-success transition-opacity"
                                         opacity={
                                             activeIdx === null ||
                                             activeIdx === i
@@ -513,8 +513,7 @@ export function OperationalTrendChart({
                                 <path
                                     d={openedLine}
                                     fill="none"
-                                    stroke="#1E3A8A"
-                                    className="dark:stroke-[#60A5FA]"
+                                    stroke="var(--chart-1)"
                                     strokeWidth={2}
                                     strokeLinecap="round"
                                 />
@@ -523,7 +522,7 @@ export function OperationalTrendChart({
                                 <path
                                     d={resolvedLine}
                                     fill="none"
-                                    stroke="#10B981"
+                                    stroke="var(--chart-3)"
                                     strokeWidth={2}
                                     strokeLinecap="round"
                                 />
@@ -535,7 +534,7 @@ export function OperationalTrendChart({
                                     x2={activeCenterX}
                                     y1={pad.top}
                                     y2={baselineY}
-                                    stroke="#94A3B8"
+                                    stroke="var(--border-strong)"
                                     strokeDasharray="3 3"
                                     strokeWidth={1}
                                 />
@@ -558,7 +557,7 @@ export function OperationalTrendChart({
                                                       ? 3
                                                       : 2.2
                                             }
-                                            className="fill-[#1E3A8A] stroke-card dark:fill-[#60A5FA]"
+                                            className="fill-primary stroke-card"
                                             strokeWidth={2}
                                         />
                                         <circle
@@ -571,7 +570,7 @@ export function OperationalTrendChart({
                                                       ? 3
                                                       : 2.2
                                             }
-                                            className="fill-[#10B981] stroke-card"
+                                            className="fill-success stroke-card"
                                             strokeWidth={2}
                                         />
                                     </g>
@@ -635,7 +634,7 @@ export function OperationalTrendChart({
                         <div className="mt-1.5 space-y-1">
                             <div className="flex items-center justify-between gap-4">
                                 <span className="inline-flex items-center gap-1.5 text-ink-muted">
-                                    <span className="size-2 rounded-full bg-[#1E3A8A] dark:bg-[#60A5FA]" />
+                                    <span className="size-2 rounded-full bg-primary" />
                                     WO Masuk
                                 </span>
                                 <span className="font-mono font-semibold text-ink tabular-nums">
@@ -644,10 +643,10 @@ export function OperationalTrendChart({
                             </div>
                             <div className="flex items-center justify-between gap-4">
                                 <span className="inline-flex items-center gap-1.5 text-ink-muted">
-                                    <span className="size-2 rounded-full bg-[#10B981]" />
+                                    <span className="size-2 rounded-full bg-success" />
                                     WO Selesai
                                 </span>
-                                <span className="font-mono font-semibold text-emerald-700 tabular-nums dark:text-emerald-400">
+                                <span className="font-mono font-semibold text-success tabular-nums">
                                     {activePoint.resolved}
                                 </span>
                             </div>

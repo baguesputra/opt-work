@@ -27,6 +27,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import WorkOrderController from '@/actions/App/Http/Controllers/WorkOrderController';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -1298,23 +1299,19 @@ export default function CreateWorkOrder({
 
                                 {allowsScheduling ? (
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                        <div className="relative min-w-[148px] flex-1">
-                                            <Calendar
-                                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                                aria-hidden="true"
-                                            />
-                                            <Input
+                                        <div className="min-w-[165px] flex-1">
+                                            <DatePicker
                                                 id="requested_schedule_date"
-                                                type="date"
                                                 min={todayDate}
                                                 value={form.data.requested_schedule_date}
-                                                onChange={(e) =>
+                                                onChange={(nextDate) =>
                                                     form.setData(
                                                         'requested_schedule_date',
-                                                        e.target.value,
+                                                        nextDate,
                                                     )
                                                 }
-                                                className="pl-8"
+                                                clearable
+                                                placeholder="Pilih jadwal"
                                                 aria-invalid={Boolean(
                                                     form.errors.requested_schedule_date,
                                                 )}

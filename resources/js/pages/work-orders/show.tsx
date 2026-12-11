@@ -37,6 +37,7 @@ import {
 import { CategoryBadge } from '@/components/category-badge';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { EmployeeAvatar } from '@/components/employees/employee-display';
+import { DatePicker } from '@/components/ui/date-picker';
 import { LiveTimer } from '@/components/live-timer';
 import {
     StatusBadge,
@@ -1354,7 +1355,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                         </h2>
                                     </div>
                                     {workOrder.hod_action !== null && (
-                                        <span className="inline-flex items-center gap-1 rounded-sm border border-blue-200 bg-info-subtle px-2 py-0.5 text-[11px] font-semibold text-info dark:border-blue-500/30">
+                                        <span className="inline-flex items-center gap-1 rounded-sm border border-info/25 bg-info-subtle px-2 py-0.5 text-[11px] font-semibold text-info">
                                             {workOrder.hod_action === 'schedule' ? (
                                                 <>
                                                     <CalendarRange
@@ -1756,7 +1757,7 @@ export default function ShowWorkOrder(props: PageProps) {
                     </div>
 
                     {/* RIGHT STICKY RAIL (5/12): Role-based Action Panels & SLA Control */}
-                    <aside className="min-w-0 space-y-4 lg:sticky lg:top-28 lg:col-span-5">
+                    <aside className="min-w-0 space-y-4 lg:sticky lg:top-6 lg:col-span-5">
                         {props.is_assignee && (
                             <MyAssignmentPanel
                                 workOrderId={workOrder.id}
@@ -2071,9 +2072,8 @@ function ReviewPanel({
                     <Label htmlFor="scheduled_date" className="text-xs">
                         Tanggal Jadwal
                     </Label>
-                    <Input
+                    <DatePicker
                         id="scheduled_date"
-                        type="date"
                         min={(() => {
                             const d = new Date();
                             const y = d.getFullYear();
@@ -2082,8 +2082,8 @@ function ReviewPanel({
                             return `${y}-${m}-${day}`;
                         })()}
                         value={form.data.scheduled_date}
-                        onChange={(event) =>
-                            form.setData('scheduled_date', event.target.value)
+                        onChange={(nextDate) =>
+                            form.setData('scheduled_date', nextDate)
                         }
                         aria-invalid={Boolean(form.errors.scheduled_date)}
                     />
@@ -2851,16 +2851,13 @@ function PlanningPanel({
                         <Label htmlFor="tgl_jadwal" className="text-xs">
                             Tanggal Jadwal
                         </Label>
-                        <Input
+                        <DatePicker
                             id="tgl_jadwal"
-                            type="date"
                             value={updateForm.data.tgl_jadwal}
-                            onChange={(event) =>
-                                updateForm.setData(
-                                    'tgl_jadwal',
-                                    event.target.value,
-                                )
+                            onChange={(nextDate) =>
+                                updateForm.setData('tgl_jadwal', nextDate)
                             }
+                            clearable
                             disabled={!canUpdate}
                         />
                     </div>
