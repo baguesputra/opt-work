@@ -1301,14 +1301,14 @@ export default function Roles({
                 {/* 4-cell Enterprise Stat Strip */}
                 <section
                     aria-label="Ringkasan peran dan izin"
-                    className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-card sm:grid-cols-4"
+                    className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-4"
                 >
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Total Peran
                         </p>
-                        <div className="mt-1 flex items-baseline gap-2">
-                            <span className="text-xl font-bold text-ink tabular-nums">
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                            <span className="font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                                 {stats?.totalRoles ?? roles.total}
                             </span>
                             <span className="text-[11px] text-ink-subtle">
@@ -1319,11 +1319,11 @@ export default function Roles({
                     </div>
 
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Izin Tersedia
                         </p>
-                        <div className="mt-1 flex items-baseline gap-2">
-                            <span className="text-xl font-bold text-ink tabular-nums">
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                            <span className="font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                                 {totalCatalogPermissions}
                             </span>
                             <span className="text-[11px] text-ink-subtle">
@@ -1333,11 +1333,11 @@ export default function Roles({
                     </div>
 
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Modul Terdaftar
                         </p>
-                        <div className="mt-1 flex items-baseline gap-2">
-                            <span className="text-xl font-bold text-ink tabular-nums">
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                            <span className="font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                                 {stats?.totalGroups ?? permissionGroups.length}
                             </span>
                             <span className="text-[11px] text-ink-subtle">
@@ -1347,11 +1347,11 @@ export default function Roles({
                     </div>
 
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Pengguna Memiliki Peran
                         </p>
-                        <div className="mt-1 flex items-baseline gap-2">
-                            <span className="text-xl font-bold text-ink tabular-nums">
+                        <div className="mt-1.5 flex items-baseline gap-2">
+                            <span className="font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                                 {stats?.assignedUsers ?? 0}
                             </span>
                             <span className="text-[11px] text-ink-subtle">
@@ -1364,7 +1364,7 @@ export default function Roles({
                 {/* Roles Directory Table Card */}
                 <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
                     {/* Search & Filter Bar */}
-                    <div className="flex flex-col gap-3 border-b border-border px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-col gap-3 border-b border-border bg-surface-raised/60 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
                         <div className="relative w-full sm:max-w-xs">
                             <Search
                                 aria-hidden

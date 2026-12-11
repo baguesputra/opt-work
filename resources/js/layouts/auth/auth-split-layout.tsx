@@ -21,7 +21,7 @@ function BrandWordmark({ dark = false }: { dark?: boolean }) {
     return (
         <div className="flex items-center gap-3">
             <img
-                src="/images/logo_custom.png"
+                src="/images/ikon.png"
                 alt="Opti Works"
                 className={
                     dark
@@ -33,7 +33,7 @@ function BrandWordmark({ dark = false }: { dark?: boolean }) {
                 <span
                     className={
                         dark
-                            ? 'block text-[10px] font-semibold tracking-[0.16em] text-slate-400 uppercase'
+                            ? 'block text-[10px] font-semibold tracking-[0.16em] text-white/65 uppercase'
                             : 'block text-[10px] font-semibold tracking-[0.16em] text-ink-subtle uppercase'
                     }
                 >
@@ -56,7 +56,7 @@ function BrandWordmark({ dark = false }: { dark?: boolean }) {
 /**
  * Auth chrome for guest screens (`auth/*` and `saml/*`).
  *
- * Single-level Enterprise Corporate split screen: dark navy identity panel on
+ * Single-level Enterprise Corporate split screen: deep executive pine-teal identity panel on
  * desktop left, focused form/status pane on the right.
  */
 export default function AuthSplitLayout({ children }: AuthLayoutProps) {
@@ -65,7 +65,7 @@ export default function AuthSplitLayout({ children }: AuthLayoutProps) {
             {/* Left Column: Corporate Identity Panel (Desktop) */}
             <aside
                 aria-label="Tentang Opti Works"
-                className="relative hidden flex-col justify-between overflow-hidden bg-[#0F172A] px-12 py-12 text-white lg:flex xl:px-16"
+                className="relative hidden flex-col justify-between overflow-hidden bg-linear-to-b from-[#0F4C3A] via-[#0D3B2E] to-[#092B21] px-12 py-12 text-white lg:flex xl:px-16"
             >
                 <div
                     aria-hidden="true"
@@ -87,15 +87,15 @@ export default function AuthSplitLayout({ children }: AuthLayoutProps) {
                 </div>
 
                 <div className="relative z-10 max-w-lg">
-                    <span className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-slate-300 uppercase">
-                        <span className="size-1.5 rounded-full bg-[#3B82F6]" />
+                    <span className="inline-flex items-center gap-2 rounded-md border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold tracking-wider text-white/80 uppercase">
+                        <span className="size-1.5 rounded-full bg-[#F5B749]" />
                         Portal Operasional Internal
                     </span>
 
                     <h2 className="mt-6 text-3xl leading-tight font-bold tracking-tight text-white xl:text-4xl">
                         Manajemen Work Order &amp; Aktivitas Harian Terpadu.
                     </h2>
-                    <p className="mt-3 text-sm leading-relaxed text-slate-300">
+                    <p className="mt-3 text-sm leading-relaxed text-white/75">
                         Menghubungkan permintaan kerja antar departemen, pemantauan
                         jadwal, verifikasi hasil lapangan, hingga arsip kinerja unit
                         bisnis secara akuntabel.
@@ -107,7 +107,7 @@ export default function AuthSplitLayout({ children }: AuthLayoutProps) {
                                 <p className="text-sm font-semibold text-white">
                                     {item.title}
                                 </p>
-                                <p className="mt-1 text-xs leading-relaxed text-slate-400">
+                                <p className="mt-1 text-xs leading-relaxed text-white/65">
                                     {item.desc}
                                 </p>
                             </li>
@@ -115,9 +115,9 @@ export default function AuthSplitLayout({ children }: AuthLayoutProps) {
                     </ul>
                 </div>
 
-                <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-5 text-xs text-slate-400">
+                <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-5 text-xs text-white/60">
                     <span>PT Tata Optima Property · Enterprise WIS</span>
-                    <span className="font-mono text-[11px] text-slate-500">
+                    <span className="font-mono text-[11px] text-white/45">
                         SAML 2.0 · OptiGate Ready
                     </span>
                 </div>
@@ -128,7 +128,7 @@ export default function AuthSplitLayout({ children }: AuthLayoutProps) {
                 <div className="mx-auto w-full max-w-sm">
                     <Link
                         href={home()}
-                        className="mb-8 inline-flex items-center rounded-lg focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none lg:hidden"
+                        className="mb-8 inline-flex items-center rounded-lg focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none lg:hidden"
                     >
                         <BrandWordmark />
                     </Link>

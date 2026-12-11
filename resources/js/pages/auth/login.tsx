@@ -65,7 +65,7 @@ export default function Login({
                 {authMode === 'sso' && isLocalBypass && (
                     <div
                         role="status"
-                        className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-amber-200 bg-warning-subtle px-2.5 py-1 text-[11px] font-medium text-warning"
+                        className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-warning/25 bg-warning-subtle px-2.5 py-1 text-[11px] font-medium text-warning"
                     >
                         <KeyRound className="size-3.5" aria-hidden="true" />
                         Mode login lokal darurat
@@ -75,7 +75,7 @@ export default function Login({
                 {status && (
                     <div
                         role="status"
-                        className="mt-5 flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-success-subtle px-3.5 py-2.5 text-xs font-medium text-success"
+                        className="mt-5 flex items-start gap-2.5 rounded-lg border border-success/25 bg-success-subtle px-3.5 py-2.5 text-xs font-medium text-success"
                     >
                         <CheckCircle2
                             className="mt-0.5 size-4 shrink-0"
@@ -88,7 +88,7 @@ export default function Login({
                 {topError && (
                     <div
                         role="alert"
-                        className="mt-5 flex items-start gap-2.5 rounded-lg border border-red-200 bg-danger-subtle px-3.5 py-2.5 text-xs font-medium text-danger"
+                        className="mt-5 flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-subtle px-3.5 py-2.5 text-xs font-medium text-danger"
                     >
                         <AlertCircle
                             className="mt-0.5 size-4 shrink-0"
@@ -101,7 +101,7 @@ export default function Login({
                 {ssoEnabled && (
                     <a
                         href={samlRedirectUrl}
-                        className="mt-6 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-[#1E3A8A] px-4 text-sm font-semibold text-white shadow-2xs transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none"
+                        className="mt-6 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-2xs transition-colors duration-150 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
                     >
                         <ShieldCheck className="size-4" aria-hidden="true" />
                         <span>Masuk dengan SSO OptiGate</span>
@@ -122,7 +122,7 @@ export default function Login({
                 {!ssoEnabled && !allowLocalLogin && (
                     <div
                         role="status"
-                        className="mt-6 rounded-lg border border-amber-200 bg-warning-subtle px-3.5 py-3 text-xs text-warning"
+                        className="mt-6 rounded-lg border border-warning/25 bg-warning-subtle px-3.5 py-3 text-xs text-warning"
                     >
                         Login lokal dan SSO sedang dinonaktifkan. Hubungi
                         administrator sistem.
@@ -181,7 +181,7 @@ export default function Login({
                                             ? 'Sembunyikan kata sandi'
                                             : 'Tampilkan kata sandi'
                                     }
-                                    className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-1 text-ink-subtle transition-colors hover:bg-slate-100 hover:text-ink dark:hover:bg-slate-800"
+                                    className="absolute top-1/2 right-2 -translate-y-1/2 cursor-pointer rounded p-1 text-ink-subtle transition-colors hover:bg-accent hover:text-ink"
                                 >
                                     {showPassword ? (
                                         <EyeOff className="size-4" aria-hidden="true" />

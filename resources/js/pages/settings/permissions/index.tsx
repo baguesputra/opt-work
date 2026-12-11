@@ -665,37 +665,37 @@ export default function Permissions({
                 {/* 4-Cell Stat Strip */}
                 <section
                     aria-label="Ringkasan katalog izin"
-                    className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-card sm:grid-cols-4"
+                    className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-4"
                 >
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Total Izin
                         </p>
-                        <p className="mt-1 text-xl font-bold text-ink tabular-nums">
+                        <p className="mt-1.5 font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                             {stats?.total ?? permissions.total}
                         </p>
                     </div>
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Grup Modul
                         </p>
-                        <p className="mt-1 text-xl font-bold text-ink tabular-nums">
+                        <p className="mt-1.5 font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                             {stats?.groups ?? groups.length}
                         </p>
                     </div>
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Dipakai Peran
                         </p>
-                        <p className="mt-1 text-xl font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
+                        <p className="mt-1.5 font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-success tabular-nums">
                             {stats?.used ?? 0}
                         </p>
                     </div>
                     <div className="bg-card px-4 py-3.5">
-                        <p className="text-[11px] font-medium text-ink-muted">
+                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             Belum Terpakai
                         </p>
-                        <p className="mt-1 text-xl font-bold text-ink-muted tabular-nums">
+                        <p className="mt-1.5 font-sans text-[24px] leading-none font-bold tracking-[-0.02em] text-ink-muted tabular-nums">
                             {stats?.unused ?? 0}
                         </p>
                     </div>

@@ -191,7 +191,7 @@ export default function WhatsApp({ configured, session }: Props) {
                 <div className="rounded-xl border border-border bg-card p-6 shadow-card">
                     <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
                         <div className="flex items-center gap-4">
-                            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand-soft text-brand">
+                            <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/8 text-primary">
                                 <Icon
                                     aria-hidden="true"
                                     className={`size-6 ${session?.status === 'starting' ? 'animate-spin' : ''}`}
@@ -229,7 +229,7 @@ export default function WhatsApp({ configured, session }: Props) {
                             className="h-2 w-full overflow-hidden rounded-full bg-surface-sunken"
                         >
                             <div
-                                className="h-full rounded-full bg-[#2563EB] transition-[width] duration-300"
+                                className="h-full rounded-full bg-primary transition-[width] duration-300"
                                 style={{ width: `${progress}%` }}
                             />
                         </div>
@@ -240,7 +240,7 @@ export default function WhatsApp({ configured, session }: Props) {
                                     key={step.label}
                                     className={`rounded-lg border p-3 ${
                                         step.done
-                                            ? 'border-emerald-200 bg-success-subtle/60 dark:border-emerald-500/30'
+                                            ? 'border-success/25 bg-success-subtle/60'
                                             : 'border-border bg-surface-raised'
                                     }`}
                                 >
@@ -249,7 +249,7 @@ export default function WhatsApp({ configured, session }: Props) {
                                             aria-hidden="true"
                                             className={`flex size-6 items-center justify-center rounded-md text-xs font-bold ${
                                                 step.done
-                                                    ? 'bg-emerald-600 text-white'
+                                                    ? 'bg-success text-white'
                                                     : 'border border-border bg-card text-ink-muted'
                                             }`}
                                         >

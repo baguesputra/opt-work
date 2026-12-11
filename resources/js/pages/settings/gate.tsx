@@ -202,11 +202,11 @@ export default function GateSettingsPage({
                             {!gateStatus.adaToken ? (
                                 <Badge variant="destructive">Token belum diatur</Badge>
                             ) : gateStatus.terhubung ? (
-                                <Badge className="border-emerald-200 bg-success-subtle text-success hover:bg-success-subtle">
+                                <Badge className="border-success/25 bg-success-subtle text-success hover:bg-success-subtle">
                                     API Terhubung
                                 </Badge>
                             ) : (
-                                <Badge className="border-amber-200 bg-warning-subtle text-warning hover:bg-warning-subtle">
+                                <Badge className="border-warning/25 bg-warning-subtle text-warning hover:bg-warning-subtle">
                                     API Tidak Terjangkau
                                 </Badge>
                             )}
@@ -214,7 +214,7 @@ export default function GateSettingsPage({
                                 variant="outline"
                                 className={cn(
                                     samlStatus.enabled
-                                        ? 'border-blue-200 bg-info-subtle text-info'
+                                        ? 'border-info/25 bg-info-subtle text-info'
                                         : 'text-ink-muted',
                                 )}
                             >
@@ -235,7 +235,7 @@ export default function GateSettingsPage({
                             className={cn(
                                 'inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1',
                                 gateStatus.pacuEnabled
-                                    ? 'border-blue-200 bg-info-subtle text-info'
+                                    ? 'border-info/25 bg-info-subtle text-info'
                                     : 'border-border bg-surface-raised text-ink-muted',
                             )}
                         >
@@ -250,7 +250,7 @@ export default function GateSettingsPage({
                 {flash?.success && (
                     <div
                         role="status"
-                        className="flex items-start gap-2.5 rounded-lg border border-emerald-200 bg-success-subtle px-4 py-3 text-xs font-medium text-success"
+                        className="flex items-start gap-2.5 rounded-lg border border-success/25 bg-success-subtle px-4 py-3 text-xs font-medium text-success"
                     >
                         <CheckCircle2 className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                         <span>{flash.success}</span>
@@ -260,51 +260,51 @@ export default function GateSettingsPage({
                 {(flash?.error || errors.gate) && (
                     <div
                         role="alert"
-                        className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-danger-subtle px-4 py-3 text-xs font-medium text-danger"
+                        className="flex items-start gap-2.5 rounded-lg border border-danger/25 bg-danger-subtle px-4 py-3 text-xs font-medium text-danger"
                     >
                         <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                         <span>{flash?.error || errors.gate}</span>
                     </div>
                 )}
 
-                {/* 4 Stat Tiles */}
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-                        <div className="flex items-center justify-between text-xs text-ink-muted">
+                {/* 4-Cell Procore KPI Strip */}
+                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-4">
+                    <div className="bg-card px-4 py-3.5">
+                        <div className="flex items-center justify-between text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             <span>Cabang Tertaut</span>
-                            <Building2 className="size-4 text-ink-subtle" aria-hidden="true" />
+                            <Building2 className="size-3.5 text-ink-subtle" aria-hidden="true" />
                         </div>
-                        <p className="mt-2 font-mono text-xl font-bold text-ink tabular-nums">
+                        <p className="mt-1.5 font-sans text-[22px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                             {summary.tenantsLinked}/{summary.tenants}
                         </p>
                     </div>
 
-                    <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-                        <div className="flex items-center justify-between text-xs text-ink-muted">
+                    <div className="bg-card px-4 py-3.5">
+                        <div className="flex items-center justify-between text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             <span>Dept · Div · Jabatan</span>
-                            <Database className="size-4 text-ink-subtle" aria-hidden="true" />
+                            <Database className="size-3.5 text-ink-subtle" aria-hidden="true" />
                         </div>
-                        <p className="mt-2 font-mono text-xl font-bold text-ink tabular-nums">
+                        <p className="mt-1.5 font-sans text-[22px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                             {summary.departments} · {summary.divisions} · {summary.positions}
                         </p>
                     </div>
 
-                    <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-                        <div className="flex items-center justify-between text-xs text-ink-muted">
+                    <div className="bg-card px-4 py-3.5">
+                        <div className="flex items-center justify-between text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             <span>Karyawan Aktif</span>
-                            <Users className="size-4 text-ink-subtle" aria-hidden="true" />
+                            <Users className="size-3.5 text-ink-subtle" aria-hidden="true" />
                         </div>
-                        <p className="mt-2 font-mono text-xl font-bold text-ink tabular-nums">
+                        <p className="mt-1.5 font-sans text-[22px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                             {summary.employeesActive}/{summary.employees}
                         </p>
                     </div>
 
-                    <div className="rounded-xl border border-border bg-card p-4 shadow-card">
-                        <div className="flex items-center justify-between text-xs text-ink-muted">
+                    <div className="bg-card px-4 py-3.5">
+                        <div className="flex items-center justify-between text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
                             <span>Akun SSO Login</span>
-                            <ShieldCheck className="size-4 text-ink-subtle" aria-hidden="true" />
+                            <ShieldCheck className="size-3.5 text-ink-subtle" aria-hidden="true" />
                         </div>
-                        <p className="mt-2 font-mono text-xl font-bold text-ink tabular-nums">
+                        <p className="mt-1.5 font-sans text-[22px] leading-none font-bold tracking-[-0.02em] text-ink tabular-nums">
                             {summary.usersSso}/{summary.users}
                         </p>
                     </div>
@@ -427,7 +427,7 @@ export default function GateSettingsPage({
                                     variant="outline"
                                     className={
                                         scheduleForm.data.schedule_enabled
-                                            ? 'border-emerald-200 bg-success-subtle text-success'
+                                            ? 'border-success/25 bg-success-subtle text-success'
                                             : 'text-ink-muted'
                                     }
                                 >
@@ -580,7 +580,7 @@ export default function GateSettingsPage({
                                                 </p>
                                             </div>
                                             {c.tenant_name ? (
-                                                <Badge className="shrink-0 border-emerald-200 bg-success-subtle text-success hover:bg-success-subtle">
+                                                <Badge className="shrink-0 border-success/25 bg-success-subtle text-success hover:bg-success-subtle">
                                                     {c.tenant_code?.toUpperCase()}
                                                 </Badge>
                                             ) : (
@@ -666,7 +666,7 @@ export default function GateSettingsPage({
                     </div>
 
                     {/* Right Sticky Column: Sync History */}
-                    <aside className="min-w-0 xl:sticky xl:top-28">
+                    <aside className="min-w-0 xl:sticky xl:top-6">
                         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
                             <div className="flex items-center justify-between border-b border-border px-4 py-3">
                                 <h3 className="text-sm font-semibold text-ink">
@@ -707,8 +707,8 @@ export default function GateSettingsPage({
                                                     className={cn(
                                                         'shrink-0 text-[10px]',
                                                         item.count_gagal > 0
-                                                            ? 'border-amber-200 bg-warning-subtle text-warning'
-                                                            : 'border-emerald-200 bg-success-subtle text-success',
+                                                            ? 'border-warning/25 bg-warning-subtle text-warning'
+                                                            : 'border-success/25 bg-success-subtle text-success',
                                                     )}
                                                 >
                                                     {item.count_gagal > 0

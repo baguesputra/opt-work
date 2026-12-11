@@ -95,7 +95,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
 
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:gap-7">
                 {/* Sticky Enterprise Settings Rail */}
-                <aside className="self-start lg:sticky lg:top-28">
+                <aside className="self-start lg:sticky lg:top-6">
                     <nav
                         aria-label="Navigasi pengaturan sistem"
                         className="space-y-3 rounded-xl border border-border bg-card p-2.5 shadow-card"
@@ -117,9 +117,9 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                                                 item.isActive ? 'page' : undefined
                                             }
                                             className={cn(
-                                                'group flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none',
+                                                'group flex items-start gap-3 rounded-lg px-2.5 py-2.5 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
                                                 item.isActive
-                                                    ? 'bg-brand-soft/80 font-semibold text-brand ring-1 ring-brand/15'
+                                                    ? 'bg-primary/8 font-semibold text-primary ring-1 ring-primary/20'
                                                     : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
                                             )}
                                         >
@@ -128,7 +128,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                                                 className={cn(
                                                     'mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg border transition-colors',
                                                     item.isActive
-                                                        ? 'border-brand/20 bg-card text-brand shadow-2xs'
+                                                        ? 'border-primary/25 bg-card text-primary shadow-2xs'
                                                         : 'border-border bg-surface-raised text-ink-muted group-hover:border-border-strong group-hover:text-ink',
                                                 )}
                                             >

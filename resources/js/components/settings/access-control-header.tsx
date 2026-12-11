@@ -31,7 +31,7 @@ export function AccessControlHeader({ activeTab, action }: Props) {
                 <div className="flex min-w-0 items-center gap-3.5">
                     <span
                         aria-hidden="true"
-                        className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-brand/20 bg-brand-soft text-brand"
+                        className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-primary/20 bg-primary/8 text-primary"
                     >
                         {activeTab === 'roles' ? (
                             <ShieldCheck className="size-5" />
@@ -60,9 +60,9 @@ export function AccessControlHeader({ activeTab, action }: Props) {
                         preserveScroll
                         aria-current={activeTab === 'roles' ? 'page' : undefined}
                         className={cn(
-                            'relative inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none',
+                            'relative inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
                             activeTab === 'roles'
-                                ? 'border-brand font-semibold text-brand'
+                                ? 'border-primary font-semibold text-primary'
                                 : 'border-transparent text-ink-muted hover:text-ink',
                         )}
                     >
@@ -79,9 +79,9 @@ export function AccessControlHeader({ activeTab, action }: Props) {
                             activeTab === 'permissions' ? 'page' : undefined
                         }
                         className={cn(
-                            'relative inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none',
+                            'relative inline-flex items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
                             activeTab === 'permissions'
-                                ? 'border-brand font-semibold text-brand'
+                                ? 'border-primary font-semibold text-primary'
                                 : 'border-transparent text-ink-muted hover:text-ink',
                         )}
                     >

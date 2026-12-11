@@ -126,7 +126,7 @@ export default function Profile({
                                     <h1 className="truncate text-lg font-bold tracking-tight text-ink">
                                         {user?.name}
                                     </h1>
-                                    <span className="inline-flex items-center rounded-md border border-brand/20 bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand">
+                                    <span className="inline-flex items-center rounded-md border border-primary/20 bg-primary/8 px-2 py-0.5 text-[11px] font-semibold text-primary">
                                         {primaryRoleLabel}
                                     </span>
                                 </div>
@@ -168,11 +168,11 @@ export default function Profile({
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2.5 py-1 text-[11px] font-medium text-ink-muted">
                                 <KeyRound
                                     aria-hidden="true"
-                                    className="size-3 text-brand"
+                                    className="size-3 text-primary"
                                 />
                                 {meta.isSso ? 'SSO OptiGate' : 'Akun Lokal'}
                             </span>
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-success-subtle px-2.5 py-1 text-[11px] font-semibold text-success dark:border-emerald-500/30">
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-success/25 bg-success-subtle px-2.5 py-1 text-[11px] font-semibold text-success">
                                 <span
                                     aria-hidden="true"
                                     className="size-1.5 rounded-full bg-success"
@@ -193,7 +193,7 @@ export default function Profile({
                         <div className="flex items-start gap-3 border-b border-border/70 pb-4">
                             <span
                                 aria-hidden="true"
-                                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-brand/20 bg-brand-soft text-brand"
+                                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/8 text-primary"
                             >
                                 <UserIcon className="size-4" />
                             </span>
@@ -302,7 +302,7 @@ export default function Profile({
                         <div className="flex items-start gap-3 border-b border-border/70 pb-4">
                             <span
                                 aria-hidden="true"
-                                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-brand/20 bg-brand-soft text-brand"
+                                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/8 text-primary"
                             >
                                 <ShieldCheck className="size-4" />
                             </span>
@@ -442,7 +442,7 @@ export default function Profile({
                     <div className="flex items-start gap-3">
                         <span
                             aria-hidden="true"
-                            className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-brand/20 bg-brand-soft text-brand"
+                            className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/8 text-primary"
                         >
                             <Palette className="size-4" />
                         </span>
@@ -475,7 +475,7 @@ export default function Profile({
                                         updateAppearance(option.value)
                                     }
                                     className={cn(
-                                        'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition-all focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none',
+                                        'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs transition-all focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none',
                                         active
                                             ? 'bg-card font-semibold text-ink shadow-2xs ring-1 ring-border/70'
                                             : 'font-medium text-ink-muted hover:text-ink',
@@ -486,7 +486,7 @@ export default function Profile({
                                         className={cn(
                                             'size-3.5',
                                             active
-                                                ? 'text-brand'
+                                                ? 'text-primary'
                                                 : 'text-ink-subtle',
                                         )}
                                     />
