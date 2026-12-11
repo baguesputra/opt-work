@@ -1,15 +1,14 @@
 import { AppTopNavbar } from '@/components/app-top-navbar';
 import { BottomNav } from '@/components/bottom-nav';
-import { Breadcrumbs } from '@/components/breadcrumbs';
 import { PageHeader } from '@/components/page-header';
 import type { AppLayoutProps } from '@/types';
 
 /**
- * Enterprise WIS Global Shell — 2-Tier Top Navigation Bar (NO Sidebar).
+ * Enterprise WIS Global Shell — Procore Heavy-Ops Pilot.
  *
- * Maximizes 100% horizontal viewport real estate for data-dense Work Order tables,
- * live operational feeds, and analytics while preserving PageHeader & Breadcrumbs
- * on sub-pages and mobile BottomNav on phones (<768px).
+ * Maximizes 100% horizontal viewport real estate with a dark #0F172A command bar,
+ * crisp white module tabs, compact white PageHeader sub-band inside an independent
+ * desktop `<main scroll-region>` over cool #F3F4F6 canvas, and BottomNav on phones (<768px).
  */
 export default function AppTopNavLayout({
     children,
@@ -19,30 +18,33 @@ export default function AppTopNavLayout({
     greeting,
     actions,
 }: AppLayoutProps) {
-    const hasHeading = Boolean(title || description || greeting || actions);
-    const showBreadcrumbs = breadcrumbs.length > 1;
+    const hasHeaderBand = Boolean(
+        title || description || greeting || actions || breadcrumbs.length > 0,
+    );
 
     return (
-        <div className="flex min-h-svh w-full flex-col bg-background text-foreground">
+        <div className="flex min-h-svh w-full flex-col bg-background text-foreground md:h-dvh md:overflow-hidden">
             <AppTopNavbar />
 
-            <main className="flex w-full flex-1 flex-col px-4 pt-5 pb-24 sm:px-6 sm:pt-6 lg:px-8 lg:pb-12">
-                <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col gap-5">
-                    {showBreadcrumbs && (
-                        <div className="-mb-2">
-                            <Breadcrumbs breadcrumbs={breadcrumbs} />
+            <main
+                scroll-region=""
+                className="flex w-full flex-1 flex-col md:min-h-0 md:overflow-y-auto md:scroll-pt-6 md:[scrollbar-gutter:stable]"
+            >
+                {hasHeaderBand && (
+                    <div className="w-full border-b border-border bg-card">
+                        <div className="mx-auto w-full max-w-[1600px] px-4 py-3.5 sm:px-6 lg:px-8">
+                            <PageHeader
+                                breadcrumbs={breadcrumbs}
+                                title={title}
+                                description={description}
+                                greeting={greeting}
+                                actions={actions}
+                            />
                         </div>
-                    )}
+                    </div>
+                )}
 
-                    {hasHeading && (
-                        <PageHeader
-                            title={title}
-                            description={description}
-                            greeting={greeting}
-                            actions={actions}
-                        />
-                    )}
-
+                <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:pb-12">
                     <div className="min-w-0 flex-1">{children}</div>
                 </div>
             </main>

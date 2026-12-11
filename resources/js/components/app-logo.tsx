@@ -59,7 +59,7 @@ export default function AppLogo({
                     <AppLogoIcon className="h-6.5 w-auto" />
                 </span>
             ) : (
-                <AppLogoIcon className="size-8 shrink-0 rounded-md dark:bg-white/95 dark:p-0.5" />
+                <AppLogoIcon className="h-7 w-auto shrink-0" />
             )}
             {!compact && (
                 <span className="flex min-w-0 flex-col leading-tight">
@@ -76,8 +76,8 @@ export default function AppLogo({
                                 <span
                                     className={
                                         onPanel
-                                            ? 'text-[#60A5FA]'
-                                            : 'text-[#1E3A8A] dark:text-[#60A5FA]'
+                                            ? 'font-normal text-slate-300'
+                                            : 'text-primary'
                                     }
                                 >
                                     {tail}
@@ -89,8 +89,8 @@ export default function AppLogo({
                                 className={cn(
                                     'shrink-0 rounded-md border px-1.5 py-0.5 text-[0.5625rem] leading-none font-semibold tracking-wide',
                                     onPanel
-                                        ? 'border-[#60A5FA]/30 bg-[#3B82F6]/20 text-[#93C5FD]'
-                                        : 'border-[#2563EB]/25 bg-[#EFF6FF] text-[#1E40AF] dark:bg-[#2563EB]/20 dark:text-[#93C5FD]',
+                                        ? 'border-brand/40 bg-brand/20 text-[#F5B749]'
+                                        : 'border-brand/25 bg-brand-soft text-brand-strong',
                                 )}
                             >
                                 {badge}

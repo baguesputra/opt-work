@@ -122,7 +122,7 @@ function TopNavLink({
                 'relative inline-flex h-11 shrink-0 items-center gap-1.5 px-2.5 text-[13px] whitespace-nowrap transition-colors duration-150',
                 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 rounded-md',
                 active
-                    ? 'font-medium text-[#1E3A8A] dark:text-brand-strong'
+                    ? 'font-semibold text-ink'
                     : 'font-normal text-ink-muted hover:text-ink',
             )}
         >
@@ -131,7 +131,7 @@ function TopNavLink({
                 aria-hidden="true"
                 className={cn(
                     'size-4 shrink-0 transition-colors duration-150',
-                    active ? 'text-brand' : 'text-slate-400',
+                    active ? 'text-brand' : 'text-ink-subtle',
                 )}
             />
             <span>{label}</span>
@@ -140,8 +140,8 @@ function TopNavLink({
                     className={cn(
                         'ml-0.5 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums',
                         active
-                            ? 'bg-brand-soft text-[#1E40AF] dark:bg-brand/25 dark:text-brand-strong'
-                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                            ? 'bg-brand-soft text-brand-strong'
+                            : 'bg-muted text-ink-muted',
                     )}
                 >
                     {badge > 999 ? '999+' : badge}
@@ -150,7 +150,7 @@ function TopNavLink({
             {active && (
                 <span
                     aria-hidden="true"
-                    className="absolute inset-x-1.5 bottom-0 h-[2px] rounded-t-full bg-brand"
+                    className="absolute inset-x-1 bottom-0 h-[2.5px] bg-brand"
                 />
             )}
         </Link>
@@ -214,9 +214,9 @@ function TopNavDropdown({
                     className={cn(
                         'group relative inline-flex h-11 shrink-0 cursor-pointer items-center gap-1.5 px-2.5 text-[13px] whitespace-nowrap transition-colors duration-150',
                         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 rounded-md',
-                        'data-[state=open]:bg-slate-100/70 data-[state=open]:text-ink dark:data-[state=open]:bg-slate-800/70',
+                        'data-[state=open]:bg-accent data-[state=open]:text-ink',
                         active
-                            ? 'font-medium text-[#1E3A8A] dark:text-brand-strong'
+                            ? 'font-semibold text-ink'
                             : 'font-normal text-ink-muted hover:text-ink',
                     )}
                 >
@@ -225,7 +225,7 @@ function TopNavDropdown({
                         aria-hidden="true"
                         className={cn(
                             'size-4 shrink-0 transition-colors duration-150',
-                            active ? 'text-brand' : 'text-slate-400 group-data-[state=open]:text-ink',
+                            active ? 'text-brand' : 'text-ink-subtle group-data-[state=open]:text-ink',
                         )}
                     />
                     <span>{label}</span>
@@ -235,13 +235,13 @@ function TopNavDropdown({
                         </span>
                     )}
                     <ChevronDown
-                        className="size-3.5 text-slate-400 transition-transform duration-150 group-data-[state=open]:rotate-180"
+                        className="size-3.5 text-ink-subtle transition-transform duration-150 group-data-[state=open]:rotate-180"
                         aria-hidden="true"
                     />
                     {active && (
                         <span
                             aria-hidden="true"
-                            className="absolute inset-x-1.5 bottom-0 h-[2px] rounded-t-full bg-brand"
+                            className="absolute inset-x-1 bottom-0 h-[2.5px] bg-brand"
                         />
                     )}
                 </button>
@@ -518,30 +518,33 @@ export function AppTopNavbar() {
 
     return (
         <>
-            <header className="sticky top-0 z-40 w-full border-b border-border bg-card">
-                {/* ── TIER 1: Brand + Primary CTAs + Global Search + Utilities ── */}
-                <div className="border-b border-border/60">
-                    <div className="mx-auto flex h-15 max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+            <header className="sticky top-0 z-40 w-full shrink-0 border-b border-border bg-card">
+                {/* ── TIER 1: NAV-B Clean White Monolith Command Bar ── */}
+                <div className="border-t-2 border-t-primary border-b border-b-border/80 bg-card text-ink">
+                    <div className="mx-auto flex h-12 max-w-[1600px] items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
                         {/* Left: Brand + Immediate Operational CTA Buttons */}
                         <div className="flex min-w-0 items-center gap-3 lg:gap-4">
                             <Link
                                 href={brandHref}
                                 prefetch
-                                className="flex shrink-0 items-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
+                                className="flex shrink-0 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
                             >
-                                <AppLogo subtitle="Work Information System" />
+                                <AppLogo
+                                    variant="surface"
+                                    subtitle="Work Information System"
+                                />
                             </Link>
 
                             {activeTenant &&
                                 (Boolean(can?.['work-order.create']) ||
                                     Boolean(dailyWorkQuickHref)) && (
-                                    <div className="hidden items-center gap-1.5 border-l border-border/70 pl-3 md:flex lg:pl-4">
+                                    <div className="hidden items-center gap-1.5 border-l border-border pl-3 md:flex lg:pl-4">
                                         {can?.['work-order.create'] && (
                                             <Link
                                                 href={workOrdersCreate({
                                                     tenant: activeTenant,
                                                 })}
-                                                className="inline-flex h-7.5 items-center gap-1 rounded-md bg-[#1E3A8A] px-2.5 text-xs font-medium text-white transition-colors duration-150 hover:bg-[#1D4ED8] focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:outline-none"
+                                                className="inline-flex h-7.5 items-center gap-1 rounded-md bg-primary px-2.5 text-xs font-semibold text-primary-foreground shadow-2xs transition-colors duration-150 hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:outline-none"
                                             >
                                                 <Plus
                                                     className="size-3 stroke-[2.25]"
@@ -554,7 +557,7 @@ export function AppTopNavbar() {
                                         {dailyWorkQuickHref && (
                                             <Link
                                                 href={dailyWorkQuickHref}
-                                                className="inline-flex h-7.5 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-ink transition-colors duration-150 hover:border-border-strong hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none dark:hover:bg-slate-800/60"
+                                                className="inline-flex h-7.5 items-center gap-1 rounded-md border border-border bg-card px-2.5 text-xs font-medium text-ink shadow-2xs transition-colors duration-150 hover:border-border-strong hover:bg-surface-raised focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
                                             >
                                                 <Plus
                                                     className="size-3 text-ink-muted"
@@ -574,21 +577,30 @@ export function AppTopNavbar() {
                                 type="button"
                                 onClick={() => setPaletteOpen(true)}
                                 aria-label="Buka pencarian cepat"
-                                className="group inline-flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-border bg-slate-50/70 px-3 text-xs text-ink-subtle transition-[color,background-color,border-color] duration-150 hover:border-border-strong hover:bg-card hover:text-ink focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none dark:bg-slate-900/50 lg:w-64 xl:w-72"
+                                className="group inline-flex h-7.5 cursor-pointer items-center gap-2 rounded-md border border-border bg-surface-raised px-2.5 text-xs text-ink-muted transition-[color,background-color,border-color] duration-150 hover:border-border-strong hover:bg-surface-sunken/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none lg:w-64 xl:w-72"
                             >
                                 <Search className="size-3.5 shrink-0 text-ink-subtle transition-colors duration-150 group-hover:text-ink-muted" />
                                 <span className="hidden flex-1 truncate text-left lg:inline">
                                     Cari work order, karyawan, lokasi...
                                 </span>
+                                <kbd className="hidden rounded border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] leading-none text-ink-subtle lg:inline">
+                                    ⌘K
+                                </kbd>
                             </button>
 
                             {/* Mobile compact branch switcher */}
                             <div className="md:hidden">
-                                <BranchSwitcher variant="compact" className="max-w-[140px]" />
+                                <BranchSwitcher
+                                    variant="compact"
+                                    className="max-w-[140px]"
+                                />
                             </div>
 
                             {/* Notifications Bell Popover */}
-                            <NotificationPopover />
+                            <NotificationPopover
+                                buttonClassName="size-8 rounded-md text-ink-muted hover:bg-accent hover:text-ink data-[state=open]:bg-accent"
+                                badgeRingClassName="ring-card"
+                            />
 
                             {/* Help / SLA Legend Popover */}
                             <DropdownMenu modal={false}>
@@ -596,9 +608,9 @@ export function AppTopNavbar() {
                                     <button
                                         type="button"
                                         aria-label="Panduan SLA & Pintasan"
-                                        className="hidden size-9 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors duration-150 hover:bg-slate-100 hover:text-ink data-[state=open]:bg-slate-100 data-[state=open]:text-ink focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none sm:inline-flex dark:hover:bg-slate-800 dark:data-[state=open]:bg-slate-800"
+                                        className="hidden size-8 cursor-pointer items-center justify-center rounded-md text-ink-muted transition-colors duration-150 hover:bg-accent hover:text-ink data-[state=open]:bg-accent data-[state=open]:text-ink focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none sm:inline-flex"
                                     >
-                                        <HelpCircle className="size-[18px]" aria-hidden="true" />
+                                        <HelpCircle className="size-[17px]" aria-hidden="true" />
                                     </button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent
@@ -646,14 +658,14 @@ export function AppTopNavbar() {
                                     <DropdownMenuTrigger asChild>
                                         <button
                                             type="button"
-                                            className="group flex cursor-pointer items-center gap-2.5 rounded-lg py-1 pr-2 pl-1.5 text-left transition-colors duration-150 hover:bg-slate-100 data-[state=open]:bg-slate-100 focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none dark:hover:bg-slate-800 dark:data-[state=open]:bg-slate-800"
+                                            className="group flex cursor-pointer items-center gap-2 rounded-md py-1 pr-2 pl-1.5 text-left transition-colors duration-150 hover:bg-accent data-[state=open]:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
                                         >
-                                            <Avatar className="size-8 border border-border">
+                                            <Avatar className="size-7.5 border border-border">
                                                 <AvatarImage
                                                     src={auth.user.avatar}
                                                     alt={auth.user.name}
                                                 />
-                                                <AvatarFallback className="bg-brand-deep text-xs font-semibold text-white">
+                                                <AvatarFallback className="bg-primary text-[11px] font-semibold text-primary-foreground">
                                                     {getInitials(auth.user.name)}
                                                 </AvatarFallback>
                                             </Avatar>

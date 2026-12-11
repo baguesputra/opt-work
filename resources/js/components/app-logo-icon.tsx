@@ -8,7 +8,7 @@ export default function AppLogoIcon({
 }: ImgHTMLAttributes<HTMLImageElement>) {
     return (
         <img
-            src="/images/logo_custom.png"
+            src="/images/ikon.png"
             alt={alt}
             className={cn('object-contain', className)}
             {...props}

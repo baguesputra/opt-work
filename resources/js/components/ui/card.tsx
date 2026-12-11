@@ -13,7 +13,7 @@ function Card({
       className={cn(
         "bg-card text-card-foreground border-border shadow-card flex flex-col gap-5 rounded-xl border py-5",
         interactive &&
-          "cursor-pointer transition-[border-color,background-color] duration-150 hover:border-border-strong hover:bg-slate-50/40 dark:hover:bg-slate-800/30",
+          "cursor-pointer transition-[border-color,background-color] duration-150 hover:border-border-strong hover:bg-surface-raised",
         className
       )}
       {...props}

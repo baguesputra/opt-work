@@ -86,7 +86,7 @@ const TabsList = React.forwardRef<HTMLDivElement, TabsListProps>(
                 aria-orientation={orientation}
                 aria-label={props["aria-label"]}
                 className={cn(
-                    "inline-flex h-10 items-center justify-center rounded-lg border border-border bg-surface-sunken p-1 text-ink-muted",
+                    "inline-flex h-9 items-center justify-center rounded-md border border-border bg-surface-sunken p-0.5 text-ink-muted",
                     className,
                 )}
                 {...props}
@@ -125,7 +125,7 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
                     }
                 }}
                 className={cn(
-                    "inline-flex cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:pointer-events-none disabled:opacity-50",
+                    "inline-flex cursor-pointer items-center justify-center whitespace-nowrap rounded-[5px] px-3 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:pointer-events-none disabled:opacity-50",
                     "data-[state=active]:bg-card data-[state=active]:text-ink data-[state=active]:shadow-xs",
                     className,
                 )}

@@ -112,6 +112,7 @@ function formatFullTimestamp(iso: string | null): string | undefined {
 
 type NotificationPopoverProps = {
     buttonClassName?: string;
+    badgeRingClassName?: string;
 };
 
 /**
@@ -119,7 +120,10 @@ type NotificationPopoverProps = {
  * tab Belum dibaca / Semua, ikon domain berwarna, tandai dibaca satuan,
  * navigasi langsung ke WO/Daily Work, dan tandai semua dibaca.
  */
-export function NotificationPopover({ buttonClassName }: NotificationPopoverProps) {
+export function NotificationPopover({
+    buttonClassName,
+    badgeRingClassName = 'ring-card',
+}: NotificationPopoverProps) {
     const { notifications = [], unreadNotificationsCount = 0 } =
         usePage<InertiaConfig['sharedPageProps']>().props;
 
@@ -293,7 +297,10 @@ export function NotificationPopover({ buttonClassName }: NotificationPopoverProp
                 {unread > 0 && (
                     <span
                         aria-hidden="true"
-                        className="absolute -top-0.5 -right-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-danger px-1 font-mono text-[10px] leading-none font-bold text-white shadow-xs ring-2 ring-card"
+                        className={cn(
+                            'absolute -top-0.5 -right-0.5 flex h-[17px] min-w-[17px] items-center justify-center rounded-full bg-danger px-1 font-mono text-[10px] leading-none font-bold text-white shadow-xs ring-2',
+                            badgeRingClassName,
+                        )}
                     >
                         {unread > 9 ? '9+' : unread}
                     </span>

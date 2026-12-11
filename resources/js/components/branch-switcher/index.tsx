@@ -43,8 +43,8 @@ interface BranchSwitcherProps {
 
 const light = {
     surface: 'bg-card!',
-    surfaceHover: 'hover:bg-slate-50/90! dark:hover:bg-slate-800/80!',
-    surfaceOpen: 'data-[state=open]:bg-slate-50 dark:data-[state=open]:bg-slate-800/80',
+    surfaceHover: 'hover:bg-accent!',
+    surfaceOpen: 'data-[state=open]:bg-accent',
     border: 'border-border',
     borderHover: 'hover:border-border-strong',
     borderOpen: 'data-[state=open]:border-brand/50',

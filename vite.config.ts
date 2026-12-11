@@ -13,10 +13,10 @@ export default defineConfig({
             input: ['resources/css/app.css', 'resources/js/app.tsx'],
             refresh: true,
             fonts: [
-                bunny('Inter', {
+                bunny('IBM Plex Sans', {
                     weights: [400, 500, 600, 700],
                 }),
-                bunny('Source Code Pro', {
+                bunny('IBM Plex Mono', {
                     weights: [400, 500, 600],
                 }),
             ],

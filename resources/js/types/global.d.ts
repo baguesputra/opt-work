@@ -3,6 +3,10 @@ import type { BreadcrumbItem } from '@/types/navigation';
 import type { Auth, TenantSummary } from '@/types/auth';
 
 declare module 'react' {
+    interface HTMLAttributes<T> {
+        'scroll-region'?: string;
+    }
+
     interface InputHTMLAttributes<T> {
         passwordrules?: string;
     }

@@ -24,26 +24,18 @@
     {{-- Inline style to set the HTML background color based on our theme in app.css --}}
     <style>
         html {
-            background-color: #f8fafc;
+            background-color: #f3f4f5;
         }
 
         html.dark {
-            background-color: #0b1220;
+            background-color: #0d1117;
         }
     </style>
 
-    <link rel="icon" href="/images/logo_custom.png?v=2" type="image/png">
-    <link rel="apple-touch-icon" href="/images/logo_custom.png?v=2">
+    <link rel="icon" href="/images/ikon.png" type="image/png">
+    <link rel="apple-touch-icon" href="/images/ikon.png">
 
-    {{--
-            Enterprise WIS typefaces: Inter for clean UI density & micro-typography,
-            Source Code Pro for monospace Work Order identifiers & SLA timers.
-        --}}
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Code+Pro:wght@500;600&display=swap"
-        rel="stylesheet">
+    {{-- Enterprise WIS typefaces (IBM Plex Sans & IBM Plex Mono) are self-hosted via laravel-vite-plugin/fonts in vite.config.ts --}}
 
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])

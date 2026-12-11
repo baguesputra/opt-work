@@ -49,52 +49,52 @@ const statusSpec: Record<
     pending_dept_approval: {
         label: 'Menunggu Persetujuan Dept Pengaju',
         icon: Hourglass,
-        className: 'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
+        className: 'bg-warning-subtle text-warning border-warning/25',
     },
     rejected_by_dept: {
         label: 'Ditolak Dept Pengaju',
         icon: CircleX,
-        className: 'bg-danger-subtle text-danger border-red-200 dark:border-red-500/30',
+        className: 'bg-danger-subtle text-danger border-danger/25',
     },
     waiting_hod: {
         label: 'Menunggu Keputusan HOD',
         icon: Inbox,
-        className: 'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
+        className: 'bg-warning-subtle text-warning border-warning/25',
     },
     hod_approved: {
         label: 'Disetujui HOD',
         icon: ClipboardCheck,
-        className: 'bg-info-subtle text-info border-blue-200 dark:border-blue-500/30',
+        className: 'bg-info-subtle text-info border-info/25',
     },
     scheduled: {
         label: 'Terjadwal',
         icon: CalendarClock,
-        className: 'bg-info-subtle text-info border-blue-200 dark:border-blue-500/30',
+        className: 'bg-info-subtle text-info border-info/25',
     },
     assigned: {
         label: 'Ditugaskan',
         icon: UserCheck,
-        className: 'bg-info-subtle text-info border-blue-200 dark:border-blue-500/30',
+        className: 'bg-info-subtle text-info border-info/25',
     },
     in_progress: {
         label: 'Dikerjakan',
         icon: Hammer,
-        className: 'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
+        className: 'bg-warning-subtle text-warning border-warning/25',
     },
     pending_verify: {
         label: 'Menunggu Verifikasi',
         icon: Eye,
-        className: 'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
+        className: 'bg-warning-subtle text-warning border-warning/25',
     },
     revision: {
         label: 'Revisi',
         icon: RotateCcw,
-        className: 'bg-danger-subtle text-danger border-red-200 dark:border-red-500/30',
+        className: 'bg-danger-subtle text-danger border-danger/25',
     },
     closed: {
         label: 'Selesai',
         icon: CircleCheck,
-        className: 'bg-success-subtle text-success border-emerald-200 dark:border-emerald-500/30',
+        className: 'bg-success-subtle text-success border-success/25',
     },
     cancelled: {
         label: 'Dibatalkan',
@@ -104,12 +104,12 @@ const statusSpec: Record<
     overdue: {
         label: 'Telat',
         icon: TimerOff,
-        className: 'bg-danger-subtle text-danger border-red-200 dark:border-red-500/30',
+        className: 'bg-danger-subtle text-danger border-danger/25',
     },
     escalated: {
         label: 'Eskalasi',
         icon: ShieldAlert,
-        className: 'bg-danger-subtle text-danger border-red-300 dark:border-red-500/40',
+        className: 'bg-danger-subtle text-danger border-danger/40',
     },
 };
 
@@ -142,12 +142,12 @@ export function StatusBadge({
     return (
         <span
             className={cn(
-                'inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-xs font-semibold whitespace-nowrap',
+                'inline-flex items-center gap-1.5 rounded-sm border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap',
                 tone,
                 className,
             )}
         >
-            <Icon aria-hidden="true" className="size-3.5" />
+            <Icon aria-hidden="true" className="size-3" />
             {display}
         </span>
     );

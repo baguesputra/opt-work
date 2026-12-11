@@ -45,7 +45,7 @@ const CATEGORY_META: Record<string, CategoryMeta> = {
             'border-brand bg-brand-soft/75 ring-1 ring-brand/20',
         iconActiveClass: 'text-brand',
         badgeClass:
-            'bg-info-subtle text-info border-blue-200 dark:border-blue-500/30',
+            'bg-info-subtle text-info border-info/25',
     },
     accident: {
         icon: Siren,
@@ -57,7 +57,7 @@ const CATEGORY_META: Record<string, CategoryMeta> = {
             'border-danger bg-danger-subtle/80 ring-1 ring-danger/20',
         iconActiveClass: 'text-danger',
         badgeClass:
-            'bg-danger-subtle text-danger border-red-200 dark:border-red-500/30',
+            'bg-danger-subtle text-danger border-danger/25',
     },
     owner: {
         icon: Megaphone,
@@ -69,7 +69,7 @@ const CATEGORY_META: Record<string, CategoryMeta> = {
             'border-warning bg-warning-subtle/85 ring-1 ring-warning/20',
         iconActiveClass: 'text-warning',
         badgeClass:
-            'bg-warning-subtle text-warning border-amber-200 dark:border-amber-500/30',
+            'bg-warning-subtle text-warning border-warning/25',
     },
 };
 
@@ -107,7 +107,7 @@ export function WorkOrderCategoryChoice({
                         hint: '',
                         activeClass: 'border-brand bg-brand-soft/75 ring-1 ring-brand/20',
                         iconActiveClass: 'text-brand',
-                        badgeClass: 'bg-info-subtle text-info border-blue-200',
+                        badgeClass: 'bg-info-subtle text-info border-info/25',
                     };
                     const Icon = meta.icon;
                     const checked = value === option.value;

@@ -23,11 +23,11 @@ export function RegistryBand({
     return (
         <section
             aria-label={label}
-            className="overflow-hidden rounded-xl border border-border bg-card shadow-card"
+            className="overflow-hidden rounded-lg border border-border bg-card shadow-card"
         >
             <div
                 aria-hidden="true"
-                className="h-[2px] w-full bg-gradient-to-r from-[#1E3A8A] via-[#2563EB] to-[#60A5FA]"
+                className="h-[2px] w-full bg-gradient-to-r from-primary via-primary/80 to-brand"
             />
 
             <dl className="grid grid-cols-1 divide-y divide-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
