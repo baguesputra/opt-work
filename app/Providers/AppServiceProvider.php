@@ -54,12 +54,16 @@ class AppServiceProvider extends ServiceProvider
     {
         Date::use(CarbonImmutable::class);
 
-        // URL generation is anchored to APP_URL, not the request host: the
-        // SAML AuthnRequest Issuer and ACS must stay identical to what the
-        // identity provider registered, regardless of which hostname a
-        // visitor typed (localhost vs 127.0.0.1 vs a LAN IP).
-        URL::forceRootUrl(config('app.url'));
+        // Anchor HTTP requests (and unit tests) to APP_URL so SAML AuthnRequest
+        // Issuer and ACS stay identical to what the identity provider registered,
+        // regardless of which hostname a visitor typed. Skip forceRootUrl in
+        // console commands (such as `wayfinder:generate`) so generated JS routes
+        // stay relative paths instead of hardcoding the build-time domain.
         URL::forceScheme(str_starts_with((string) config('app.url'), 'https') ? 'https' : 'http');
+
+        if (! $this->app->runningInConsole() || $this->app->runningUnitTests()) {
+            URL::forceRootUrl(config('app.url'));
+        }
 
         DB::prohibitDestructiveCommands(
             app()->isProduction(),
