@@ -9,10 +9,14 @@ use App\Models\GateSyncSetting;
 use App\Models\Position;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\LoginProvisioningService;
+use App\Services\StructuralAuthorityResolver;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 
 class GateEmployeeSyncService
@@ -20,11 +24,14 @@ class GateEmployeeSyncService
     public function __construct(
         private GateClient $gate,
         private GateMasterSyncService $masterSync,
+        private LoginProvisioningService $provisioning,
+        private StructuralAuthorityResolver $structuralAuthority,
     ) {}
 
     /**
-     * Tarik & sinkronkan karyawan dari OptiGate REST API ke tabel `employees`
-     * (dan perbarui profil akun `users` yang sudah tertaut tanpa membuat user baru).
+     * Tarik & sinkronkan karyawan dari OptiGate REST API ke tabel `employees`,
+     * auto-provisi akun SSO tertaut bagi karyawan ber-email valid (password acak
+     * 64 karakter + role default `karyawan`), dan perbarui profil akun tertaut.
      *
      * @return array{baru: list<string>, diperbarui: list<string>, dilewati: int, nonaktif: int, gagal: list<string>}
      */
@@ -155,7 +162,7 @@ class GateEmployeeSyncService
      *
      * @param  array<string, mixed>  $row
      */
-    public function syncOneFromGateRow(array $row, ?Tenant $fallbackTenant = null): ?Employee
+    public function syncOneFromGateRow(array $row, ?Tenant $fallbackTenant = null, bool $provisionUser = false): ?Employee
     {
         $tenant = $this->resolveTenantFromRow($row) ?? $fallbackTenant;
 
@@ -164,7 +171,7 @@ class GateEmployeeSyncService
         }
 
         $maps = $this->buildTenantOrgMaps($tenant);
-        $this->upsertEmployeeForTenant($tenant, $row, $maps);
+        $this->upsertEmployeeForTenant($tenant, $row, $maps, $provisionUser);
 
         $portalId = isset($row['id']) ? (string) $row['id'] : null;
 
@@ -183,9 +190,9 @@ class GateEmployeeSyncService
      * @param  array{departments: \Illuminate\Support\Collection<string, Department>, divisions: \Illuminate\Support\Collection<string, Division>, positions: \Illuminate\Support\Collection<string, Position>}  $maps
      * @return 'baru'|'diperbarui'
      */
-    private function upsertEmployeeForTenant(Tenant $tenant, array $row, array $maps): string
+    private function upsertEmployeeForTenant(Tenant $tenant, array $row, array $maps, bool $provisionUser = true): string
     {
-        return DB::transaction(function () use ($tenant, $row, $maps): string {
+        return DB::transaction(function () use ($tenant, $row, $maps, $provisionUser): string {
             $portalId = (string) $row['id'];
             $nik = filled($row['nik'] ?? null) ? trim((string) $row['nik']) : null;
             $name = trim((string) ($row['name'] ?? ''));
@@ -250,24 +257,137 @@ class GateEmployeeSyncService
                 'gate_miss_count' => 0,
             ])->save();
 
-            $this->refreshLinkedUser($employee, $email, $isActive);
+            if ($provisionUser) {
+                $this->provisionUserForEmployee($employee);
+            } else {
+                $this->refreshLinkedUser($employee, $email, $isActive);
+            }
 
             return $isNew ? 'baru' : 'diperbarui';
         });
     }
 
     /**
-     * Perbarui profil dasar & status akun `users` yang sudah tertaut dengan employee ini
-     * (tidak pernah membuat akun baru saat bulk sync).
+     * Pastikan karyawan yang ber-email valid memiliki akun `users` tertaut
+     * (`auth_provider = 'sso'`, password acak 64 karakter, role default `karyawan`).
+     * Aman dipanggil berulang: peran yang sudah ditetapkan admin tidak tertimpa.
+     *
+     * @return array{status: 'created'|'linked'|'updated'|'skipped', user: ?User, reason?: string}
+     */
+    public function provisionUserForEmployee(Employee $employee): array
+    {
+        $user = User::query()
+            ->where('employee_id', $employee->getKey())
+            ->first()
+            ?? (filled($employee->optigate_user_id)
+                ? User::query()->where('optigate_user_id', $employee->optigate_user_id)->first()
+                : null);
+
+        if ($user) {
+            $this->refreshLinkedUser($employee, $employee->email, (bool) $employee->is_active);
+            $fresh = $user->fresh();
+            if ($fresh) {
+                $this->provisioning->provision($fresh, assignEmployeeDefaultRole: true);
+            }
+
+            return ['status' => 'updated', 'user' => $user->fresh()];
+        }
+
+        $email = trim((string) ($employee->email ?? ''));
+        if ($email === '' || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return ['status' => 'skipped', 'user' => null, 'reason' => 'invalid_email'];
+        }
+
+        $existing = User::query()
+            ->whereRaw('LOWER(email) = LOWER(?)', [$email])
+            ->first();
+
+        if ($existing) {
+            if ($existing->employee_id !== null && (string) $existing->employee_id !== (string) $employee->getKey()) {
+                Log::warning('Gate auto-provision dilewati: email sudah tertaut ke karyawan lain.', [
+                    'employee_id' => $employee->getKey(),
+                    'user_id' => $existing->getKey(),
+                    'email' => $email,
+                ]);
+
+                return ['status' => 'skipped', 'user' => null, 'reason' => 'email_conflict'];
+            }
+
+            if ($existing->isSuperAdmin()) {
+                $updates = [
+                    'gate_synced_at' => now(),
+                ];
+                if ($existing->employee_id === null) {
+                    $updates['employee_id'] = $employee->getKey();
+                }
+                if ($existing->optigate_user_id === null && filled($employee->optigate_user_id)) {
+                    $updates['optigate_user_id'] = $employee->optigate_user_id;
+                }
+                $existing->forceFill($updates)->save();
+
+                return ['status' => 'linked', 'user' => $existing->fresh()];
+            }
+
+            if ($existing->auth_provider === 'local' && ! $existing->sso_id) {
+                Log::warning('Gate auto-provision dilewati: email milik akun lokal break-glass.', [
+                    'employee_id' => $employee->getKey(),
+                    'user_id' => $existing->getKey(),
+                    'email' => $email,
+                ]);
+
+                return ['status' => 'skipped', 'user' => null, 'reason' => 'local_account_conflict'];
+            }
+
+            $existing->forceFill([
+                'employee_id' => $employee->getKey(),
+                'optigate_user_id' => $existing->optigate_user_id ?: $employee->optigate_user_id,
+                'tenant_id' => $employee->tenant_id,
+                'name' => $employee->nama_employee,
+                'phone' => filled($existing->phone) ? $existing->phone : $employee->number,
+                'is_active' => (bool) $employee->is_active,
+                'gate_synced_at' => now(),
+            ])->save();
+
+            $this->provisioning->provision($existing, assignEmployeeDefaultRole: true);
+            $freshLinked = $existing->fresh();
+            if ($freshLinked) {
+                $this->structuralAuthority->syncStructuralRolesForUser($freshLinked, $employee);
+            }
+
+            return ['status' => 'linked', 'user' => $existing->fresh()];
+        }
+
+        $user = User::create([
+            'name' => $employee->nama_employee,
+            'email' => mb_strtolower($email),
+            'phone' => $employee->number,
+            'optigate_user_id' => $employee->optigate_user_id,
+            'auth_provider' => 'sso',
+            'password' => Hash::make(Str::random(64)),
+            'email_verified_at' => now(),
+            'employee_id' => $employee->getKey(),
+            'tenant_id' => $employee->tenant_id,
+            'is_active' => (bool) $employee->is_active,
+            'gate_synced_at' => now(),
+        ]);
+
+        $this->provisioning->provision($user, assignEmployeeDefaultRole: true);
+        $this->structuralAuthority->syncStructuralRolesForUser($user->fresh() ?? $user, $employee);
+
+        return ['status' => 'created', 'user' => $user->fresh()];
+    }
+
+    /**
+     * Perbarui profil dasar & status akun `users` yang sudah tertaut dengan employee ini.
      */
     private function refreshLinkedUser(Employee $employee, ?string $email, bool $isEmployeeActive): void
     {
         $user = User::query()
             ->where('employee_id', $employee->getKey())
             ->first()
-            ?? User::query()
-                ->where('optigate_user_id', $employee->optigate_user_id)
-                ->first();
+            ?? (filled($employee->optigate_user_id)
+                ? User::query()->where('optigate_user_id', $employee->optigate_user_id)->first()
+                : null);
 
         if (! $user) {
             return;

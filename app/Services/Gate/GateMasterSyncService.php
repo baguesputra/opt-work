@@ -7,6 +7,7 @@ use App\Models\Division;
 use App\Models\Employee;
 use App\Models\Position;
 use App\Models\Tenant;
+use App\Services\StructuralAuthorityResolver;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
@@ -17,7 +18,10 @@ use RuntimeException;
 
 class GateMasterSyncService
 {
-    public function __construct(private GateClient $gate) {}
+    public function __construct(
+        private GateClient $gate,
+        private StructuralAuthorityResolver $structuralAuthority,
+    ) {}
 
     /**
      * Sinkronisasi daftar cabang (tenants) dari /api/companies.
@@ -335,6 +339,16 @@ class GateMasterSyncService
                     ->where('id', $departmentRecord->id)
                     ->update($changes);
                 $updated++;
+            }
+
+            if (filled($portalHodId)) {
+                $hodEmployee = $employeeByPortalId->get((string) $portalHodId);
+                if ($hodEmployee !== null) {
+                    $hodUser = $hodEmployee->user;
+                    if ($hodUser !== null) {
+                        $this->structuralAuthority->syncStructuralRolesForUser($hodUser, $hodEmployee);
+                    }
+                }
             }
         }
 

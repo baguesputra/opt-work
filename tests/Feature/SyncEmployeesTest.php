@@ -6,6 +6,8 @@ use App\Models\Employee;
 use App\Models\Position;
 use App\Models\Tenant;
 use App\Models\User;
+use Database\Seeders\RoleAndPermissionSeeder;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
@@ -30,6 +32,7 @@ function fakePortalUsers(array $users = [])
 {
     Http::fake([
         '*/api/users*' => Http::response(['data' => $users]),
+        '*/api/companies/*/departments*' => Http::response(['data' => []]),
     ]);
 }
 
@@ -99,6 +102,7 @@ it('is idempotent: rerunning the sync updates instead of duplicating', function 
             ['data' => [['id' => $portalId, 'name' => 'First Name', 'nik' => 'NIK-1']]],
             ['data' => [['id' => $portalId, 'name' => 'Second Name', 'nik' => 'NIK-1']]],
         ]),
+        '*/api/companies/*/departments*' => Http::response(['data' => []]),
     ]);
 
     $this->artisan('app:sync-employees', ['--tenant' => $this->hq->id])->assertSuccessful();
@@ -109,15 +113,60 @@ it('is idempotent: rerunning the sync updates instead of duplicating', function 
         ->toBe('Second Name');
 });
 
-it('never creates application accounts during the sync', function () {
+it('automatically provisions linked SSO user accounts with random passwords for synced employees with valid email', function () {
+    (new RoleAndPermissionSeeder)->run();
+
     fakePortalUsers([
-        ['id' => '019fdfb7-1', 'name' => 'No Account', 'email' => 'noaccount@tataoptima.com', 'nik' => 'NIK-2'],
+        ['id' => '019fdfb7-1', 'name' => 'Auto User', 'email' => 'AutoUser@tataoptima.com', 'nik' => 'NIK-AUTO-1'],
+        ['id' => '019fdfb7-2', 'name' => 'No Email User', 'nik' => 'NIK-NO-EMAIL'],
     ]);
 
     $this->artisan('app:sync-employees', ['--tenant' => $this->hq->id])->assertSuccessful();
 
-    expect(User::query()->where('email', 'noaccount@tataoptima.com')->exists())->toBeFalse()
-        ->and(Employee::withoutGlobalScopes()->where('optigate_user_id', '019fdfb7-1')->first()->user)->toBeNull();
+    $employeeWithEmail = Employee::withoutGlobalScopes()->where('optigate_user_id', '019fdfb7-1')->first();
+    $employeeNoEmail = Employee::withoutGlobalScopes()->where('optigate_user_id', '019fdfb7-2')->first();
+    $user = $employeeWithEmail?->user;
+
+    expect($user)->not->toBeNull()
+        ->and($user->email)->toBe('autouser@tataoptima.com')
+        ->and($user->auth_provider)->toBe('sso')
+        ->and($user->tenant_id)->toBe($this->hq->id)
+        ->and($user->optigate_user_id)->toBe('019fdfb7-1')
+        ->and($user->getRoleNames()->all())->toBe(['karyawan'])
+        ->and(Hash::check('password', $user->password))->toBeFalse()
+        ->and(Hash::check('NIK-AUTO-1', $user->password))->toBeFalse()
+        ->and($employeeNoEmail?->user)->toBeNull();
+
+    // Idempotent & preserves roles already assigned by Super Admin (e.g. hod).
+    $user->syncRoles(['hod']);
+    $this->artisan('app:sync-employees', ['--tenant' => $this->hq->id])->assertSuccessful();
+
+    expect(User::query()->where('email', 'autouser@tataoptima.com')->count())->toBe(1)
+        ->and($user->fresh()->getRoleNames()->all())->toBe(['hod']);
+});
+
+it('does not hijack an unlinked local break-glass account during sync auto-provisioning', function () {
+    (new RoleAndPermissionSeeder)->run();
+
+    $localBreakGlass = createUser([
+        'email' => 'breakglass@tataoptima.com',
+        'auth_provider' => 'local',
+        'sso_id' => null,
+        'tenant_id' => $this->hq->id,
+    ]);
+    $localBreakGlass->assignRole('admin_tenant');
+
+    fakePortalUsers([
+        ['id' => '019fdfb7-bg', 'name' => 'Break Glass Collision', 'email' => 'breakglass@tataoptima.com', 'nik' => 'NIK-BG'],
+    ]);
+
+    $this->artisan('app:sync-employees', ['--tenant' => $this->hq->id])->assertSuccessful();
+
+    $employee = Employee::withoutGlobalScopes()->where('optigate_user_id', '019fdfb7-bg')->first();
+
+    expect($localBreakGlass->fresh()->employee_id)->toBeNull()
+        ->and($localBreakGlass->fresh()->auth_provider)->toBe('local')
+        ->and($employee?->user)->toBeNull();
 });
 
 it('fails gracefully when the portal is unreachable', function () {

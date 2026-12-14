@@ -11,6 +11,9 @@ use Illuminate\Support\Facades\Log;
 
 class HodNotificationResolver
 {
+    public function __construct(
+        private StructuralAuthorityResolver $structuralAuthority,
+    ) {}
     /**
      * Penerima notifikasi unit tujuan untuk sebuah WO (mendukung lintas Unit Bisnis,
      * departemen, maupun divisi independen tanpa departemen):
@@ -91,6 +94,16 @@ class HodNotificationResolver
 
             $recipients = $recipients->merge($divHandlers);
         }
+
+        // Pengaman struktural (1A): SPV/Leader ber-bawahan & Admin Dept di unit
+        // tujuan tetap menerima notifikasi walaupun role Spatie masih `karyawan`.
+        $recipients = $recipients->merge(
+            $this->structuralAuthority->structuralTargetHandlerUsers(
+                $targetTenantId,
+                $department,
+                $workOrder->target_division_id,
+            ),
+        );
 
         if ($recipients->isEmpty()) {
             $recipients = $this->branchFallback($targetTenantId);

@@ -16,7 +16,7 @@ class GateSyncEmployees extends Command
         {--dry-run : Pratinjau tanpa menyimpan}
         {--source=jadwal : Sumber eksekusi (manual|jadwal)}';
 
-    protected $description = 'Sinkronisasi karyawan dari OptiGate ke tabel employees (dan profil akun tertaut)';
+    protected $description = 'Sinkronisasi karyawan dari OptiGate ke tabel employees & auto-provisi akun SSO tertaut';
 
     public function handle(GateEmployeeSyncService $employeeSync): int
     {
