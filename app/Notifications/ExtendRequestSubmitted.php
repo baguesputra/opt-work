@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\ExtendRequest;
+use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -69,17 +70,14 @@ class ExtendRequestSubmitted extends Notification
             '',
             '*No:* '.($workOrder?->nomor_wo ?? '-'),
             '*Judul:* '.($workOrder?->title ?? '-'),
-            '*Departemen:* '.($workOrder?->targetDepartment?->nama_department ?? '-'),
+            '*Unit Tujuan:* '.($workOrder?->targetUnitLabel() ?? '-'),
             '*Perpanjangan:* +'.$this->extendRequest->days.' hari kerja',
             '*Alasan:* '.str((string) $this->extendRequest->reason)->limit(120),
         ];
 
         $lines[] = '';
         $lines[] = 'Setujui / Tolak:';
-        $lines[] = route('work-orders.show', [
-            'tenant' => $workOrder?->tenant?->code,
-            'workOrder' => $workOrder?->getKey(),
-        ]);
+        $lines[] = $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null) ?? '';
 
         return implode("\n", $lines);
     }

@@ -10,6 +10,7 @@ use App\Models\ExtendRequest;
 use App\Models\Tenant;
 use App\Models\WorkOrder;
 use App\Services\DailyWorkService;
+use App\Services\WorkOrderRequestService;
 use App\WorkOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -125,6 +126,10 @@ class HandleInertiaRequests extends Middleware
                     'employee.update' => (bool) ($user?->can('employee.update')),
                     'tenant.read' => (bool) ($user?->can('tenant.read')),
                     'tenant.update' => (bool) ($user?->can('tenant.update')),
+                    'work-type.read' => (bool) ($user?->can('work-type.read')),
+                    'work-type.create' => (bool) ($user?->can('work-type.create')),
+                    'work-type.update' => (bool) ($user?->can('work-type.update')),
+                    'work-type.delete' => (bool) ($user?->can('work-type.delete')),
                     // Work Order & Work Planning.
                     'work-order.read' => (bool) ($user?->can('work-order.read')),
                     'work-order.create' => (bool) ($user?->can('work-order.create')),
@@ -229,20 +234,44 @@ class HandleInertiaRequests extends Middleware
 
             $woTenantCodes = [];
             if ($woIds->isNotEmpty()) {
-                $woTenantIds = WorkOrder::withoutGlobalScope('tenant')
+                $wos = WorkOrder::withoutGlobalScope('tenant')
                     ->whereIn('id', $woIds)
-                    ->pluck('tenant_id', 'id');
+                    ->get(['id', 'tenant_id', 'target_tenant_id', 'released_at']);
 
-                $tenantCodesById = $woTenantIds->isNotEmpty()
+                $allTenantIds = $wos->pluck('tenant_id')
+                    ->merge($wos->pluck('target_tenant_id'))
+                    ->filter()
+                    ->unique();
+
+                $tenantCodesById = $allTenantIds->isNotEmpty()
                     ? Tenant::query()
-                        ->whereIn('id', $woTenantIds->values()->unique())
+                        ->whereIn('id', $allTenantIds)
                         ->pluck('code', 'id')
                     : collect();
 
-                foreach ($woTenantIds as $woId => $tenantId) {
-                    $code = $tenantCodesById->get($tenantId);
+                $userHomeTenantId = $user->resolvedHomeTenantId();
+
+                foreach ($wos as $wo) {
+                    // Pilih slug tenant yang aman bagi penerima (menghindari 403
+                    // pada WO lintas Unit Bisnis).
+                    $chosenTenantId = null;
+
+                    if ($activeTenant !== null && (
+                        $wo->tenant_id === $activeTenant->getKey()
+                        || ($wo->target_tenant_id === $activeTenant->getKey() && $wo->released_at !== null)
+                    )) {
+                        $chosenTenantId = $activeTenant->getKey();
+                    } elseif ($userHomeTenantId !== null && $userHomeTenantId === $wo->target_tenant_id && $wo->released_at !== null) {
+                        $chosenTenantId = $wo->target_tenant_id;
+                    } elseif ($userHomeTenantId !== null && $userHomeTenantId === $wo->tenant_id) {
+                        $chosenTenantId = $wo->tenant_id;
+                    } else {
+                        $chosenTenantId = $wo->tenant_id;
+                    }
+
+                    $code = $tenantCodesById->get($chosenTenantId);
                     if (filled($code)) {
-                        $woTenantCodes[(string) $woId] = (string) $code;
+                        $woTenantCodes[(string) $wo->getKey()] = (string) $code;
                     }
                 }
             }
@@ -365,6 +394,9 @@ class HandleInertiaRequests extends Middleware
             $hasOversight = $user->isSuperAdmin()
                 || $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager', 'viewer']);
 
+            $requestService = app(WorkOrderRequestService::class);
+            $approvableWoIds = $requestService->originApprovableWorkOrderIds($user);
+
             $woQuery = WorkOrder::query()
                 ->whereNotIn('status', [
                     WorkOrderStatus::Closed->value,
@@ -372,26 +404,14 @@ class HandleInertiaRequests extends Middleware
                 ]);
 
             if (! $hasOversight) {
-                $deptIds = Department::query()
-                    ->where(function (Builder $q) use ($user): void {
-                        $q->where('hod_user_id', $user->getKey())
-                            ->orWhere('manager_user_id', $user->getKey());
-
-                        if ($user->employee_id !== null) {
-                            $q->orWhere('hod_employee_id', $user->employee_id);
-                        }
-                    })
-                    ->pluck('id');
-
-                $woQuery->visibleFor($user, $deptIds);
+                $handled = $requestService->handledUnitIds($user);
+                $woQuery->visibleFor($user, $handled['departments'], $handled['divisions'], $approvableWoIds);
             }
 
             $openWorkOrders = $woQuery->count();
 
-            $pendingApprovals = $user->can('work-order.approve-request')
-                ? WorkOrder::query()
-                    ->where('status', WorkOrderStatus::PendingDeptApproval->value)
-                    ->count()
+            $pendingApprovals = $user->can('work-order.approve-request') || $user->isSuperAdmin()
+                ? $approvableWoIds->count()
                 : 0;
 
             $canDecideExtends = $user->can('work-order.extend-approve')

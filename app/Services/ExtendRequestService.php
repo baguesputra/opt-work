@@ -113,13 +113,17 @@ class ExtendRequestService
                 abort(409, 'Tidak ada approver yang tersedia untuk pengajuan extend ini.');
             }
 
-            $extendRequest = ExtendRequest::create([
+            $extendRequest = new ExtendRequest([
                 'work_order_id' => $workOrder->getKey(),
                 'requested_by_user_id' => $requester->getKey(),
                 'days' => $days,
                 'reason' => $reason,
                 'status' => $stage,
             ]);
+            $extendRequest->forceFill([
+                'tenant_id' => $workOrder->target_tenant_id ?: $workOrder->tenant_id,
+            ]);
+            $extendRequest->save();
 
             WorkOrderEvent::record(
                 $workOrder,
@@ -435,7 +439,8 @@ class ExtendRequestService
     {
         $workOrder = $extendRequest->workOrder;
 
-        $assignees = Employee::query()
+        $assignees = Employee::withoutGlobalScope('tenant')
+            ->where('tenant_id', $workOrder->target_tenant_id ?: $workOrder->tenant_id)
             ->whereIn('id', $workOrder->assigned_employees ?? [])
             ->with('user')
             ->get()
@@ -457,21 +462,41 @@ class ExtendRequestService
      */
     private function departmentTeamLeaders(WorkOrder $workOrder): Collection
     {
+        $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+
         return User::query()
             ->whereHas('roles', fn ($query) => $query->where('name', 'team_leader'))
-            ->whereHas('employee', fn ($query) => $query->where('department_id', $workOrder->target_department_id))
+            ->whereHas('employee', function ($query) use ($workOrder, $targetTenantId): void {
+                $query->withoutGlobalScope('tenant')
+                    ->where('tenant_id', $targetTenantId)
+                    ->whereNull('banned_at');
+
+                if ($workOrder->target_department_id !== null) {
+                    $query->where('department_id', $workOrder->target_department_id);
+                } elseif ($workOrder->target_division_id !== null) {
+                    $query->where('division_id', $workOrder->target_division_id);
+                } else {
+                    $query->whereRaw('1 = 0');
+                }
+            })
             ->get();
     }
 
     /**
-     * Rantai HOD untuk tahap final — sama dengan fallback eskalasi/HOD:
-     * hod_user_id → manager_user_id → role hod di department → super admin
-     * tenant.
+     * Rantai HOD untuk tahap final — mendukung lintas cabang maupun divisi independen.
      *
      * @return Collection<int, User>
      */
     private function hodChain(WorkOrder $workOrder): Collection
     {
-        return app(HodNotificationResolver::class)->resolve($workOrder->targetDepartment);
+        if ($workOrder->target_department_id !== null) {
+            $dept = \App\Models\Department::withoutGlobalScope('tenant')->find($workOrder->target_department_id);
+
+            if ($dept !== null) {
+                return app(HodNotificationResolver::class)->resolve($dept);
+            }
+        }
+
+        return app(HodNotificationResolver::class)->resolveForWorkOrder($workOrder);
     }
 }

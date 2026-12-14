@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
+use App\Models\User;
 use App\Models\WorkOrder;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
@@ -63,7 +64,7 @@ class WorkOrderSubmitted extends Notification
             '',
             '*No:* '.$this->workOrder->nomor_wo,
             '*Judul:* '.$this->workOrder->title,
-            '*Departemen:* '.($this->workOrder->targetDepartment?->nama_department ?? '-'),
+            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
         ];
 
         if (filled($this->workOrder->result_notes)) {
@@ -72,10 +73,7 @@ class WorkOrderSubmitted extends Notification
 
         $lines[] = '';
         $lines[] = 'Verifikasi:';
-        $lines[] = route('work-orders.show', [
-            'tenant' => $this->workOrder->tenant?->code,
-            'workOrder' => $this->workOrder->getKey(),
-        ]);
+        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
 
         return implode("\n", $lines);
     }

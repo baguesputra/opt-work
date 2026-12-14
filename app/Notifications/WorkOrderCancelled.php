@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
+use App\Models\User;
 use App\Models\WorkOrder;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
@@ -79,7 +80,7 @@ class WorkOrderCancelled extends Notification
 
         $lines[] = '';
         $lines[] = 'Detail:';
-        $lines[] = $this->detailUrl();
+        $lines[] = $this->detailUrl($notifiable);
 
         return implode("\n", $lines);
     }
@@ -89,11 +90,8 @@ class WorkOrderCancelled extends Notification
         return 'work_order.cancelled';
     }
 
-    private function detailUrl(): string
+    private function detailUrl(object $notifiable): string
     {
-        return route('work-orders.show', [
-            'tenant' => $this->workOrder->tenant?->code,
-            'workOrder' => $this->workOrder->getKey(),
-        ]);
+        return $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
     }
 }

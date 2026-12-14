@@ -61,10 +61,12 @@ class CheckDeadlineEscalation extends Command
     private function processEscalation(WorkOrder $workOrder): void
     {
         $department = $workOrder->targetDepartment
-            ?? Department::withoutGlobalScope('tenant')->find($workOrder->target_department_id);
+            ?? ($workOrder->target_department_id
+                ? Department::withoutGlobalScope('tenant')->find($workOrder->target_department_id)
+                : null);
 
-        if (! $department) {
-            Log::error('Escalation: departemen tidak ditemukan', ['work_order_id' => $workOrder->id]);
+        if (! $department && $workOrder->target_division_id === null) {
+            Log::error('Escalation: unit tujuan tidak ditemukan', ['work_order_id' => $workOrder->id]);
 
             return;
         }
@@ -103,7 +105,7 @@ class CheckDeadlineEscalation extends Command
 
     private function sendEscalation(
         WorkOrder $workOrder,
-        Department $department,
+        ?Department $department,
         string $level,
         int $businessDaysElapsed,
     ): void {
@@ -113,7 +115,8 @@ class CheckDeadlineEscalation extends Command
             Log::critical('Escalation: tidak ada penerima yang bisa diberitahu', [
                 'work_order_id' => $workOrder->id,
                 'level' => $level,
-                'department_id' => $department->id,
+                'department_id' => $department?->id,
+                'division_id' => $workOrder->target_division_id,
             ]);
 
             return;
@@ -144,16 +147,24 @@ class CheckDeadlineEscalation extends Command
      */
     private function resolveRecipients(
         WorkOrder $workOrder,
-        Department $department,
+        ?Department $department,
         string $level,
     ): Collection {
+        if ($department === null) {
+            if ($level === 'h6') {
+                return $this->getManagementOrFallbackRecipients($workOrder, null);
+            }
+
+            return app(\App\Services\HodNotificationResolver::class)->resolveForWorkOrder($workOrder);
+        }
+
         if ($level === 'h3') {
             // H+3: Team Leader first, then HOD fallback
             return $this->getTeamLeaderOrFallback($department);
         }
 
         if ($level === 'h6') {
-            // H+6: DGM/GM in the WO's tenant first, then the HOD chain
+            // H+6: DGM/GM in the WO's executing tenant first, then the HOD chain
             return $this->getManagementOrFallbackRecipients($workOrder, $department);
         }
 
@@ -163,22 +174,25 @@ class CheckDeadlineEscalation extends Command
 
     /**
      * H+6 recipients: users holding general_manager/deputy_general_manager
-     * roles in the work order's tenant (inclusive — mirroring the hod-role
-     * fallback below); empty → the HOD fallback chain.
+     * roles in the work order's executing tenant; empty → the HOD fallback chain.
      *
      * @return Collection<int, User>
      */
-    private function getManagementOrFallbackRecipients(WorkOrder $workOrder, Department $department): Collection
+    private function getManagementOrFallbackRecipients(WorkOrder $workOrder, ?Department $department): Collection
     {
-        // NB: whereHas('roles'), never whereHasRoles() — that name degrades to a
-        // dynamic `has_roles` where: empty on sqlite, QueryException on MySQL.
+        $executingTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+
         $management = User::withoutGlobalScope('tenant')
-            ->where('tenant_id', $workOrder->tenant_id)
+            ->where('tenant_id', $executingTenantId)
             ->whereHas('roles', fn ($q) => $q->whereIn('name', ['general_manager', 'deputy_general_manager']))
             ->get();
 
         if (! $management->isEmpty()) {
             return $management;
+        }
+
+        if ($department === null) {
+            return app(\App\Services\HodNotificationResolver::class)->resolveForWorkOrder($workOrder);
         }
 
         return $this->getHodFallbackRecipients($department);

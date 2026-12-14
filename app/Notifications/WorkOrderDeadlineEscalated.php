@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
+use App\Models\User;
 use App\Models\WorkOrder;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
@@ -88,19 +89,13 @@ class WorkOrderDeadlineEscalated extends Notification
         };
         $deadline = $this->workOrder->deadline_date?->isoFormat('D MMMM Y');
 
-        // Department di-fetch tanpa scope tenant: notifikasi eskalasi dikirim
-        // dari command konsol tanpa tenant current (lihat CheckDeadlineEscalation).
-        $department = $this->workOrder->targetDepartment()
-            ->withoutGlobalScope('tenant')
-            ->first();
-
         $lines = [
             '⚠️ *ESKALASI KETERLAMBATAN '.$levelCode.'*',
             '',
             '*No:* '.$this->workOrder->nomor_wo,
             '*Judul:* '.$this->workOrder->title,
             '*Eskalasi ke:* '.$levelLabel,
-            '*Departemen:* '.($department?->nama_department ?? '-'),
+            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
         ];
 
         if ($deadline !== null) {
@@ -109,10 +104,7 @@ class WorkOrderDeadlineEscalated extends Notification
 
         $lines[] = '';
         $lines[] = 'Work Order melewati tenggat — segera tindak lanjuti:';
-        $lines[] = route('work-orders.show', [
-            'tenant' => $this->workOrder->tenant?->code,
-            'workOrder' => $this->workOrder->getKey(),
-        ]);
+        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
 
         return implode("\n", $lines);
     }

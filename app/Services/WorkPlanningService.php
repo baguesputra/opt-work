@@ -30,14 +30,19 @@ class WorkPlanningService
      */
     public function createForWorkOrder(WorkOrder $workOrder): WorkPlanning
     {
-        return WorkPlanning::query()->updateOrCreate(
-            ['work_order_id' => $workOrder->getKey()],
-            [
-                'tgl_jadwal' => $workOrder->scheduled_date,
-                'status_jadwal' => WorkPlanning::STATUS_PLANNED,
-                'proposed_tgl_jadwal' => null,
-            ],
-        );
+        $planning = WorkPlanning::withoutGlobalScope('tenant')
+            ->firstOrNew(['work_order_id' => $workOrder->getKey()]);
+
+        $planning->forceFill([
+            'tenant_id' => $workOrder->target_tenant_id ?: $workOrder->tenant_id,
+            'tgl_jadwal' => $workOrder->scheduled_date,
+            'status_jadwal' => WorkPlanning::STATUS_PLANNED,
+            'proposed_tgl_jadwal' => null,
+        ]);
+
+        $planning->save();
+
+        return $planning;
     }
 
     /**
@@ -47,7 +52,7 @@ class WorkPlanningService
      */
     public function discardForWorkOrder(WorkOrder $workOrder): void
     {
-        WorkPlanning::query()
+        WorkPlanning::withoutGlobalScope('tenant')
             ->where('work_order_id', $workOrder->getKey())
             ->where('status_jadwal', '!=', WorkPlanning::STATUS_PENDING)
             ->delete();
@@ -247,7 +252,10 @@ class WorkPlanningService
      */
     public function managementApprovers(WorkOrder $workOrder): Collection
     {
+        $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+
         return User::query()
+            ->where('tenant_id', $targetTenantId)
             ->whereHas('roles', fn ($query) => $query->whereIn('name', ['general_manager', 'deputy_general_manager']))
             ->get();
     }

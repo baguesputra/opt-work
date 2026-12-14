@@ -7,9 +7,11 @@ use App\Models\DailyWorkTemplate;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\User;
+use App\Models\WorkType;
 use App\Notifications\DailyWorkAssigned;
 use App\Notifications\DailyWorkRejected;
 use App\Services\DailyWorkService;
+use App\Services\WorkOrderRequestService;
 use App\Services\WorkOrderService;
 use App\WorkOrderCategory;
 use Carbon\CarbonImmutable;
@@ -40,6 +42,7 @@ class DailyWorkController extends Controller
     public function __construct(
         private readonly DailyWorkService $dailyWorkService,
         private readonly WorkOrderService $workOrderService,
+        private readonly WorkOrderRequestService $workOrderRequestService,
     ) {}
 
     public function index(Request $request): Response
@@ -108,7 +111,11 @@ class DailyWorkController extends Controller
             'can_verify' => $user->can('daily-work.verify'),
             'can_create_wo' => $canCreateWo,
             'active_departments' => $canCreateWo ? $this->activeDepartmentsPayload() : [],
+            'target_branches' => $canCreateWo ? $this->workOrderRequestService->targetBranchesPayload() : [],
+            'work_types' => $canCreateWo ? $this->workOrderRequestService->activeWorkTypesPayload() : [],
+            'default_target_tenant_id' => tenant()?->getTenantKey(),
             'default_department_id' => $employee?->department_id,
+            'default_division_id' => $employee?->division_id,
             'filters' => [
                 'search' => $validated['search'] ?? '',
                 'status' => $validated['status'] ?? 'all',
@@ -224,21 +231,41 @@ class DailyWorkController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string', 'max:5000'],
             'location' => ['nullable', 'string', 'max:255'],
-            'target_department_id' => [
-                'required',
-                Rule::exists('departments', 'id')
-                    ->where('tenant_id', tenant()?->getTenantKey())
-                    ->where('is_active', true),
-            ],
+            'target_tenant_id' => ['nullable', 'string', Rule::exists('tenants', 'id')],
+            'target_department_id' => ['nullable', 'uuid'],
+            'target_division_id' => ['nullable', 'uuid'],
             'category' => ['required', Rule::enum(WorkOrderCategory::class)],
-            'priority' => ['nullable', 'in:low,medium,high'],
-            'damage_type' => ['nullable', 'string', 'max:255'],
+            'work_type_id' => ['nullable', 'uuid', Rule::exists('work_types', 'id')],
+            'damage_type' => ['nullable', 'string', 'max:120'],
+            'personnel_count' => ['nullable', 'integer', 'min:1', 'max:500'],
             'copy_attachments' => ['nullable', 'boolean'],
         ]);
 
-        $targetDepartment = Department::query()->findOrFail($validated['target_department_id']);
+        [$targetTenant, $targetDepartment, $targetDivision] = $this->workOrderRequestService->resolveAndValidateTarget(
+            $validated['target_tenant_id'] ?? null,
+            $validated['target_department_id'] ?? null,
+            $validated['target_division_id'] ?? null,
+        );
 
-        $workOrder = DB::transaction(function () use ($dailyWork, $user, $targetDepartment, $validated) {
+        $damageType = $validated['damage_type'] ?? null;
+        if (filled($validated['work_type_id'] ?? null)) {
+            $workType = WorkType::query()->where('is_active', true)->find($validated['work_type_id']);
+            if ($workType === null) {
+                throw ValidationException::withMessages([
+                    'work_type_id' => 'Jenis pekerjaan yang dipilih tidak aktif.',
+                ]);
+            }
+            if ($workType->is_other && ! filled($damageType)) {
+                throw ValidationException::withMessages([
+                    'damage_type' => 'Tuliskan rincian jenis pekerjaan saat memilih Lain-lain.',
+                ]);
+            }
+            if (! $workType->is_other) {
+                $damageType = null;
+            }
+        }
+
+        $workOrder = DB::transaction(function () use ($dailyWork, $user, $targetTenant, $targetDepartment, $targetDivision, $damageType, $validated) {
             $locked = DailyWork::query()
                 ->whereKey($dailyWork->getKey())
                 ->lockForUpdate()
@@ -278,10 +305,13 @@ class DailyWorkController extends Controller
                     'description' => $validated['description'],
                     'location' => $validated['location'] ?? null,
                     'category' => $validated['category'],
-                    'priority' => $validated['priority'] ?? null,
-                    'damage_type' => $validated['damage_type'] ?? null,
+                    'work_type_id' => $validated['work_type_id'] ?? null,
+                    'damage_type' => $damageType,
+                    'personnel_count' => $validated['personnel_count'] ?? null,
                 ],
                 $copiedAttachments,
+                $targetTenant,
+                $targetDivision,
             );
 
             $now = now();

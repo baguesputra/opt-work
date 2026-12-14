@@ -91,7 +91,7 @@ class WorkData extends Model
      */
     public function department(): BelongsTo
     {
-        return $this->belongsTo(Department::class);
+        return $this->belongsTo(Department::class)->withoutGlobalScope('tenant');
     }
 
     /**
@@ -107,6 +107,6 @@ class WorkData extends Model
      */
     public function pekerja(): HasMany
     {
-        return $this->hasMany(WorkDataPekerja::class);
+        return $this->hasMany(WorkDataPekerja::class)->withoutGlobalScope('tenant');
     }
 }

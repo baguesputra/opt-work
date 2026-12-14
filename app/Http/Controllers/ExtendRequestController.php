@@ -36,7 +36,7 @@ class ExtendRequestController extends Controller
             ])
             // target_department_id wajib ikut — rantai approver lazy-load
             // department tujuan dari relasi WO.
-            ->with(['workOrder:id,nomor_wo,title,target_department_id', 'requester:id,name'])
+            ->with(['workOrder:id,tenant_id,target_tenant_id,nomor_wo,title,target_department_id,target_division_id', 'requester:id,name'])
             ->orderByDesc('created_at')
             ->limit(50)
             ->get()
@@ -63,7 +63,7 @@ class ExtendRequestController extends Controller
         if ($canDecideSchedule) {
             $scheduleExtends = WorkPlanning::query()
                 ->where('status_jadwal', WorkPlanning::STATUS_PENDING)
-                ->with(['workOrder:id,nomor_wo,title', 'extendRequester:id,name'])
+                ->with(['workOrder:id,tenant_id,target_tenant_id,nomor_wo,title', 'extendRequester:id,name'])
                 ->orderByDesc('extend_requested_at')
                 ->limit(50)
                 ->get()

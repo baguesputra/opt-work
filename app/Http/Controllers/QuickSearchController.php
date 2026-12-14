@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\Employee;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Services\WorkOrderRequestService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -39,24 +40,20 @@ class QuickSearchController extends Controller
 
         $tenantCode = (string) $request->route('tenant');
         $hasBranchOversight = $this->hasBranchOversight($user);
-
-        $reviewableDepartmentIds = Department::query()
-            ->where(function (Builder $q) use ($user): void {
-                $q->where('hod_user_id', $user->getKey())
-                    ->orWhere('manager_user_id', $user->getKey());
-
-                if ($user->employee_id !== null) {
-                    $q->orWhere('hod_employee_id', $user->employee_id);
-                }
-            })
-            ->pluck('id');
+        $requestService = app(WorkOrderRequestService::class);
 
         // 1. Work Orders (scoped strictly to user visibility)
         $woQuery = WorkOrder::query()
-            ->with('targetDepartment:id,nama_department');
+            ->with([
+                'targetTenant:id,code,name',
+                'targetDepartment:id,nama_department',
+                'targetDivision:id,nama_division',
+            ]);
 
         if (! $hasBranchOversight) {
-            $woQuery->visibleFor($user, $reviewableDepartmentIds);
+            $handled = $requestService->handledUnitIds($user);
+            $approvableWoIds = $requestService->originApprovableWorkOrderIds($user);
+            $woQuery->visibleFor($user, $handled['departments'], $handled['divisions'], $approvableWoIds);
         }
 
         $workOrders = $woQuery
@@ -67,7 +64,7 @@ class QuickSearchController extends Controller
             })
             ->latest('created_at')
             ->limit(6)
-            ->get(['id', 'nomor_wo', 'title', 'location', 'status', 'category', 'target_department_id'])
+            ->get(['id', 'tenant_id', 'target_tenant_id', 'nomor_wo', 'title', 'location', 'status', 'category', 'target_department_id', 'target_division_id'])
             ->map(fn (WorkOrder $wo): array => [
                 'id' => $wo->getKey(),
                 'nomor_wo' => $wo->nomor_wo,
@@ -75,7 +72,8 @@ class QuickSearchController extends Controller
                 'location' => $wo->location,
                 'status' => $wo->status->label(),
                 'category' => $wo->category->value,
-                'department' => $wo->targetDepartment?->nama_department,
+                'department' => $wo->targetUnitLabel(),
+                'target_branch' => $wo->isCrossBranch() ? $wo->targetTenant?->code : null,
                 'href' => route('work-orders.show', [
                     'tenant' => $tenantCode,
                     'workOrder' => $wo->getKey(),

@@ -7,14 +7,10 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * R12: revisi WO yang ditolak department pengaju, sebelum resubmit —
- * hanya requester, hanya pada status RejectedByDept (dipaksa di service).
+ * Edit / revisi WO sebelum ditugaskan atau saat ditolak unit pengaju.
  */
 class UpdateWorkOrderRequest extends FormRequest
 {
-    /**
-     * Authorization happens in the service (WorkOrderRequestService).
-     */
     public function authorize(): bool
     {
         return true;
@@ -30,7 +26,12 @@ class UpdateWorkOrderRequest extends FormRequest
             'description' => ['required', 'string', 'max:5000'],
             'location' => ['nullable', 'string', 'max:255'],
             'category' => ['required', Rule::enum(WorkOrderCategory::class)],
-            'target_department_id' => ['required', 'uuid', Rule::exists('departments', 'id')],
+            'target_tenant_id' => ['nullable', 'string', Rule::exists('tenants', 'id')],
+            'target_department_id' => ['nullable', 'uuid'],
+            'target_division_id' => ['nullable', 'uuid'],
+            'work_type_id' => ['nullable', 'uuid', Rule::exists('work_types', 'id')],
+            'damage_type' => ['nullable', 'string', 'max:120'],
+            'personnel_count' => ['nullable', 'integer', 'min:1', 'max:500'],
         ];
     }
 }

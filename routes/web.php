@@ -170,6 +170,8 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('work-orders.review');
     Route::post('work-orders/{workOrder}/assign', [WorkOrderController::class, 'assignSubmit'])
         ->name('work-orders.assign');
+    Route::post('work-orders/{workOrder}/accept-assign', [WorkOrderController::class, 'acceptAndAssign'])
+        ->name('work-orders.accept-assign');
     // Alias FE: URI berbeda (hindari duplikasi Wayfinder), aksi sama.
     Route::post('work-orders/{workOrder}/assign-submit', [WorkOrderController::class, 'assignSubmit'])
         ->name('work-orders.assign-submit');

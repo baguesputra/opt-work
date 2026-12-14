@@ -72,7 +72,7 @@ class ExtendRequest extends Model
      */
     public function workOrder(): BelongsTo
     {
-        return $this->belongsTo(WorkOrder::class);
+        return $this->belongsTo(WorkOrder::class)->withoutGlobalScope('tenant');
     }
 
     /**

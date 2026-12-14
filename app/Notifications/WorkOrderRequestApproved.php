@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
+use App\Models\User;
 use App\Models\WorkOrder;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
@@ -41,7 +42,7 @@ class WorkOrderRequestApproved extends Notification
                 'Permintaan WO %s ("%s") disetujui — diteruskan ke %s.',
                 $this->workOrder->nomor_wo,
                 $this->workOrder->title,
-                $this->workOrder->targetDepartment?->nama_department ?? '-',
+                $this->workOrder->targetUnitLabel(),
             ),
         ];
     }
@@ -58,10 +59,13 @@ class WorkOrderRequestApproved extends Notification
             '',
             '*No:* '.$this->workOrder->nomor_wo,
             '*Judul:* '.$this->workOrder->title,
-            '*Diteruskan ke:* '.($this->workOrder->targetDepartment?->nama_department ?? '-'),
+            ...($this->workOrder->isCrossBranch()
+                ? ['*Unit Bisnis Tujuan:* '.($this->workOrder->targetTenant?->name ?? '-')]
+                : []),
+            '*Diteruskan ke:* '.$this->workOrder->targetUnitLabel(),
             '',
             'Detail:',
-            $this->detailUrl(),
+            $this->detailUrl($notifiable),
         ];
 
         return implode("\n", $lines);
@@ -72,11 +76,8 @@ class WorkOrderRequestApproved extends Notification
         return 'work_order.request_approved';
     }
 
-    private function detailUrl(): string
+    private function detailUrl(object $notifiable): string
     {
-        return route('work-orders.show', [
-            'tenant' => $this->workOrder->tenant?->code,
-            'workOrder' => $this->workOrder->getKey(),
-        ]);
+        return $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
     }
 }

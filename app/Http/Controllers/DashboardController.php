@@ -201,12 +201,13 @@ class DashboardController extends Controller
         $canDecideExtends = $user->can('work-order.extend-approve')
             || $user->can('work-planning.approve');
 
+        $requestService = app(\App\Services\WorkOrderRequestService::class);
+        $approvableWoIds = $requestService->originApprovableWorkOrderIds($user);
+
         $actionAlerts = [
             'escalatedOrOverdue' => $escalatedCount,
-            'pendingApprovals' => $user->can('work-order.approve-request')
-                ? WorkOrder::query()
-                    ->where('status', WorkOrderStatus::PendingDeptApproval->value)
-                    ->count()
+            'pendingApprovals' => $user->can('work-order.approve-request') || $user->isSuperAdmin()
+                ? $approvableWoIds->count()
                 : 0,
             'pendingVerify' => $canVerify
                 ? $activeOrders->filter(fn (WorkOrder $wo) => $wo->status === WorkOrderStatus::PendingVerify
@@ -724,7 +725,11 @@ class DashboardController extends Controller
         $query = WorkOrder::query();
 
         if (! $hasBranchOversight) {
-            $query->visibleFor($user, $reviewableDepartmentIds);
+            $requestService = app(\App\Services\WorkOrderRequestService::class);
+            $handled = $requestService->handledUnitIds($user);
+            $approvableWoIds = $requestService->originApprovableWorkOrderIds($user);
+            $mergedDepartments = $reviewableDepartmentIds->merge($handled['departments'])->unique()->values();
+            $query->visibleFor($user, $mergedDepartments, $handled['divisions'], $approvableWoIds);
         }
 
         return $query;

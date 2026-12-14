@@ -51,7 +51,7 @@ class WorkOrderEvent extends Model
         ?string $toStatus = null,
         array $meta = [],
     ): self {
-        return static::create([
+        $event = new static([
             'work_order_id' => $workOrder->getKey(),
             'user_id' => $user?->getKey(),
             'action' => $action,
@@ -59,6 +59,16 @@ class WorkOrderEvent extends Model
             'to_status' => $toStatus,
             'meta' => $meta === [] ? null : $meta,
         ]);
+
+        $tenantId = Tenant::current()?->getKey() ?? $workOrder->tenant_id;
+
+        if ($tenantId !== null) {
+            $event->forceFill(['tenant_id' => $tenantId]);
+        }
+
+        $event->save();
+
+        return $event;
     }
 
     /**

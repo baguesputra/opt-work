@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
+use App\Models\User;
 use App\Models\WorkOrder;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
@@ -58,12 +59,15 @@ class WorkOrderCreated extends Notification
             '',
             '*No:* '.$this->workOrder->nomor_wo,
             '*Judul:* '.$this->workOrder->title,
-            '*Kategori:* '.$this->workOrder->category->label(),
-            '*Departemen:* '.($this->workOrder->targetDepartment?->nama_department ?? '-'),
+            '*Tipe Prioritas:* '.$this->workOrder->category->label(),
+            ...($this->workOrder->isCrossBranch()
+                ? ['*Unit Bisnis Asal:* '.($this->workOrder->tenant?->name ?? '-')]
+                : []),
+            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
             '*Pemohon:* '.($this->workOrder->requester?->name ?? '-'),
             '',
             'Detail dan review via aplikasi:',
-            $this->detailUrl(),
+            $this->detailUrl($notifiable),
         ];
 
         return implode("\n", $lines);
@@ -74,11 +78,8 @@ class WorkOrderCreated extends Notification
         return 'work_order.created';
     }
 
-    private function detailUrl(): string
+    private function detailUrl(object $notifiable): string
     {
-        return route('work-orders.show', [
-            'tenant' => $this->workOrder->tenant?->code,
-            'workOrder' => $this->workOrder->getKey(),
-        ]);
+        return $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
     }
 }

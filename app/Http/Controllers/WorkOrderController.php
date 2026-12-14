@@ -11,27 +11,30 @@ use App\Http\Requests\WorkOrder\UpdateWorkOrderRequest;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\ExtendRequest;
+use App\Models\User;
 use App\Models\WorkData;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
 use App\Models\WorkTimeLog;
+use App\Models\WorkType;
 use App\Services\ExtendRequestService;
+use App\Services\TenantAccess;
 use App\Services\WorkOrderRequestService;
 use App\Services\WorkOrderService;
 use App\Services\WorkTimeLogService;
 use App\WorkOrderCategory;
-use App\WorkOrderJobStatus;
 use App\WorkOrderStatus;
-use App\WorkOrderTicketStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -42,6 +45,7 @@ class WorkOrderController extends Controller
         private ExtendRequestService $extendRequestService,
         private WorkOrderRequestService $requestService,
         private WorkTimeLogService $workTimeLogService,
+        private TenantAccess $tenantAccess,
     ) {}
 
     public function index(Request $request): Response
@@ -50,6 +54,7 @@ class WorkOrderController extends Controller
 
         $validated = $request->validate([
             'tab' => ['nullable', 'in:all,archive'],
+            'direction' => ['nullable', 'in:all,internal,outgoing,incoming'],
             'search' => ['nullable', 'string', 'max:255'],
             'department_id' => ['nullable', 'string'],
             'status' => ['nullable', 'string', 'max:50'],
@@ -60,25 +65,18 @@ class WorkOrderController extends Controller
         ]);
 
         $tab = $validated['tab'] ?? 'all';
+        $direction = $validated['direction'] ?? 'all';
         $hasOversight = $user->isSuperAdmin()
             || $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager', 'viewer']);
 
-        $reviewableDepartmentIds = Department::query()
-            ->where(function (Builder $q) use ($user): void {
-                $q->where('hod_user_id', $user->getKey())
-                    ->orWhere('manager_user_id', $user->getKey());
+        $handled = $hasOversight ? ['departments' => collect(), 'divisions' => collect()] : $this->requestService->handledUnitIds($user);
+        $approvableWoIds = $hasOversight ? collect() : $this->requestService->originApprovableWorkOrderIds($user);
 
-                if ($user->employee_id !== null) {
-                    $q->orWhere('hod_employee_id', $user->employee_id);
-                }
-            })
-            ->pluck('id');
-
-        $baseScope = function () use ($hasOversight, $user, $reviewableDepartmentIds): Builder {
+        $baseScope = function () use ($hasOversight, $user, $handled, $approvableWoIds): Builder {
             $query = WorkOrder::query();
 
             if (! $hasOversight) {
-                $query->visibleFor($user, $reviewableDepartmentIds);
+                $query->visibleFor($user, $handled['departments'], $handled['divisions'], $approvableWoIds);
             }
 
             return $query;
@@ -89,24 +87,45 @@ class WorkOrderController extends Controller
         $allCount = $baseScope()->count();
         $archiveCount = $closedScope()->count();
         $finalizedCount = $closedScope()
-            ->whereHas('workData', fn (Builder $q) => $q->whereNotNull('finalized_at'))
+            ->whereHas('workData', fn (Builder $q) => $q->withoutGlobalScope('tenant')->whereNotNull('finalized_at'))
             ->count();
         $pendingPostMortemCount = $closedScope()
-            ->whereHas('workData', fn (Builder $q) => $q->whereNull('finalized_at'))
+            ->whereHas('workData', fn (Builder $q) => $q->withoutGlobalScope('tenant')->whereNull('finalized_at'))
             ->count();
 
-        $avgHoursRaw = WorkData::query()
+        $avgHoursRaw = WorkData::withoutGlobalScope('tenant')
             ->whereIn('work_order_id', $closedScope()->select('id'))
             ->whereNotNull('jam_pengerjaan')
             ->avg('jam_pengerjaan');
 
+        $activeTenantId = tenant()?->getTenantKey();
+
         $query = $baseScope()
             ->with([
+                'tenant:id,code,name',
+                'targetTenant:id,code,name',
                 'requester',
                 'targetDepartment',
+                'targetDivision',
+                'workType:id,code,name,is_other',
                 'workData.picLead:id,name',
                 'workData.pekerja.employee:id,nama_employee',
             ]);
+
+        if ($direction !== 'all' && $activeTenantId !== null) {
+            match ($direction) {
+                'internal' => $query
+                    ->where('tenant_id', $activeTenantId)
+                    ->where('target_tenant_id', $activeTenantId),
+                'outgoing' => $query
+                    ->where('tenant_id', $activeTenantId)
+                    ->where('target_tenant_id', '!=', $activeTenantId),
+                'incoming' => $query
+                    ->where('target_tenant_id', $activeTenantId)
+                    ->where('tenant_id', '!=', $activeTenantId),
+                default => null,
+            };
+        }
 
         if (filled($validated['search'] ?? null)) {
             $search = $validated['search'];
@@ -124,18 +143,18 @@ class WorkOrderController extends Controller
 
             if (filled($validated['from'] ?? null)) {
                 $fromDate = Carbon::parse($validated['from'])->startOfDay();
-                $query->whereHas('workData', fn (Builder $q) => $q->where('tgl_selesai_aktual', '>=', $fromDate));
+                $query->whereHas('workData', fn (Builder $q) => $q->withoutGlobalScope('tenant')->where('tgl_selesai_aktual', '>=', $fromDate));
             }
 
             if (filled($validated['to'] ?? null)) {
                 $toDate = Carbon::parse($validated['to'])->endOfDay();
-                $query->whereHas('workData', fn (Builder $q) => $q->where('tgl_selesai_aktual', '<=', $toDate));
+                $query->whereHas('workData', fn (Builder $q) => $q->withoutGlobalScope('tenant')->where('tgl_selesai_aktual', '<=', $toDate));
             }
 
             if (($validated['post_mortem'] ?? null) === 'finalized') {
-                $query->whereHas('workData', fn (Builder $q) => $q->whereNotNull('finalized_at'));
+                $query->whereHas('workData', fn (Builder $q) => $q->withoutGlobalScope('tenant')->whereNotNull('finalized_at'));
             } elseif (($validated['post_mortem'] ?? null) === 'pending') {
-                $query->whereHas('workData', fn (Builder $q) => $q->whereNull('finalized_at'));
+                $query->whereHas('workData', fn (Builder $q) => $q->withoutGlobalScope('tenant')->whereNull('finalized_at'));
             }
 
             $query->orderByDesc('updated_at');
@@ -165,11 +184,23 @@ class WorkOrderController extends Controller
                     'description' => $workOrder->description,
                     'category' => $workOrder->category->value,
                     'status' => $workOrder->status->value,
-                    'requested_schedule_date' => $workOrder->requested_schedule_date?->toDateString(),
                     'scheduled_date' => $workOrder->scheduled_date?->toDateString(),
                     'deadline_date' => $workOrder->deadline_date?->toDateString(),
                     'created_at' => $workOrder->created_at?->toIso8601String(),
                     'updated_at' => $workOrder->updated_at?->toIso8601String(),
+                    'is_cross_branch' => $workOrder->isCrossBranch(),
+                    'work_type_label' => $workOrder->resolvedWorkTypeLabel(),
+                    'personnel_count' => $workOrder->personnel_count,
+                    'origin_tenant' => $workOrder->tenant ? [
+                        'id' => $workOrder->tenant->getKey(),
+                        'code' => $workOrder->tenant->code,
+                        'name' => $workOrder->tenant->name,
+                    ] : null,
+                    'target_tenant' => $workOrder->targetTenant ? [
+                        'id' => $workOrder->targetTenant->getKey(),
+                        'code' => $workOrder->targetTenant->code,
+                        'name' => $workOrder->targetTenant->name,
+                    ] : null,
                     'requester' => $workOrder->requester ? [
                         'id' => $workOrder->requester->getKey(),
                         'name' => $workOrder->requester->name,
@@ -178,6 +209,11 @@ class WorkOrderController extends Controller
                         'id' => $workOrder->targetDepartment->getKey(),
                         'nama_department' => $workOrder->targetDepartment->nama_department,
                     ] : null,
+                    'target_division' => $workOrder->targetDivision ? [
+                        'id' => $workOrder->targetDivision->getKey(),
+                        'nama_division' => $workOrder->targetDivision->nama_division,
+                    ] : null,
+                    'target_unit_label' => $workOrder->targetUnitLabel(),
                     'deadline_state' => $deadlineState,
                     'deadline_label' => $deadlineLabel,
                     'work_data' => $workData === null ? null : [
@@ -198,6 +234,7 @@ class WorkOrderController extends Controller
             'tab' => $tab,
             'filters' => [
                 'search' => $validated['search'] ?? '',
+                'direction' => $direction,
                 'department_id' => $validated['department_id'] ?? null,
                 'status' => $validated['status'] ?? null,
                 'category' => $validated['category'] ?? null,
@@ -223,10 +260,6 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * SLA proximity of a Work Order, mirroring the "SLA proximity -> token" table
-     * in DESIGN_BRIEF: on track, due within a day, one to two days late, and
-     * escalated from H+3.
-     *
      * @return array{0: 'on_track'|'due_soon'|'overdue'|'escalated', 1: string}
      */
     private function deadlineState(WorkOrder $workOrder): array
@@ -235,8 +268,6 @@ class WorkOrderController extends Controller
             return ['on_track', 'Sesuai jadwal'];
         }
 
-        // DateTime::diff() reports the magnitude in ->days and the direction in
-        // ->invert (1 when the second date is the earlier one).
         $diff = Carbon::today()
             ->startOfDay()
             ->diff($workOrder->deadline_date->startOfDay());
@@ -269,6 +300,10 @@ class WorkOrderController extends Controller
                 ->where('is_active', true)
                 ->orderBy('nama_department')
                 ->get(['id', 'kode_department', 'nama_department']),
+            'targetBranches' => $this->requestService->targetBranchesPayload(),
+            'workTypes' => $this->requestService->activeWorkTypesPayload(),
+            'defaultTargetTenantId' => tenant()?->getTenantKey(),
+            'willNeedOriginApproval' => $this->requestService->needsApproval($request->user()),
             'categories' => WorkOrderCategory::options(),
             'requesterDepartment' => $requesterDepartment ? [
                 'id' => $requesterDepartment->getKey(),
@@ -286,31 +321,26 @@ class WorkOrderController extends Controller
             'description' => ['required', 'string'],
             'location' => ['nullable', 'string', 'max:255'],
             'category' => ['required', Rule::enum(WorkOrderCategory::class)],
-            'priority' => ['nullable', 'in:low,medium,high'],
-            'personnel_count' => ['nullable', 'integer', 'min:1'],
-            'damage_type' => ['nullable', 'string', 'max:255'],
-            'target_department_id' => [
-                'required',
-                // FR-4.1: hanya department AKTIF ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â department yang dinonaktifkan
-                // sync tidak boleh jadi tujuan WO baru (dropdown create juga
-                // hanya menampilkan yang aktif).
-                Rule::exists('departments', 'id')
-                    ->where('tenant_id', tenant()?->getTenantKey())
-                    ->where('is_active', true),
-            ],
-            'requested_schedule_date' => [
-                'nullable',
-                'date',
-                'after_or_equal:today',
-                Rule::prohibitedIf(
-                    $request->enum('category', WorkOrderCategory::class)?->allowsScheduling() === false,
-                ),
-            ],
+            'personnel_count' => ['nullable', 'integer', 'min:1', 'max:500'],
+            'work_type_id' => ['nullable', 'uuid', Rule::exists('work_types', 'id')],
+            'damage_type' => ['nullable', 'string', 'max:120'],
+            'target_tenant_id' => ['nullable', 'string', Rule::exists('tenants', 'id')],
+            'target_department_id' => ['nullable', 'uuid'],
+            'target_division_id' => ['nullable', 'uuid'],
             'attachments' => ['nullable', 'array', 'max:3'],
             'attachments.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
         ]);
 
-        $targetDepartment = Department::query()->findOrFail($validated['target_department_id']);
+        [$targetTenant, $targetDepartment, $targetDivision] = $this->requestService->resolveAndValidateTarget(
+            $validated['target_tenant_id'] ?? null,
+            $validated['target_department_id'] ?? null,
+            $validated['target_division_id'] ?? null,
+        );
+
+        $validated['damage_type'] = $this->validateAndNormalizeWorkType(
+            $validated['work_type_id'] ?? null,
+            $validated['damage_type'] ?? null,
+        );
 
         $attachments = collect($request->file('attachments', []))
             ->map(fn ($file) => Storage::disk('s3')->putFile('work-orders/'.tenant()?->getTenantKey(), $file))
@@ -321,6 +351,8 @@ class WorkOrderController extends Controller
             $targetDepartment,
             $validated,
             $attachments,
+            $targetTenant,
+            $targetDivision,
         );
 
         return redirect()
@@ -331,6 +363,7 @@ class WorkOrderController extends Controller
     public function edit(Request $request): Response
     {
         $workOrder = WorkOrder::query()
+            ->with(['workType', 'targetTenant:id,code,name', 'targetDepartment:id,kode_department,nama_department', 'targetDivision:id,kode_division,nama_division'])
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
 
@@ -342,6 +375,8 @@ class WorkOrderController extends Controller
                 ->where('is_active', true)
                 ->orderBy('nama_department')
                 ->get(['id', 'nama_department']),
+            'targetBranches' => $this->requestService->targetBranchesPayload(),
+            'workTypes' => $this->requestService->activeWorkTypesPayload(),
             'categories' => WorkOrderCategory::options(),
         ]);
     }
@@ -354,7 +389,31 @@ class WorkOrderController extends Controller
 
         Gate::authorize('work-order.update', $workOrder);
 
-        $workOrder->update($request->validated());
+        $validated = $request->validated();
+
+        [$targetTenant, $targetDepartment, $targetDivision] = $this->requestService->resolveAndValidateTarget(
+            $validated['target_tenant_id'] ?? $workOrder->target_tenant_id,
+            $validated['target_department_id'] ?? null,
+            $validated['target_division_id'] ?? null,
+        );
+
+        $damageType = $this->validateAndNormalizeWorkType(
+            $validated['work_type_id'] ?? null,
+            $validated['damage_type'] ?? null,
+        );
+
+        $workOrder->update([
+            'title' => $validated['title'],
+            'description' => $validated['description'],
+            'location' => $validated['location'] ?? null,
+            'category' => $validated['category'],
+            'target_tenant_id' => $targetTenant->getKey(),
+            'target_department_id' => $targetDepartment?->getKey(),
+            'target_division_id' => $targetDivision?->getKey(),
+            'work_type_id' => $validated['work_type_id'] ?? null,
+            'damage_type' => $damageType,
+            'personnel_count' => $validated['personnel_count'] ?? null,
+        ]);
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
@@ -384,6 +443,8 @@ class WorkOrderController extends Controller
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
 
+        $this->assertTargetActorScope($request->user(), $workOrder);
+
         $this->workOrderService->review($request->user(), $workOrder, $request->validated());
 
         $workOrder->refresh();
@@ -401,6 +462,8 @@ class WorkOrderController extends Controller
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
 
+        $this->assertTargetActorScope($request->user(), $workOrder);
+
         $this->workOrderService->assign($request->user(), $workOrder, $request->validated());
 
         $workOrder->refresh();
@@ -408,6 +471,44 @@ class WorkOrderController extends Controller
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
             ->with('success', 'Penugasan WO '.$workOrder->nomor_wo.' tersimpan.');
+    }
+
+    /**
+     * A4: Aksi terpadu penerima unit tujuan (Admin / Atasan / HOD) —
+     * terima WO & langsung delegasikan ke 1+ staf pelaksana dalam 1 langkah.
+     */
+    public function acceptAndAssign(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+
+        if (! $user->can('work-order.assign') && ! $user->can('work-order.review')) {
+            abort(403, 'Anda tidak memiliki izin menerima / menugaskan Work Order.');
+        }
+
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        abort_unless(
+            $this->requestService->isTargetHandler($user, $workOrder),
+            403,
+            'Anda bukan penerima/penanggung jawab unit tujuan Work Order ini.',
+        );
+
+        $validated = $request->validate([
+            'employees' => ['required', 'array', 'min:1'],
+            'employees.*' => ['uuid'],
+            'assignment_notes' => ['nullable', 'string', 'max:2000'],
+            'hod_notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $this->workOrderService->acceptAndAssign($user, $workOrder, $validated);
+
+        $workOrder->refresh();
+
+        return redirect()
+            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->with('success', 'WO '.$workOrder->nomor_wo.' diterima dan didelegasikan ke pelaksana.');
     }
 
     public function submit(Request $request): RedirectResponse
@@ -439,7 +540,7 @@ class WorkOrderController extends Controller
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'Hasil WO '.$workOrder->nomor_wo.' diserahkan — menunggu verifikasi HOD.');
+            ->with('success', 'Hasil WO '.$workOrder->nomor_wo.' diserahkan — menunggu verifikasi.');
     }
 
     public function verify(Request $request): RedirectResponse
@@ -449,6 +550,8 @@ class WorkOrderController extends Controller
         $workOrder = WorkOrder::query()
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
+
+        $this->assertTargetActorScope($request->user(), $workOrder);
 
         $this->workOrderService->approve($request->user(), $workOrder);
 
@@ -467,6 +570,8 @@ class WorkOrderController extends Controller
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
 
+        $this->assertTargetActorScope($request->user(), $workOrder);
+
         $validated = $request->validate([
             'revision_notes' => ['required', 'string', 'max:2000'],
         ]);
@@ -484,10 +589,6 @@ class WorkOrderController extends Controller
             ->with('success', 'Hasil WO '.$workOrder->nomor_wo.' dikembalikan untuk revisi.');
     }
 
-    /**
-     * R2/R3: approver department pengaju menyetujui permintaan lintas-
-     * department ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â WO rilis ke department tujuan dan alur lama berjalan.
-     */
     public function approveRequest(Request $request): RedirectResponse
     {
         $workOrder = WorkOrder::query()
@@ -500,12 +601,9 @@ class WorkOrderController extends Controller
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'Permintaan WO '.$workOrder->nomor_wo.' disetujui — diteruskan ke department tujuan.');
+            ->with('success', 'Permintaan WO '.$workOrder->nomor_wo.' disetujui — diteruskan ke unit tujuan.');
     }
 
-    /**
-     * R4: tolak permintaan (alasan wajib) ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â WO berhenti sebelum dept tujuan.
-     */
     public function rejectRequest(RejectWorkOrderRequest $request): RedirectResponse
     {
         $workOrder = WorkOrder::query()
@@ -521,17 +619,37 @@ class WorkOrderController extends Controller
             ->with('success', 'Permintaan WO '.$workOrder->nomor_wo.' ditolak.');
     }
 
-    /**
-     * R12: revisi WO yang ditolak ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â hanya requester, saat RejectedByDept.
-     */
     public function updateRequest(UpdateWorkOrderRequest $request): RedirectResponse
     {
-
         $workOrder = WorkOrder::query()
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
 
-        $this->requestService->updateRejected($request->user(), $workOrder, $request->validated());
+        $validated = $request->validated();
+
+        [$targetTenant, $targetDepartment, $targetDivision] = $this->requestService->resolveAndValidateTarget(
+            $validated['target_tenant_id'] ?? $workOrder->target_tenant_id,
+            $validated['target_department_id'] ?? null,
+            $validated['target_division_id'] ?? null,
+        );
+
+        $damageType = $this->validateAndNormalizeWorkType(
+            $validated['work_type_id'] ?? null,
+            $validated['damage_type'] ?? null,
+        );
+
+        $this->requestService->updateRejected($request->user(), $workOrder, [
+            'title' => $validated['title'],
+            'description' => $validated['description'],
+            'location' => $validated['location'] ?? null,
+            'category' => $validated['category'],
+            'target_tenant_id' => $targetTenant->getKey(),
+            'target_department_id' => $targetDepartment?->getKey(),
+            'target_division_id' => $targetDivision?->getKey(),
+            'work_type_id' => $validated['work_type_id'] ?? null,
+            'damage_type' => $damageType,
+            'personnel_count' => $validated['personnel_count'] ?? null,
+        ]);
 
         $workOrder->refresh();
 
@@ -540,9 +658,6 @@ class WorkOrderController extends Controller
             ->with('success', 'Revisi WO '.$workOrder->nomor_wo.' tersimpan — silakan ajukan ulang.');
     }
 
-    /**
-     * R12: ajukan ulang setelah revisi ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â kembali ke gerbang approval.
-     */
     public function resubmitRequest(Request $request): RedirectResponse
     {
         $workOrder = WorkOrder::query()
@@ -555,13 +670,9 @@ class WorkOrderController extends Controller
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'WO '.$workOrder->nomor_wo.' diajukan ulang ke department pengaju.');
+            ->with('success', 'WO '.$workOrder->nomor_wo.' diajukan ulang ke atasan/HOD.');
     }
 
-    /**
-     * R12: cancel ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â (a) requester/approver dept pengaju saat belum rilis,
-     * (b) reviewer dept tujuan membatalkan duplikat saat review.
-     */
     public function cancelRequest(CancelWorkOrderRequest $request): RedirectResponse
     {
         $workOrder = WorkOrder::query()
@@ -583,45 +694,31 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * R20: Approval inbox ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â permintaan WO lintas-department yang MENUNGGU
-     * keputusan department PENGAJU, terpisah dari antrian WO masuk
-     * department tujuan. Anggota rantai approver (ADR-0011) melihat
-     * permintaan dari department-nya sendiri; keputusan tetap dipaksa di
-     * WorkOrderRequestService (bukan cuma UI).
+     * Approval inbox: seluruh pengajuan WO staf asal yang menunggu keputusan
+     * Atasan Divisi / HOD asal pada cabang aktif.
      */
     public function approvals(Request $request): Response
     {
         $user = $request->user();
 
-        $approverDepartmentIds = Department::query()
-            ->where('hod_user_id', $user->getKey())
-            ->orWhere('manager_user_id', $user->getKey())
-            ->pluck('id');
-
-        if ($user->employee_id !== null
-            && $user->hasAnyRole(['hod', 'staf_admin_dept'])) {
-            $ownDepartmentId = $user->employee?->department_id;
-
-            if ($ownDepartmentId !== null) {
-                $approverDepartmentIds->push($ownDepartmentId);
-            }
-        }
-
-        $workOrders = WorkOrder::query()
-            ->with(['requester:id,name', 'targetDepartment:id,nama_department'])
+        $allPending = WorkOrder::query()
+            ->with([
+                'requester:id,name',
+                'tenant:id,code,name',
+                'targetTenant:id,code,name',
+                'targetDepartment:id,nama_department',
+                'targetDivision:id,nama_division',
+                'workType:id,code,name,is_other',
+            ])
             ->where('status', WorkOrderStatus::PendingDeptApproval->value)
-            ->whereHas(
-                'requester.employee',
-                fn ($query) => $query->whereIn(
-                    'department_id',
-                    $approverDepartmentIds->unique()->values(),
-                ),
-            )
             ->orderByDesc('created_at')
-            ->paginate(12)
-            ->withQueryString();
+            ->get()
+            ->filter(fn (WorkOrder $workOrder): bool => $this->requestService->canDecide($user, $workOrder))
+            ->values();
 
-        $requests = $workOrders->through(fn (WorkOrder $workOrder): array => [
+        $page = max(1, (int) $request->integer('page', 1));
+        $perPage = 12;
+        $sliced = $allPending->forPage($page, $perPage)->values()->map(fn (WorkOrder $workOrder): array => [
             'id' => $workOrder->getKey(),
             'nomor_wo' => $workOrder->nomor_wo,
             'title' => $workOrder->title,
@@ -629,33 +726,49 @@ class WorkOrderController extends Controller
             'category' => $workOrder->category->value,
             'requester_name' => $workOrder->requester?->name,
             'target_department' => $workOrder->targetDepartment?->nama_department,
+            'target_division' => $workOrder->targetDivision?->nama_division,
+            'target_unit_label' => $workOrder->targetUnitLabel(),
+            'target_tenant_code' => $workOrder->targetTenant?->code,
+            'target_tenant_name' => $workOrder->targetTenant?->name,
+            'is_cross_branch' => $workOrder->isCrossBranch(),
+            'work_type_label' => $workOrder->resolvedWorkTypeLabel(),
             'created_at' => $workOrder->created_at->toIso8601String(),
-            // OQ-4b: penanda kandidat duplikat ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â keputusan tetap manusia.
             'duplicate_numbers' => $this->requestService
                 ->duplicateCandidates($workOrder, 3)
                 ->pluck('nomor_wo')
                 ->all(),
         ]);
 
+        $requests = new LengthAwarePaginator(
+            $sliced,
+            $allPending->count(),
+            $perPage,
+            $page,
+            [
+                'path' => $request->url(),
+                'query' => $request->query(),
+            ],
+        );
+
         return Inertia::render('work-orders/approvals', [
             'requests' => $requests,
         ]);
     }
 
-    /**
-     * R15: "Tugasan Saya" ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â WO eksekusi aktif yang ditugaskan ke karyawan
-     * ini (assigned/in_progress/revision), lengkap dengan penugasi, lokasi,
-     * deadline proximity, dan timer durasi server-computed (R17). Akses
-     * terbuka untuk akun ter-authentikasi; daftar hanya memuat WO yang
-     * benar-benar menugaskannya (whereJsonContains assigned_employees).
-     */
     public function my(Request $request): Response
     {
         $user = $request->user();
         $employeeId = (string) ($user->employee_id ?? '');
 
         $workOrders = WorkOrder::query()
-            ->with(['requester:id,name', 'targetDepartment:id,nama_department'])
+            ->with([
+                'requester:id,name',
+                'tenant:id,code,name',
+                'targetTenant:id,code,name',
+                'targetDepartment:id,nama_department',
+                'targetDivision:id,nama_division',
+                'workType:id,code,name,is_other',
+            ])
             ->whereIn('status', [
                 WorkOrderStatus::Assigned->value,
                 WorkOrderStatus::InProgress->value,
@@ -678,9 +791,7 @@ class WorkOrderController extends Controller
             ->map(fn (WorkOrder $workOrder) => $workOrder->getKey())
             ->all();
 
-        // Penugasi = pengguna pada event `assigned` terakhir per WO
-        // (satu query untuk seluruh halaman, bukan N+1).
-        $assigners = WorkOrderEvent::query()
+        $assigners = WorkOrderEvent::withoutGlobalScope('tenant')
             ->whereIn('work_order_id', $workOrderIds)
             ->where('action', 'assigned')
             ->with('user:id,name')
@@ -689,10 +800,9 @@ class WorkOrderController extends Controller
             ->groupBy('work_order_id')
             ->map(fn ($events) => $events->first()?->user?->name);
 
-        // Timer milik karyawan ini untuk tiap WO (satu query).
         $timeLogs = $employeeId === ''
             ? collect()
-            : WorkTimeLog::query()
+            : WorkTimeLog::withoutGlobalScope('tenant')
                 ->whereIn('work_order_id', $workOrderIds)
                 ->where('employee_id', $employeeId)
                 ->get()
@@ -714,10 +824,13 @@ class WorkOrderController extends Controller
                 'deadline_state' => $this->deadlineState($workOrder)[0],
                 'deadline_label' => $this->deadlineState($workOrder)[1],
                 'target_department' => $workOrder->targetDepartment?->nama_department,
+                'target_unit_label' => $workOrder->targetUnitLabel(),
+                'is_cross_branch' => $workOrder->isCrossBranch(),
+                'origin_tenant_code' => $workOrder->tenant?->code,
+                'origin_tenant_name' => $workOrder->tenant?->name,
+                'work_type_label' => $workOrder->resolvedWorkTypeLabel(),
                 'assigner_name' => $assigners->get($workOrder->getKey()),
                 'attachments_count' => count($workOrder->attachments ?? []),
-                // R17: dihitung server dari timestamp tersimpan ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â dasar
-                // yang benar setelah refresh atau di perangkat lain.
                 'time_log' => $timeLog === null ? null : [
                     'state' => $timeLog->timerState(),
                     'elapsed_seconds' => $timeLog->elapsedSeconds(),
@@ -734,9 +847,6 @@ class WorkOrderController extends Controller
     {
         $workOrderId = $request->route('workOrder');
 
-        // The tenant global scope must apply here: the work order has to
-        // belong to the tenant the URL (and tenant.access) resolved to ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â
-        // withoutGlobalScope() would serve another branch's WO by id.
         $workOrderModel = WorkOrder::query()
             ->where('id', $workOrderId)
             ->firstOrFail();
@@ -744,8 +854,12 @@ class WorkOrderController extends Controller
         Gate::authorize('work-order.view', $workOrderModel);
 
         $workOrderModel->load([
+            'tenant:id,code,name',
+            'targetTenant:id,code,name',
             'requester',
             'targetDepartment:id,kode_department,nama_department',
+            'targetDivision:id,kode_division,nama_division',
+            'workType:id,code,name,is_other',
             'sourceDailyWork.employee:id,nama_employee',
         ]);
 
@@ -753,27 +867,33 @@ class WorkOrderController extends Controller
             ? $this->requestService->requesterDepartment($workOrderModel->requester)?->nama_department
             : null;
 
-        // The assign dialog lists karyawan pelaksana of the target department
-        // only for users who may assign; assignee names hydrate for everyone
-        // (read-only display of who is on the job).
-        $canAssign = $request->user()?->can('work-order.assign') ?? false;
+        $user = $request->user();
+        $targetTenantId = $workOrderModel->target_tenant_id ?: $workOrderModel->tenant_id;
 
-        $employees = $canAssign
-            ? Employee::query()
-                ->where('department_id', $workOrderModel->target_department_id)
-                ->orderBy('nama_employee')
-                ->get(['id', 'nama_employee', 'nik_employee', 'photo_url'])
+        $canHandleTarget = $user !== null
+            && $workOrderModel->released_at !== null
+            && $this->requestService->isTargetHandler($user, $workOrderModel)
+            && ($user->can('work-order.assign') || $user->can('work-order.review'));
+
+        $canVerifyTarget = $user !== null
+            && $workOrderModel->released_at !== null
+            && $user->can('work-order.verify')
+            && $this->canActOnTarget($user, $workOrderModel);
+
+        $shouldLoadEmployees = $canHandleTarget || ($user !== null && $user->can('work-order.assign') && $this->canActOnTarget($user, $workOrderModel));
+
+        $employees = $shouldLoadEmployees
+            ? $this->targetAssignableEmployees($workOrderModel)
             : collect();
 
         $assignees = $workOrderModel->assigned_employees !== null
-            ? Employee::query()
+            ? Employee::withoutGlobalScope('tenant')
+                ->where('tenant_id', $targetTenantId)
                 ->whereIn('id', $workOrderModel->assigned_employees)
                 ->orderBy('nama_employee')
                 ->get(['id', 'nama_employee', 'nik_employee', 'photo_url'])
             : collect();
 
-        // FR-1.9: full audit trail of the WO, newest first ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â every recorded
-        // WorkOrderEvent with its actor.
         $events = $workOrderModel->events()
             ->with('user:id,name')
             ->orderByDesc('created_at')
@@ -788,10 +908,6 @@ class WorkOrderController extends Controller
                 'created_at' => $event->created_at->toIso8601String(),
             ]);
 
-        // FR-2.3: pengajuan extend deadline WO telat ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â panel keputusan dan
-        // status pengajuan di halaman detail, terbaru dulu. Visibilitas
-        // panel (boleh mengaju / boleh memutuskan) dihitung server-side
-        // agar browser tidak menduplikasi aturan jendela extend.
         $pendingExtend = $workOrderModel->extendRequests()
             ->whereIn('status', [
                 ExtendRequestStatus::PendingTeamLeader->value,
@@ -813,8 +929,6 @@ class WorkOrderController extends Controller
                 'created_at' => $request->created_at->toIso8601String(),
             ]);
 
-        $user = $request->user();
-
         $canRequestExtend = $user !== null && $pendingExtend === null
             ? $this->extendRequestService->canRequestExtend($user, $workOrderModel)
             : false;
@@ -823,8 +937,6 @@ class WorkOrderController extends Controller
             ? $this->extendRequestService->canDecideExtend($user, $pendingExtend)
             : false;
 
-        // ADR-0011: gerbang approval ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â mirror server-side untuk panel
-        // frontend (keputusan tetap dipaksa ulang di service).
         $canDecideRequest = $user !== null
             && $workOrderModel->status === WorkOrderStatus::PendingDeptApproval
             && $this->requestService->isApprover($user, $workOrderModel);
@@ -843,7 +955,7 @@ class WorkOrderController extends Controller
 
         $canCancelDuplicate = $user !== null
             && $workOrderModel->status === WorkOrderStatus::WaitingHod
-            && $this->requestService->isTargetReviewer($user, $workOrderModel);
+            && $this->requestService->isTargetHandler($user, $workOrderModel);
 
         $duplicateCandidates = ($canDecideRequest || $canCancelDuplicate)
             ? $this->requestService
@@ -855,7 +967,6 @@ class WorkOrderController extends Controller
                 ->all()
             : [];
 
-        // R12: dialog revisi memilih ulang department tujuan (aktif saja).
         $departments = $canEditRequest
             ? Department::query()
                 ->where('is_active', true)
@@ -863,8 +974,6 @@ class WorkOrderController extends Controller
                 ->get(['id', 'nama_department'])
             : collect();
 
-        // ADR-0011 R15ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã…â€œR17: timer durasi untuk pelaksana ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â mirror
-        // server-side; aksi tetap dipaksa ulang di WorkTimeLogService.
         $myEmployeeId = (string) ($user?->employee_id ?? '');
         $isAssignee = $myEmployeeId !== ''
             && in_array($myEmployeeId, $workOrderModel->assigned_employees ?? [], true);
@@ -898,8 +1007,6 @@ class WorkOrderController extends Controller
             'finished_at' => $myTimeLog->finished_at?->toIso8601String(),
         ];
 
-        // FR-2.4: Work Planning untuk WO Terjadwal ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â detail jadwal + status
-        // extend schedule; visibilitas panel dihitung server-side.
         $planning = $workOrderModel->planning()->with('extendRequester:id,name')->first();
 
         $canUpdatePlanning = $user !== null
@@ -917,6 +1024,9 @@ class WorkOrderController extends Controller
         [$deadlineState, $deadlineLabel] = $this->deadlineState($workOrderModel);
         $workOrderModel->setAttribute('deadline_state', $deadlineState);
         $workOrderModel->setAttribute('deadline_label', $deadlineLabel);
+        $workOrderModel->setAttribute('is_cross_branch', $workOrderModel->isCrossBranch());
+        $workOrderModel->setAttribute('work_type_label', $workOrderModel->resolvedWorkTypeLabel());
+        $workOrderModel->setAttribute('target_unit_label', $workOrderModel->targetUnitLabel());
 
         $workData = $workOrderModel->workData()
             ->with(['picLead:id,name', 'pekerja.employee:id,nama_employee'])
@@ -937,6 +1047,8 @@ class WorkOrderController extends Controller
             'extend_requests' => $extendRequests,
             'can_request_extend' => $canRequestExtend,
             'can_decide_extend' => $canDecideExtend,
+            'can_handle_target' => $canHandleTarget,
+            'can_verify_target' => $canVerifyTarget,
             'planning' => $planning === null ? null : [
                 'id' => $planning->id,
                 'tgl_jadwal' => $planning->tgl_jadwal?->toDateString(),
@@ -983,6 +1095,8 @@ class WorkOrderController extends Controller
             'is_requester' => $user?->getKey() === $workOrderModel->requester_user_id,
             'duplicate_candidates' => $duplicateCandidates,
             'departments' => $departments,
+            'targetBranches' => $canEditRequest ? $this->requestService->targetBranchesPayload() : [],
+            'workTypes' => $canEditRequest ? $this->requestService->activeWorkTypesPayload() : [],
             'is_assignee' => $isAssignee,
             'my_time_log' => $myTimeLogPayload,
             'can_accept_time' => $canAcceptTime,
@@ -1001,14 +1115,9 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * Load the Work Order and its target-department employees for a workflow page.
+     * Load the Work Order and its target employees for standalone workflow pages.
      *
-     * The route carries a `{tenant}` parameter, so `ControllerDispatcher` splats
-     * all route parameters into the method ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â `WorkOrder $workOrder` route model
-     * binding would bind `{tenant}` to `$workOrder` instead of the model.
-     * Manual resolution mirrors the existing `show()` method.
-     *
-     * @return array{workOrder: WorkOrder, employees: Collection<Employee>}
+     * @return array{workOrder: WorkOrder, employees: \Illuminate\Support\Collection<int, mixed>}
      */
     private function loadWorkOrderAndEmployees(Request $request): array
     {
@@ -1016,20 +1125,11 @@ class WorkOrderController extends Controller
             ->where('id', $request->route('work_order'))
             ->firstOrFail();
 
-        $employees = Employee::query()
-            ->where('department_id', $workOrder->target_department_id)
-            ->orderBy('nama_employee')
-            ->get(['id', 'nama_employee']);
+        $employees = $this->targetAssignableEmployees($workOrder);
 
         return compact('workOrder', 'employees');
     }
 
-    /**
-     * HOD review page ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â render the HOD decision screen for a work order.
-     *
-     * Loads target department employees for the assign/review selection.
-     * See loadWorkOrderAndEmployees() note on manual WorkOrder resolution.
-     */
     public function hodReview(Request $request): Response
     {
         ['workOrder' => $workOrder, 'employees' => $employees] = $this->loadWorkOrderAndEmployees($request);
@@ -1042,12 +1142,6 @@ class WorkOrderController extends Controller
         ]);
     }
 
-    /**
-     * Assign page ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â render the employee assignment screen for a work order.
-     *
-     * Loads target department employees for selection.
-     * See loadWorkOrderAndEmployees() note on manual WorkOrder resolution.
-     */
     public function assignForm(Request $request): Response
     {
         ['workOrder' => $workOrder, 'employees' => $employees] = $this->loadWorkOrderAndEmployees($request);
@@ -1060,10 +1154,6 @@ class WorkOrderController extends Controller
         ]);
     }
 
-    /**
-     * Submit results page ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â render the result submission screen.
-     * See loadWorkOrderAndEmployees() note on manual WorkOrder resolution.
-     */
     public function showSubmitResults(Request $request): Response
     {
         ['workOrder' => $workOrder, 'employees' => $employees] = $this->loadWorkOrderAndEmployees($request);
@@ -1076,10 +1166,6 @@ class WorkOrderController extends Controller
         ]);
     }
 
-    /**
-     * Verify page ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â render the HOD verification screen.
-     * See loadWorkOrderAndEmployees() note on manual WorkOrder resolution.
-     */
     public function showVerify(Request $request): Response
     {
         ['workOrder' => $workOrder, 'employees' => $employees] = $this->loadWorkOrderAndEmployees($request);
@@ -1093,12 +1179,6 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * Redirect browser to the S3 public URL for one attachment of a work order.
-     *
-     * Attachments now live on S3 (visibility: public). We still route through
-     * this controller so the tenant middleware stack can verify ownership before
-     * handing the browser a CDN URL ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â no unauthenticated cross-branch access.
-     *
      * @return RedirectResponse
      */
     public function attachment(Request $request, string $index)
@@ -1122,16 +1202,11 @@ class WorkOrderController extends Controller
 
         abort_if(! Storage::disk($disk)->exists($path), 404);
 
-        // Redirect to the public CDN URL ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â€šÂ¬Ã‚Â no streaming through Laravel.
         return $disk === 's3'
             ? redirect(Storage::disk('s3')->url($path))
             : Storage::disk($disk)->response($path);
     }
 
-    /**
-     * FR-3.3: Finalisasi analitik post-mortem pada Work Order selesai
-     * (append-only; setelah finalized_at terisi, record terkunci selamanya).
-     */
     public function finalizePostMortem(Request $request): RedirectResponse
     {
         Gate::authorize('work-order.finalize');
@@ -1160,7 +1235,7 @@ class WorkOrderController extends Controller
         ]);
 
         DB::transaction(function () use ($request, $workOrder, $workData, $validated): void {
-            $updated = WorkData::query()
+            $updated = WorkData::withoutGlobalScope('tenant')
                 ->whereKey($workData->getKey())
                 ->whereNull('finalized_at')
                 ->update([
@@ -1184,5 +1259,117 @@ class WorkOrderController extends Controller
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
             ->with('success', 'Analitik Post-Mortem '.$workOrder->nomor_wo.' tersimpan — arsip kini terkunci.');
+    }
+
+    /**
+     * Validasi & normalisasi teks kustom bila memilih opsi "Lain-lain" pada
+     * master Jenis Pekerjaan.
+     */
+    private function validateAndNormalizeWorkType(?string $workTypeId, ?string $damageType): ?string
+    {
+        if (! filled($workTypeId)) {
+            return filled($damageType) ? trim((string) $damageType) : null;
+        }
+
+        $workType = WorkType::query()->where('is_active', true)->find($workTypeId);
+
+        if ($workType === null) {
+            throw ValidationException::withMessages([
+                'work_type_id' => 'Jenis pekerjaan yang dipilih tidak tersedia atau tidak aktif.',
+            ]);
+        }
+
+        if ($workType->is_other) {
+            if (! filled($damageType)) {
+                throw ValidationException::withMessages([
+                    'damage_type' => 'Tuliskan rincian jenis pekerjaan saat memilih Lain-lain.',
+                ]);
+            }
+
+            return trim((string) $damageType);
+        }
+
+        return null;
+    }
+
+    /**
+     * Pastikan aktor benar-benar berwenang pada cabang & unit tujuan WO:
+     * - Cabang asal tidak boleh mengeksekusi aksi unit tujuan pada WO keluar.
+     * - Karyawan departemen lain tidak boleh menyentuh WO unit target lain.
+     */
+    private function assertTargetActorScope(?User $user, WorkOrder $workOrder): void
+    {
+        if ($user === null) {
+            abort(403);
+        }
+
+        abort_unless(
+            $this->canActOnTarget($user, $workOrder),
+            403,
+            'Anda tidak berwenang menindaklanjuti Work Order milik unit/cabang tujuan lain.',
+        );
+    }
+
+    private function canActOnTarget(User $user, WorkOrder $workOrder): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+
+        if (! $this->tenantAccess->canOperate($user, $targetTenantId)) {
+            return false;
+        }
+
+        if ($user->employee_id === null || $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager'])) {
+            return true;
+        }
+
+        return $this->requestService->isTargetHandler($user, $workOrder);
+    }
+
+    /**
+     * Daftar staf pelaksana di cabang & unit tujuan, mengelompokkan staf di
+     * `target_division_id` ke bagian paling atas.
+     *
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    private function targetAssignableEmployees(WorkOrder $workOrder): \Illuminate\Support\Collection
+    {
+        $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+
+        $query = Employee::withoutGlobalScope('tenant')
+            ->with(['division' => fn ($q) => $q->withoutGlobalScope('tenant')->select('id', 'nama_division')])
+            ->where('tenant_id', $targetTenantId)
+            ->whereNull('banned_at');
+
+        if ($workOrder->target_department_id !== null) {
+            $query->where('department_id', $workOrder->target_department_id);
+        } elseif ($workOrder->target_division_id !== null) {
+            $query->where('division_id', $workOrder->target_division_id);
+        } else {
+            return collect();
+        }
+
+        return $query
+            ->orderBy('nama_employee')
+            ->get(['id', 'nama_employee', 'nik_employee', 'photo_url', 'division_id'])
+            ->map(function (Employee $emp) use ($workOrder): array {
+                $inTargetDivision = $workOrder->target_division_id !== null
+                    && $emp->division_id === $workOrder->target_division_id;
+
+                return [
+                    'id' => $emp->getKey(),
+                    'nama_employee' => $emp->nama_employee,
+                    'nik_employee' => $emp->nik_employee,
+                    'photo_url' => $emp->photo_url,
+                    'division_id' => $emp->division_id,
+                    'division_name' => $emp->division?->nama_division,
+                    'in_target_division' => $inTargetDivision,
+                ];
+            })
+            ->sortByDesc('in_target_division')
+            ->values();
     }
 }

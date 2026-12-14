@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\ExtendRequest;
+use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -76,10 +77,7 @@ class ExtendRequestRejected extends Notification
 
         $lines[] = '';
         $lines[] = 'Detail WO:';
-        $lines[] = route('work-orders.show', [
-            'tenant' => $workOrder?->tenant?->code,
-            'workOrder' => $workOrder?->getKey(),
-        ]);
+        $lines[] = $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null) ?? '';
 
         return implode("\n", $lines);
     }

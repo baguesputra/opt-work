@@ -34,7 +34,7 @@ class WorkTimeLogService
             $employeeId = $this->assertAssignee($actor, $workOrder);
             $this->assertExecutable($workOrder);
 
-            $log = $this->firstOrNew($workOrder->getKey(), $employeeId);
+            $log = $this->firstOrNew($workOrder, $employeeId);
 
             if ($log->accepted_at !== null) {
                 abort(409, 'Work Order ini sudah Anda terima.');
@@ -61,7 +61,7 @@ class WorkTimeLogService
             $employeeId = $this->assertAssignee($actor, $workOrder);
             $this->assertExecutable($workOrder);
 
-            $log = $this->firstOrNew($workOrder->getKey(), $employeeId);
+            $log = $this->firstOrNew($workOrder, $employeeId);
 
             if ($log->accepted_at === null) {
                 abort(409, 'Terima Work Order terlebih dahulu sebelum mulai bekerja.');
@@ -96,7 +96,7 @@ class WorkTimeLogService
             $employeeId = $this->assertAssignee($actor, $workOrder);
             $this->assertExecutable($workOrder);
 
-            $log = $this->existing($workOrder->getKey(), $employeeId);
+            $log = $this->existing($workOrder, $employeeId);
 
             if ($log->started_at === null || $log->finished_at !== null) {
                 abort(409, 'Timer belum berjalan atau sudah selesai.');
@@ -127,7 +127,7 @@ class WorkTimeLogService
             $employeeId = $this->assertAssignee($actor, $workOrder);
             $this->assertExecutable($workOrder);
 
-            $log = $this->existing($workOrder->getKey(), $employeeId);
+            $log = $this->existing($workOrder, $employeeId);
 
             if ($log->paused_at === null) {
                 abort(409, 'Timer tidak sedang dipause.');
@@ -161,7 +161,7 @@ class WorkTimeLogService
      */
     public function finish(WorkOrder $workOrder, string $employeeId): void
     {
-        $log = WorkTimeLog::query()
+        $log = WorkTimeLog::withoutGlobalScope('tenant')
             ->where('work_order_id', $workOrder->getKey())
             ->where('employee_id', $employeeId)
             ->first();
@@ -194,7 +194,7 @@ class WorkTimeLogService
      */
     public function logFor(WorkOrder $workOrder, string $employeeId): ?WorkTimeLog
     {
-        return WorkTimeLog::query()
+        return WorkTimeLog::withoutGlobalScope('tenant')
             ->where('work_order_id', $workOrder->getKey())
             ->where('employee_id', $employeeId)
             ->first();
@@ -227,18 +227,26 @@ class WorkTimeLogService
         }
     }
 
-    private function firstOrNew(string $workOrderId, string $employeeId): WorkTimeLog
+    private function firstOrNew(WorkOrder $workOrder, string $employeeId): WorkTimeLog
     {
-        return WorkTimeLog::query()
+        $log = WorkTimeLog::withoutGlobalScope('tenant')
             ->firstOrNew([
-                'work_order_id' => $workOrderId,
+                'work_order_id' => $workOrder->getKey(),
                 'employee_id' => $employeeId,
             ]);
+
+        if (! $log->exists) {
+            $log->forceFill([
+                'tenant_id' => $workOrder->target_tenant_id ?: $workOrder->tenant_id,
+            ]);
+        }
+
+        return $log;
     }
 
-    private function existing(string $workOrderId, string $employeeId): WorkTimeLog
+    private function existing(WorkOrder $workOrder, string $employeeId): WorkTimeLog
     {
-        $log = $this->firstOrNew($workOrderId, $employeeId);
+        $log = $this->firstOrNew($workOrder, $employeeId);
 
         if (! $log->exists) {
             abort(409, 'Timer belum dimulai untuk Work Order ini.');

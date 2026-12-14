@@ -52,9 +52,26 @@ class WahaWhatsAppChannel
             ? $notification->workOrder
             : null;
 
-        $tenantId = $workOrder?->tenant_id
-            ?? Tenant::current()?->id
-            ?? ($notifiable instanceof User ? $notifiable->tenant_id : null);
+        // Lintas cabang: pilih sesi WA cabang penerima bila tersedia (atau cabang aktif / asal WO).
+        $recipientTenantId = $notifiable instanceof User ? $notifiable->resolvedHomeTenantId() : null;
+        $tenantId = $recipientTenantId
+            ?? $workOrder?->target_tenant_id
+            ?? $workOrder?->tenant_id
+            ?? Tenant::current()?->id;
+
+        if ($workOrder !== null && $workOrder->isCrossBranch() && $tenantId !== null && TenantWaSession::activeFor($tenantId) === null) {
+            $fallbackOrder = array_filter([
+                $workOrder->target_tenant_id,
+                $workOrder->tenant_id,
+            ]);
+
+            foreach ($fallbackOrder as $candidateTenantId) {
+                if (TenantWaSession::activeFor($candidateTenantId) !== null) {
+                    $tenantId = $candidateTenantId;
+                    break;
+                }
+            }
+        }
 
         // null kecuali sesi tenant ini benar-benar aktif (working) — satu-satunya
         // jalur menjadi sesi pengirim, tanpa fallback ke tenant/nomor lain.

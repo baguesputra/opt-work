@@ -108,10 +108,18 @@ class TenantController extends Controller
         $counts = [];
 
         foreach (self::TENANT_SCOPED as $model => $label) {
-            $counts[$label] = $model::query()
-                ->withoutGlobalScope('tenant')
-                ->where('tenant_id', $tenantId)
-                ->count();
+            $query = $model::query()->withoutGlobalScope('tenant');
+
+            if ($model === WorkOrder::class) {
+                $query->where(function ($q) use ($tenantId): void {
+                    $q->where('tenant_id', $tenantId)
+                        ->orWhere('target_tenant_id', $tenantId);
+                });
+            } else {
+                $query->where('tenant_id', $tenantId);
+            }
+
+            $counts[$label] = $query->count();
         }
 
         return $counts;

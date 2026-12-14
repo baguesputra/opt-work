@@ -6,6 +6,7 @@ use App\Console\Commands\SyncTenantData;
 use App\Http\Responses\LoginResponse;
 use App\Services\LoginLanding;
 use App\Services\Sso\OptiGateSamlProvider;
+use App\Services\TenantAccess;
 use App\Services\WorkOrderRequestService;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -117,29 +118,27 @@ class AppServiceProvider extends ServiceProvider
          * Guest (role guest, nol permission ADR-0006) terblokir otomatis.
          */
         Gate::define('work-order.view', function ($user, $workOrder): bool {
-            // requester
+            // 1. Pembuat WO selalu dapat melihat pengajuannya sendiri.
             if ($workOrder->requester_user_id === $user->getKey()) {
                 return true;
             }
 
-            // R8: WO yang belum dirilis (masih di gerbang approval
-            // department pengaju) hanya terlihat oleh requester dan rantai
-            // approver department pengaju — department tujuan maupun
-            // pemegang work-order.read biasa diblokir sampai approve.
-            if ($workOrder->released_at === null) {
-                return app(WorkOrderRequestService::class)->isApprover($user, $workOrder);
-            }
+            $requestService = app(WorkOrderRequestService::class);
+            $tenantAccess = app(TenantAccess::class);
 
-            // HOD / deputy dept target
-            $dept = $workOrder->targetDepartment;
-            if ($dept !== null) {
-                if ($dept->hod_user_id === $user->getKey()
-                    || $dept->manager_user_id === $user->getKey()) {
+            // 2. Sebelum rilis (`released_at === null`): hanya pembuat, atasan/HOD
+            //    unit pengaju, atau pimpinan/pengawas cabang ASAL yang boleh lihat.
+            if ($workOrder->released_at === null) {
+                if ($requestService->isApprover($user, $workOrder)) {
                     return true;
                 }
+
+                return $tenantAccess->canOperate($user, $workOrder->tenant_id)
+                    && $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager', 'viewer'])
+                    && $user->can('work-order.read');
             }
 
-            // pelaksana lintas department
+            // 3. Setelah rilis: pelaksana yang ditugaskan selalu boleh melihat.
             $employeeId = $user->employee_id;
             if ($employeeId !== null && is_array($workOrder->assigned_employees)) {
                 if (in_array((string) $employeeId, $workOrder->assigned_employees, true)) {
@@ -147,8 +146,22 @@ class AppServiceProvider extends ServiceProvider
                 }
             }
 
-            // fall back to broad read permission
-            return $user->can('work-order.read');
+            // 4. Penerima / penanggung jawab unit tujuan (HOD / Team Leader / Admin Dept).
+            if ($requestService->isTargetHandler($user, $workOrder)) {
+                return true;
+            }
+
+            // 5. Approver asal tetap boleh memantau progres tiket yang disetujuinya.
+            if ($requestService->isApprover($user, $workOrder)) {
+                return true;
+            }
+
+            // 6. Pengguna dengan work-order.read pada cabang asal atau cabang tujuan
+            //    (lintas cabang yang sudah rilis).
+            $involvedBranch = $tenantAccess->canOperate($user, $workOrder->tenant_id)
+                || ($workOrder->target_tenant_id !== null && $tenantAccess->canOperate($user, $workOrder->target_tenant_id));
+
+            return $involvedBranch && $user->can('work-order.read');
         });
     }
 }

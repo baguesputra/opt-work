@@ -22,13 +22,19 @@ use Illuminate\Support\Collection;
 /**
  * @property string $id
  * @property string $tenant_id
+ * @property string $target_tenant_id
  * @property string $nomor_wo
  * @property int $requester_user_id
- * @property string $target_department_id
+ * @property string|null $target_department_id
+ * @property string|null $target_division_id
+ * @property string|null $work_type_id
  * @property WorkOrderCategory $category
  * @property string $title
  * @property string $description
  * @property string|null $location
+ * @property string|null $priority
+ * @property int|null $personnel_count
+ * @property string|null $damage_type
  * @property array<int, string>|null $attachments
  * @property WorkOrderStatus $status
  * @property WorkOrderTicketStatus|null $status_tiket
@@ -56,9 +62,12 @@ use Illuminate\Support\Collection;
  * @property Carbon|null $updated_at
  */
 #[Fillable([
+    'target_tenant_id',
     'nomor_wo',
     'requester_user_id',
     'target_department_id',
+    'target_division_id',
+    'work_type_id',
     'category',
     'title',
     'description',
@@ -97,12 +106,44 @@ class WorkOrder extends Model
 
     protected static function booted(): void
     {
+        // Visibilitas dual-cabang (lintas Unit Bisnis):
+        // - Cabang asal (`tenant_id = T`) selalu melihat WO keluar pada semua status.
+        // - Cabang tujuan (`target_tenant_id = T`) HANYA melihat WO masuk setelah
+        //   dirilis (`released_at IS NOT NULL`) dari atasan/HOD cabang asal.
+        // - Cabang pihak ketiga tetap terisolasi (`1 = 0` bila Tenant::current() null).
+        static::addGlobalScope('tenant', function (Builder $builder): void {
+            $tenant = Tenant::current();
+
+            if (! $tenant) {
+                $builder->whereRaw('1 = 0');
+
+                return;
+            }
+
+            $tenantId = $tenant->getKey();
+
+            $builder->where(function (Builder $scoped) use ($tenantId): void {
+                $scoped->where($scoped->qualifyColumn('tenant_id'), $tenantId)
+                    ->orWhere(function (Builder $incoming) use ($tenantId): void {
+                        $incoming->where($incoming->qualifyColumn('target_tenant_id'), $tenantId)
+                            ->whereNotNull($incoming->qualifyColumn('released_at'));
+                    });
+            });
+        });
+
         // ADR-0011 (R8): WO yang lahir tanpa melewati gerbang approval —
         // alur lama, factory, dan fixtures — langsung dianggap dirilis ke
-        // department tujuan. Gerbang hanya hidup di
-        // WorkOrderService::create() lintas-department, yang men-set
-        // released_at secara eksplisit (null selama menunggu persetujuan).
+        // unit tujuan. Gerbang hanya hidup di WorkOrderService::create(),
+        // yang men-set released_at secara eksplisit (null selama pending).
         static::creating(function (WorkOrder $workOrder): void {
+            if (! $workOrder->getAttribute('target_tenant_id')) {
+                $fallbackTenantId = $workOrder->getAttribute('tenant_id') ?? Tenant::current()?->getKey();
+
+                if ($fallbackTenantId !== null) {
+                    $workOrder->forceFill(['target_tenant_id' => $fallbackTenantId]);
+                }
+            }
+
             if (! array_key_exists('released_at', $workOrder->getAttributes())) {
                 $workOrder->released_at = now();
             }
@@ -121,6 +162,7 @@ class WorkOrder extends Model
             'status' => WorkOrderStatus::class,
             'status_tiket' => WorkOrderTicketStatus::class,
             'status_pekerjaan' => WorkOrderJobStatus::class,
+            'personnel_count' => 'integer',
             'attachments' => 'array',
             'released_at' => 'datetime',
             'requested_schedule_date' => 'date',
@@ -138,6 +180,16 @@ class WorkOrder extends Model
     }
 
     /**
+     * Cabang tujuan eksekusi WO.
+     *
+     * @return BelongsTo<Tenant, $this>
+     */
+    public function targetTenant(): BelongsTo
+    {
+        return $this->belongsTo(Tenant::class, 'target_tenant_id');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function requester(): BelongsTo
@@ -146,42 +198,73 @@ class WorkOrder extends Model
     }
 
     /**
+     * Departemen tujuan — `withoutGlobalScope('tenant')` agar WO lintas
+     * cabang tetap dapat merender nama departemen tujuan di cabang asal.
+     *
      * @return BelongsTo<Department, $this>
      */
     public function targetDepartment(): BelongsTo
     {
-        return $this->belongsTo(Department::class, 'target_department_id');
+        return $this->belongsTo(Department::class, 'target_department_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * Divisi tujuan (opsional, atau divisi independen tanpa departemen).
+     *
+     * @return BelongsTo<Division, $this>
+     */
+    public function targetDivision(): BelongsTo
+    {
+        return $this->belongsTo(Division::class, 'target_division_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * Master Jenis Pekerjaan global.
+     *
+     * @return BelongsTo<WorkType, $this>
+     */
+    public function workType(): BelongsTo
+    {
+        return $this->belongsTo(WorkType::class, 'work_type_id');
     }
 
     /**
      * D1 — pihak yang berhak melihat daftar WO, dipakai index + timeline
-     * bersama: Requester, reviewer department target (hod_user_id /
-     * manager_user_id), DAN pelaksana yang tercantum di assigned_employees —
-     * pelaksana lintas department sebelumnya hanya menjangkau WO-nya lewat
-     * link notifikasi (memblokir FR-1.7 submit).
+     * bersama: Requester, approver cabang asal, reviewer/admin unit target
+     * (setelah dirilis), DAN pelaksana yang tercantum di assigned_employees.
      *
-     * Semua klausul or-nya hidup di satu grup where agar men AND dengan
-     * filter lain milik pemanggil (mis. WHERE scheduled_date BETWEEN ...).
-     *
-     * @param  Collection<int|string, mixed>  $departmentIds  id department yang
-     *                                                        dipegang user
-     *                                                        (hod/manager).
-     *                                                        Boleh kosong.
+     * @param  Collection<int|string, mixed>  $departmentIds  id department target yang dipegang user
+     * @param  Collection<int|string, mixed>|null  $divisionIds  id divisi target yang dipegang user
+     * @param  Collection<int|string, mixed>|null  $originApproverWoIds  id WO pending cabang asal yang boleh diputuskan user
      */
-    public function scopeVisibleFor(Builder $query, User $user, Collection $departmentIds): void
-    {
-        $query->where(function ($group) use ($user, $departmentIds): void {
+    public function scopeVisibleFor(
+        Builder $query,
+        User $user,
+        Collection $departmentIds,
+        ?Collection $divisionIds = null,
+        ?Collection $originApproverWoIds = null,
+    ): void {
+        $query->where(function ($group) use ($user, $departmentIds, $divisionIds, $originApproverWoIds): void {
             $group->where('requester_user_id', $user->getKey());
 
             if ($departmentIds->isNotEmpty()) {
                 $group->orWhere(function ($released) use ($departmentIds): void {
-                    // R8: department tujuan tidak melihat WO yang belum
-                    // dirilis dari department pengaju (gerbang approval
-                    // lintas-department) — termasuk di daftar, hitungan,
-                    // dan pencarian.
                     $released->whereIn('target_department_id', $departmentIds)
                         ->whereNotNull('released_at');
                 });
+            }
+
+            if ($divisionIds !== null && $divisionIds->isNotEmpty()) {
+                $group->orWhere(function ($releasedDiv) use ($divisionIds): void {
+                    $releasedDiv->whereIn('target_division_id', $divisionIds)
+                        ->whereNotNull('released_at');
+                });
+            }
+
+            if ($originApproverWoIds !== null && $originApproverWoIds->isNotEmpty()) {
+                $group->orWhereIn('id', $originApproverWoIds);
             }
 
             if ($user->employee_id !== null) {
@@ -191,11 +274,89 @@ class WorkOrder extends Model
     }
 
     /**
+     * Apakah WO ini ditujukan ke Unit Bisnis berbeda dari cabang pengaju.
+     */
+    public function isCrossBranch(): bool
+    {
+        return filled($this->target_tenant_id) && $this->target_tenant_id !== $this->tenant_id;
+    }
+
+    /**
+     * Label Jenis Pekerjaan efektif: menggabungkan master WorkType (termasuk
+     * teks kustom apabila memilih "Lain-lain") atau fallback kolom legacy.
+     */
+    public function resolvedWorkTypeLabel(): ?string
+    {
+        $type = $this->workType;
+
+        if ($type !== null) {
+            if ($type->is_other && filled($this->damage_type)) {
+                return $type->name.': '.trim((string) $this->damage_type);
+            }
+
+            return $type->name;
+        }
+
+        return filled($this->damage_type) ? trim((string) $this->damage_type) : null;
+    }
+
+    /**
+     * Ringkasan unit kerja tujuan (Departemen · Divisi atau Divisi independen).
+     */
+    public function targetUnitLabel(): string
+    {
+        $dept = $this->targetDepartment?->nama_department;
+        $div = $this->targetDivision?->nama_division;
+
+        if (filled($dept) && filled($div)) {
+            return "{$dept} · {$div}";
+        }
+
+        return (string) ($dept ?? $div ?? '-');
+    }
+
+    /**
+     * URL detail WO yang aman terhadap middleware tenant penerima (mencegah
+     * 403 lintas cabang saat pengguna cabang tujuan mengeklik link WA/email).
+     */
+    public function urlForRecipient(?User $recipient = null, ?string $fallbackTenantCode = null): string
+    {
+        $originCode = $this->relationLoaded('tenant')
+            ? $this->tenant?->code
+            : Tenant::query()->whereKey($this->tenant_id)->value('code');
+
+        $targetCode = $this->relationLoaded('targetTenant')
+            ? $this->targetTenant?->code
+            : Tenant::query()->whereKey($this->target_tenant_id)->value('code');
+
+        $chosenCode = null;
+
+        if ($recipient !== null) {
+            $homeTenantId = $recipient->resolvedHomeTenantId();
+
+            if ($homeTenantId !== null && $homeTenantId === $this->target_tenant_id && filled($targetCode)) {
+                $chosenCode = (string) $targetCode;
+            } elseif ($homeTenantId !== null && $homeTenantId === $this->tenant_id && filled($originCode)) {
+                $chosenCode = (string) $originCode;
+            } elseif ($recipient->isSuperAdmin()) {
+                $chosenCode = $fallbackTenantCode ?? $targetCode ?? $originCode;
+            }
+        }
+
+        $chosenCode ??= $fallbackTenantCode ?? $originCode ?? $targetCode ?? 'hq';
+
+        return route('work-orders.show', [
+            'tenant' => $chosenCode,
+            'workOrder' => $this->getKey(),
+        ]);
+    }
+
+    /**
      * @return HasMany<WorkOrderEvent, $this>
      */
     public function events(): HasMany
     {
-        return $this->hasMany(WorkOrderEvent::class);
+        return $this->hasMany(WorkOrderEvent::class)->withoutGlobalScope('tenant');
     }
 
     /**
@@ -205,7 +366,7 @@ class WorkOrder extends Model
      */
     public function workTimeLogs(): HasMany
     {
-        return $this->hasMany(WorkTimeLog::class);
+        return $this->hasMany(WorkTimeLog::class)->withoutGlobalScope('tenant');
     }
 
     /**
@@ -213,7 +374,7 @@ class WorkOrder extends Model
      */
     public function extendRequests(): HasMany
     {
-        return $this->hasMany(ExtendRequest::class);
+        return $this->hasMany(ExtendRequest::class)->withoutGlobalScope('tenant');
     }
 
     /**
@@ -224,7 +385,7 @@ class WorkOrder extends Model
      */
     public function planning(): HasOne
     {
-        return $this->hasOne(WorkPlanning::class);
+        return $this->hasOne(WorkPlanning::class)->withoutGlobalScope('tenant');
     }
 
     /**
@@ -235,7 +396,7 @@ class WorkOrder extends Model
      */
     public function workData(): HasOne
     {
-        return $this->hasOne(WorkData::class);
+        return $this->hasOne(WorkData::class)->withoutGlobalScope('tenant');
     }
 
     /**
@@ -245,7 +406,7 @@ class WorkOrder extends Model
      */
     public function sourceDailyWork(): HasOne
     {
-        return $this->hasOne(DailyWork::class, 'escalated_work_order_id');
+        return $this->hasOne(DailyWork::class, 'escalated_work_order_id')->withoutGlobalScope('tenant');
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
+use App\Models\User;
 use App\Models\WorkPlanning;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
@@ -75,10 +76,7 @@ class WorkScheduleExtendRequested extends Notification
 
         $lines[] = '';
         $lines[] = 'Setujui / Tolak:';
-        $lines[] = route('work-orders.show', [
-            'tenant' => $workOrder?->tenant?->code,
-            'workOrder' => $workOrder?->getKey(),
-        ]);
+        $lines[] = $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null) ?? '';
 
         return implode("\n", $lines);
     }
