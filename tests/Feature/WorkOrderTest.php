@@ -85,46 +85,47 @@ it('stores image attachments for the work order', function () {
     expect(Storage::disk('s3')->exists($workOrder->attachments[0]))->toBeTrue();
 });
 
-it('rejects a requested schedule date for urgent by accident', function () {
+it('stores optional personnel_count as null when unspecified on create', function () {
     initTenant('hq');
     $department = Department::create(['kode_department' => 'DEP-IT', 'nama_department' => 'IT']);
     $requester = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
     $requester->givePermissionTo('work-order.create');
     Notification::fake();
 
-    $response = $this
-        ->actingAs($requester)
+    $this->actingAs($requester)
         ->post('/hq/work-orders', [
-            'title' => 'Kecelakaan kerja',
+            'title' => 'Perbaikan AC',
             'description' => 'Pekerja terjatuh dari tangga',
             'category' => 'accident',
             'target_department_id' => $department->getKey(),
             'requested_schedule_date' => today()->toDateString(),
-        ]);
+        ])
+        ->assertRedirect();
 
-    $response->assertSessionHasErrors('requested_schedule_date');
-    $this->assertDatabaseCount('work_orders', 0);
+    $workOrder = WorkOrder::query()->sole();
+    expect($workOrder->personnel_count)->toBeNull()
+        ->and($workOrder->requested_schedule_date)->toBeNull();
 });
 
-it('accepts a requested schedule date for a normal work order', function () {
+it('ignores legacy requested_schedule_date field on normal work order creation (A2)', function () {
     initTenant('hq');
     $department = Department::create(['kode_department' => 'DEP-IT', 'nama_department' => 'IT']);
     $requester = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
     $requester->givePermissionTo('work-order.create');
     Notification::fake();
 
-    $this
-        ->actingAs($requester)
+    $this->actingAs($requester)
         ->post('/hq/work-orders', [
             'title' => 'Pemeliharaan rutin',
             'description' => 'Service AC berkala',
             'category' => 'normal',
             'target_department_id' => $department->getKey(),
             'requested_schedule_date' => today()->addDays(2)->toDateString(),
-        ]);
+        ])
+        ->assertRedirect();
 
     $workOrder = WorkOrder::query()->sole();
-    expect($workOrder->requested_schedule_date?->toDateString())->toBe(today()->addDays(2)->toDateString());
+    expect($workOrder->requested_schedule_date)->toBeNull();
 });
 
 it('falls back to the department manager when no hod is set', function () {
@@ -507,7 +508,7 @@ it('lists only active departments on the WO create page', function () {
             ->where('departments.0.nama_department', 'Aktif'));
 });
 
-it('persists priority, personnel_count and damage_type on create (FR-1.1)', function () {
+it('persists personnel_count and damage_type on create (FR-1.1)', function () {
     initTenant('hq');
     $hod = createUser(['tenant_id' => Tenant::where('code', 'hq')->first()->id]);
     $department = Department::create([
@@ -525,14 +526,12 @@ it('persists priority, personnel_count and damage_type on create (FR-1.1)', func
             'description' => 'AC ruang server mati total',
             'category' => 'normal',
             'target_department_id' => $department->getKey(),
-            'priority' => 'high',
             'personnel_count' => 3,
             'damage_type' => 'elektrikal',
         ])->assertRedirect();
 
     $wo = WorkOrder::query()->sole();
-    expect($wo->priority)->toBe('high')
-        ->and((int) $wo->personnel_count)->toBe(3)
+    expect((int) $wo->personnel_count)->toBe(3)
         ->and($wo->damage_type)->toBe('elektrikal');
 });
 

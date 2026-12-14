@@ -119,17 +119,17 @@ it('routes a cross-department WO into the approval gate and notifies only the re
     Notification::assertNothingSentTo($hodTujuan);
 });
 
-it('lets a same-department WO skip the gate and reach the target HOD directly', function () {
+it('routes a same-department staff WO through origin approval before reaching the target HOD (A3)', function () {
     Notification::fake();
     [$requester, $hodPengaju, , $deptPengaju] = makeApprovalScenario();
 
     $workOrder = storeWorkOrderAs($requester, woStorePayload($deptPengaju, 'Perbaikan printer ruang IT'));
 
-    expect($workOrder->status)->toBe(WorkOrderStatus::WaitingHod)
-        ->and($workOrder->released_at)->not->toBeNull();
+    expect($workOrder->status)->toBe(WorkOrderStatus::PendingDeptApproval)
+        ->and($workOrder->released_at)->toBeNull();
 
-    Notification::assertSentTo($hodPengaju, WorkOrderCreated::class);
-    Notification::assertNotSentTo($hodPengaju, WorkOrderRequestSubmitted::class);
+    Notification::assertSentTo($hodPengaju, WorkOrderRequestSubmitted::class);
+    Notification::assertNotSentTo($hodPengaju, WorkOrderCreated::class);
 });
 
 it('lets an account without a department skip the gate', function () {
@@ -228,11 +228,10 @@ it('denies an approver from another department', function () {
     expect($workOrder->refresh()->status)->toBe(WorkOrderStatus::PendingDeptApproval);
 });
 
-it('blocks self-approval even when the requester is the department HOD and falls back to the deputy', function () {
+it('lets a department HOD requester bypass origin approval directly to the target department (A3)', function () {
     Notification::fake();
     $tenant = Tenant::where('code', 'hq')->first();
 
-    // Requester = HOD department-nya sendiri (OQ-3).
     $hodRequester = createUser(['tenant_id' => $tenant->id]);
     $hodRequester->assignRole('hod');
     $hodRequester->givePermissionTo(['work-order.create', 'work-order.approve-request', 'work-order.read']);
@@ -259,21 +258,11 @@ it('blocks self-approval even when the requester is the department HOD and falls
 
     $workOrder = storeWorkOrderAs($hodRequester, woStorePayload($deptTujuan, 'Renovasi gudang teknik'));
 
-    // R9: self-approval terblokir…
-    $this->actingAs($hodRequester)->post(route('work-orders.request.approve', [
-        'tenant' => 'hq',
-        'workOrder' => $workOrder->getKey(),
-    ]))->assertForbidden();
+    expect($workOrder->refresh()->status)->toBe(WorkOrderStatus::WaitingHod)
+        ->and($workOrder->released_at)->not->toBeNull();
 
-    expect($workOrder->refresh()->status)->toBe(WorkOrderStatus::PendingDeptApproval);
-
-    // …dan rantai fallback (deputy) yang memutuskan.
-    $this->actingAs($deputy)->post(route('work-orders.request.approve', [
-        'tenant' => 'hq',
-        'workOrder' => $workOrder->getKey(),
-    ]))->assertRedirect();
-
-    expect($workOrder->refresh()->status)->toBe(WorkOrderStatus::WaitingHod);
+    Notification::assertSentTo($hodTujuan, WorkOrderCreated::class);
+    Notification::assertNotSentTo($deputy, WorkOrderRequestSubmitted::class);
 });
 
 it('rejects with a mandatory reason and keeps the WO away from the target department', function () {
