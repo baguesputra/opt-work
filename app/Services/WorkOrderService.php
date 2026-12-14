@@ -11,6 +11,8 @@ use App\Models\WorkData;
 use App\Models\WorkDataPekerja;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
+use App\Models\WorkOrderWorkLog;
+use App\Models\WorkTimeLog;
 use App\Notifications\WorkOrderAssigned;
 use App\Notifications\WorkOrderCreated;
 use App\Notifications\WorkOrderRejected;
@@ -217,6 +219,83 @@ class WorkOrderService
     }
 
     /**
+     * 2A (Kendala Dept Lain): buat WO Prasyarat yang langsung dirilis ke unit
+     * tujuan agar pekerjaan pendukung bisa dijalankan paralel / berurutan.
+     *
+     * @param  array{title: string, description: string}  $data
+     */
+    public function createPrerequisiteForHold(
+        User $actor,
+        WorkOrder $parent,
+        Tenant $targetTenant,
+        ?Department $targetDepartment,
+        ?Division $targetDivision,
+        array $data,
+    ): WorkOrder {
+        return DB::transaction(function () use ($actor, $parent, $targetTenant, $targetDepartment, $targetDivision, $data): WorkOrder {
+            $originTenant = Tenant::query()->find($parent->target_tenant_id ?: $parent->tenant_id) ?? $targetTenant;
+            $description = trim($data['description'])
+                ."\n\n[WO Prasyarat untuk {$parent->nomor_wo}: {$parent->title}]";
+
+            $attempt = 0;
+
+            while (true) {
+                try {
+                    $prereq = WorkOrder::create([
+                        'tenant_id' => $originTenant->getKey(),
+                        'target_tenant_id' => $targetTenant->getKey(),
+                        'parent_work_order_id' => $parent->getKey(),
+                        'nomor_wo' => $this->generateNomorWo($originTenant),
+                        'requester_user_id' => $actor->getKey(),
+                        'target_department_id' => $targetDepartment?->getKey(),
+                        'target_division_id' => $targetDivision?->getKey(),
+                        'work_type_id' => $parent->work_type_id,
+                        'category' => $parent->category->value,
+                        'title' => trim($data['title']),
+                        'description' => $description,
+                        'location' => $parent->location,
+                        'priority' => $parent->priority,
+                        'personnel_count' => $parent->personnel_count,
+                        'damage_type' => $parent->damage_type,
+                        'status' => WorkOrderStatus::WaitingHod->value,
+                        'status_tiket' => WorkOrderTicketStatus::WaitingHod->value,
+                        'status_pekerjaan' => null,
+                        'released_at' => now(),
+                    ]);
+
+                    break;
+                } catch (QueryException $exception) {
+                    $attempt++;
+
+                    if ($attempt >= 5 || ! $this->isDuplicateKey($exception)) {
+                        throw $exception;
+                    }
+                }
+            }
+
+            $prereq->loadMissing(['targetDepartment', 'targetDivision', 'targetTenant']);
+
+            WorkOrderEvent::record(
+                $prereq,
+                $actor,
+                'created',
+                null,
+                WorkOrderStatus::WaitingHod->value,
+                [
+                    'prerequisite_for_id' => $parent->getKey(),
+                    'prerequisite_for_nomor_wo' => $parent->nomor_wo,
+                ],
+            );
+
+            $this->hodNotificationResolver
+                ->resolveForWorkOrder($prereq)
+                ->each(fn (User $recipient) => $recipient->notify(new WorkOrderCreated($prereq)));
+
+            return $prereq;
+        });
+    }
+
+    /**
      * Unique-constraint violation across drivers: MySQL 1062, sqlite 19/2067.
      */
     private function isDuplicateKey(QueryException $exception): bool
@@ -305,6 +384,9 @@ class WorkOrderService
                 WorkOrderStatus::HodApproved,
                 WorkOrderStatus::Scheduled,
                 WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::OnHold,
+                WorkOrderStatus::Revision,
             ], true)) {
                 abort(409, 'Work Order sudah meninggalkan tahap penerimaan / penugasan.');
             }
@@ -360,6 +442,9 @@ class WorkOrderService
                 WorkOrderStatus::HodApproved,
                 WorkOrderStatus::Scheduled,
                 WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::OnHold,
+                WorkOrderStatus::Revision,
             ], true)) {
                 abort(409, 'Work Order sudah meninggalkan tahap penugasan.');
             }
@@ -392,6 +477,7 @@ class WorkOrderService
                 'status' => WorkOrderStatus::PendingVerify->value,
                 'status_tiket' => null,
                 'status_pekerjaan' => WorkOrderJobStatus::PendingVerify->value,
+                'progress_percent' => 100,
             ]);
 
             WorkOrderEvent::record(
@@ -406,9 +492,33 @@ class WorkOrderService
                 ],
             );
 
+            $now = now();
+
             if ($actor->employee_id !== null) {
-                $this->workTimeLogService->finish($workOrder, (string) $actor->employee_id);
+                $actorTimer = $this->workTimeLogService->logFor($workOrder, (string) $actor->employee_id);
+                if ($actorTimer !== null && $actorTimer->started_at !== null && $actorTimer->finished_at === null) {
+                    $finalLog = new WorkOrderWorkLog([
+                        'work_order_id' => $workOrder->getKey(),
+                        'employee_id' => (string) $actor->employee_id,
+                        'user_id' => $actor->getKey(),
+                        'work_date' => $now->copy()->timezone(config('app.timezone', 'Asia/Makassar'))->toDateString(),
+                        'shift_label' => null,
+                        'entry_type' => 'final_submit',
+                        'started_at' => $actorTimer->started_at,
+                        'ended_at' => $now,
+                        'duration_minutes' => max(1, (int) round($actorTimer->elapsedSeconds($now) / 60)),
+                        'progress_percent' => 100,
+                        'summary' => $notes,
+                        'photos' => $attachments === [] ? null : array_slice($attachments, 0, 2),
+                    ]);
+                    $finalLog->forceFill([
+                        'tenant_id' => $workOrder->target_tenant_id ?: $workOrder->tenant_id,
+                    ]);
+                    $finalLog->save();
+                }
             }
+
+            $this->workTimeLogService->finishAllActive($workOrder, $now);
 
             $this->hodNotificationResolver
                 ->resolveForWorkOrder($workOrder)
@@ -445,6 +555,8 @@ class WorkOrderService
             );
 
             $this->generateWorkData($workOrder, $hod);
+
+            app(WorkOrderHoldService::class)->notifyDependentWorkOrdersOnClose($workOrder, $hod);
 
             $this->verifyResultRecipients($workOrder)
                 ->each(fn (User $recipient) => $recipient->notify(new WorkOrderVerified($workOrder)));
@@ -559,13 +671,26 @@ class WorkOrderService
     ): void {
         $firstAssignment = $workOrder->assigned_at === null;
         $previousIds = collect($workOrder->assigned_employees ?? []);
+        $preserveActiveState = in_array($from, [
+            WorkOrderStatus::InProgress,
+            WorkOrderStatus::OnHold,
+            WorkOrderStatus::Revision,
+        ], true);
+
+        $targetStatus = $preserveActiveState ? $from : WorkOrderStatus::Assigned;
+        $targetJobStatus = match ($targetStatus) {
+            WorkOrderStatus::InProgress => WorkOrderJobStatus::InProgress->value,
+            WorkOrderStatus::OnHold => WorkOrderJobStatus::OnHold->value,
+            WorkOrderStatus::Revision => WorkOrderJobStatus::Revision->value,
+            default => WorkOrderJobStatus::Assigned->value,
+        };
 
         $attributes = [
             'assigned_employees' => $employees->modelKeys(),
             'assignment_notes' => $data['assignment_notes'] ?? null,
-            'status' => WorkOrderStatus::Assigned,
+            'status' => $targetStatus,
             'status_tiket' => WorkOrderTicketStatus::HodApproved->value,
-            'status_pekerjaan' => WorkOrderJobStatus::Assigned->value,
+            'status_pekerjaan' => $targetJobStatus,
             'assigned_at' => $firstAssignment ? now() : $workOrder->assigned_at,
             'deadline_date' => $firstAssignment
                 ? app(DeadlineCalculator::class)->calculate($workOrder->category, now())
@@ -584,7 +709,15 @@ class WorkOrderService
 
         $employeeIds = $employees->modelKeys();
         $removedIds = $previousIds->diff($employeeIds)->values()->all();
-        $recipients = $employees
+        $addedIds = collect($employeeIds)->diff($previousIds)->values();
+
+        // Saat penugasan pertama / status Assigned ulang, notifikasi ke semua; saat edit tim di tengah
+        // pengerjaan, kirim notifikasi penugasan khusus kepada personel tambahan agar tidak spam tim lama.
+        $notifyEmployees = $firstAssignment
+            ? $employees
+            : $employees->filter(fn (Employee $emp): bool => $addedIds->contains($emp->getKey()));
+
+        $recipients = $notifyEmployees
             ->map(fn (Employee $employee) => $employee->user)
             ->filter();
         $unlinkedIds = $employees
@@ -597,9 +730,10 @@ class WorkOrderService
             $assigner,
             'assigned',
             $from->value,
-            WorkOrderStatus::Assigned->value,
+            $targetStatus->value,
             [
                 'employee_ids' => $employeeIds,
+                'added_employee_ids' => $addedIds->all(),
                 'removed_employee_ids' => $removedIds,
                 'notified_user_ids' => $recipients->pluck('id')->all(),
                 'unlinked_employee_ids' => $unlinkedIds,
@@ -655,10 +789,43 @@ class WorkOrderService
     {
         $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
 
+        $loggedEmployeeIds = WorkOrderWorkLog::withoutGlobalScope('tenant')
+            ->where('work_order_id', $workOrder->getKey())
+            ->whereNotNull('employee_id')
+            ->distinct()
+            ->pluck('employee_id')
+            ->all();
+
+        $allWorkerIds = array_values(array_unique(array_merge(
+            $workOrder->assigned_employees ?? [],
+            $loggedEmployeeIds,
+        )));
+
         $employees = Employee::withoutGlobalScope('tenant')
             ->where('tenant_id', $targetTenantId)
-            ->whereIn('id', $workOrder->assigned_employees ?? [])
+            ->whereIn('id', $allWorkerIds)
             ->get();
+
+        $activeManMinutes = (int) WorkOrderWorkLog::withoutGlobalScope('tenant')
+            ->where('work_order_id', $workOrder->getKey())
+            ->sum('duration_minutes');
+
+        if ($activeManMinutes === 0) {
+            $elapsedSeconds = WorkTimeLog::withoutGlobalScope('tenant')
+                ->where('work_order_id', $workOrder->getKey())
+                ->get()
+                ->sum(fn (WorkTimeLog $log): int => $log->elapsedSeconds());
+            $activeManMinutes = (int) round($elapsedSeconds / 60);
+        }
+
+        $activeManHours = round($activeManMinutes / 60, 2);
+        $onHoldHours = round(((int) $workOrder->total_hold_minutes) / 60, 2);
+        $wallClockHours = $workOrder->assigned_at !== null
+            ? max(0.0, (float) $workOrder->assigned_at->floatDiffInHours(now()))
+            : 0.0;
+        $netLeadHours = $onHoldHours > 0.0
+            ? max(0.0, round($wallClockHours - $onHoldHours, 2))
+            : round($wallClockHours, 2);
 
         $workData = new WorkData([
             'work_order_id' => $workOrder->getKey(),
@@ -667,7 +834,10 @@ class WorkOrderService
             'status_pekerjaan' => 'selesai',
             'tgl_mulai_aktual' => $workOrder->assigned_at,
             'tgl_selesai_aktual' => now(),
-            'jam_pengerjaan' => $workOrder->assigned_at?->floatDiffInHours(now()),
+            'jam_pengerjaan' => $netLeadHours,
+            'active_man_hours' => $activeManHours,
+            'on_hold_hours' => $onHoldHours,
+            'net_lead_hours' => $netLeadHours,
             'gambar_sebelum' => $workOrder->attachments ?? [],
             'gambar_sesudah' => $workOrder->result_attachments ?? [],
             'pic_lead_user_id' => $hod->getKey(),

@@ -29,6 +29,12 @@ enum WorkOrderStatus: string
 
     case InProgress = 'in_progress';
 
+    /**
+     * WO tertunda karena kendala (menunggu barang/Purchasing, dept lain, vendor, dll.).
+     * Selama status ini jam SLA dibekukan dan tidak terkena eskalasi.
+     */
+    case OnHold = 'on_hold';
+
     case PendingVerify = 'pending_verify';
 
     case Revision = 'revision';
@@ -69,6 +75,7 @@ enum WorkOrderStatus: string
             self::Scheduled => 'Terjadwal',
             self::Assigned => 'Ditugaskan',
             self::InProgress => 'Dalam Pengerjaan',
+            self::OnHold => 'Tertunda (Kendala)',
             self::PendingVerify => 'Menunggu Verifikasi Hasil',
             self::Revision => 'Revisi',
             self::Closed => 'Selesai',

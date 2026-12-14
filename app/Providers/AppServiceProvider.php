@@ -156,6 +156,13 @@ class AppServiceProvider extends ServiceProvider
                 return true;
             }
 
+            // 4B. Unit yang diberitahu dalam kendala On-Hold (mis. Purchasing) berhak memantau.
+            $handledDepts = $requestService->handledUnitIds($user)['departments'];
+            if ($handledDepts->isNotEmpty()
+                && $workOrder->holds()->whereIn('notified_department_id', $handledDepts)->exists()) {
+                return true;
+            }
+
             // 5. Approver asal tetap boleh memantau progres tiket yang disetujuinya.
             if ($requestService->isApprover($user, $workOrder)) {
                 return true;

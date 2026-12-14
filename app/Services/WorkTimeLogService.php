@@ -5,8 +5,11 @@ namespace App\Services;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
+use App\Models\WorkOrderWorkLog;
 use App\Models\WorkTimeLog;
+use App\WorkOrderJobStatus;
 use App\WorkOrderStatus;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -189,6 +192,214 @@ class WorkTimeLogService
     }
 
     /**
+     * Hentikan seluruh timer aktif pelaksana saat WO diserahkan final atau masuk
+     * status Tertunda (On-Hold). Saat masuk On-Hold ($recordHoldLogs = true), sesi
+     * berjalan diarsipkan ke WorkOrderWorkLog agar pelaksana bisa mulai shift baru
+     * setelah kendala selesai.
+     */
+    public function finishAllActive(
+        WorkOrder $workOrder,
+        ?CarbonInterface $endedAt = null,
+        bool $recordHoldLogs = false,
+        ?User $actor = null,
+        ?string $holdReason = null,
+    ): void {
+        $resolvedEnd = $endedAt ?? now();
+
+        $activeLogs = WorkTimeLog::withoutGlobalScope('tenant')
+            ->where('work_order_id', $workOrder->getKey())
+            ->whereNotNull('started_at')
+            ->whereNull('finished_at')
+            ->get();
+
+        foreach ($activeLogs as $log) {
+            $elapsedSeconds = $log->elapsedSeconds($resolvedEnd);
+            $startedAt = $log->started_at;
+
+            if ($recordHoldLogs) {
+                $minutes = max(1, (int) round($elapsedSeconds / 60));
+                $summaryText = 'Sesi kerja dijeda otomatis karena kendala'
+                    .(filled($holdReason) ? ': '.str((string) $holdReason)->limit(180)->toString() : '.');
+
+                $entry = new WorkOrderWorkLog([
+                    'work_order_id' => $workOrder->getKey(),
+                    'employee_id' => $log->employee_id,
+                    'user_id' => $actor?->getKey(),
+                    'work_date' => $resolvedEnd->copy()->timezone(config('app.timezone', 'Asia/Makassar'))->toDateString(),
+                    'shift_label' => null,
+                    'entry_type' => 'hold_pause',
+                    'started_at' => $startedAt,
+                    'ended_at' => $resolvedEnd,
+                    'duration_minutes' => $minutes,
+                    'progress_percent' => $workOrder->progress_percent ?: null,
+                    'summary' => $summaryText,
+                ]);
+                $entry->forceFill([
+                    'tenant_id' => $workOrder->target_tenant_id ?: $workOrder->tenant_id,
+                ]);
+                $entry->save();
+
+                $log->forceFill([
+                    'started_at' => null,
+                    'paused_at' => null,
+                    'paused_seconds' => 0,
+                    'pause_log' => null,
+                    'finished_at' => null,
+                ])->save();
+            } else {
+                if ($log->paused_at !== null) {
+                    $log->paused_seconds += (int) $log->paused_at->diffInSeconds($resolvedEnd);
+
+                    $entries = $log->pause_log ?? [];
+                    $last = count($entries) - 1;
+
+                    if ($last >= 0 && ! isset($entries[$last]['resumed_at'])) {
+                        $entries[$last]['resumed_at'] = $resolvedEnd->toIso8601String();
+                    }
+
+                    $log->pause_log = $entries;
+                    $log->paused_at = null;
+                }
+
+                $log->finished_at = $resolvedEnd;
+                $log->save();
+            }
+        }
+    }
+
+    /**
+     * 3A: Catat histori pengerjaan per shift / update progres tanpa menutup WO.
+     * Mendukung Mode Timer (Selesai Shift -> arsip sesi & reset timer agar besok/shift
+     * lain bisa Mulai Bekerja lagi) maupun Mode Catat Cepat (+ Catat Progres).
+     *
+     * @param  array<string, mixed>  $data
+     * @param  array<int, string>  $photoPaths
+     */
+    public function recordShiftLog(
+        User $actor,
+        WorkOrder $workOrder,
+        array $data,
+        array $photoPaths = [],
+        bool $allowTargetHandler = false,
+    ): WorkOrderWorkLog {
+        return DB::transaction(function () use ($actor, $workOrder, $data, $photoPaths, $allowTargetHandler): WorkOrderWorkLog {
+            $employeeId = $actor->employee_id !== null ? (string) $actor->employee_id : '';
+            $isAssignee = $employeeId !== '' && in_array($employeeId, $workOrder->assigned_employees ?? [], true);
+
+            if (! $isAssignee && ! $allowTargetHandler && ! $actor->isSuperAdmin()) {
+                abort(403, 'Hanya pelaksana yang ditugaskan atau penanggung jawab unit tujuan yang dapat mencatat progres.');
+            }
+
+            if (! in_array($workOrder->status, [
+                WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::Revision,
+            ], true)) {
+                abort(409, 'Log pengerjaan hanya dapat dicatat saat Work Order aktif dikerjakan (bukan saat tertunda/selesai).');
+            }
+
+            $from = $workOrder->status;
+            $now = now();
+
+            if ($workOrder->status === WorkOrderStatus::Assigned) {
+                $workOrder->status = WorkOrderStatus::InProgress;
+                $workOrder->status_pekerjaan = WorkOrderJobStatus::InProgress;
+            }
+
+            $activeTimer = $employeeId !== ''
+                ? WorkTimeLog::withoutGlobalScope('tenant')
+                    ->where('work_order_id', $workOrder->getKey())
+                    ->where('employee_id', $employeeId)
+                    ->whereNotNull('started_at')
+                    ->whereNull('finished_at')
+                    ->first()
+                : null;
+
+            if ($activeTimer !== null) {
+                $elapsedSeconds = $activeTimer->elapsedSeconds($now);
+                $durationMinutes = max(1, (int) round($elapsedSeconds / 60));
+                $startedAt = $activeTimer->started_at;
+                $endedAt = $now;
+                $entryType = 'shift_done';
+
+                // Reset timer sesi aktif supaya karyawan sama dapat memulai shift baru keesokan harinya.
+                $activeTimer->forceFill([
+                    'started_at' => null,
+                    'paused_at' => null,
+                    'paused_seconds' => 0,
+                    'pause_log' => null,
+                    'finished_at' => null,
+                ])->save();
+            } else {
+                $durationMinutes = max(0, (int) ($data['duration_minutes'] ?? 0));
+                $startedAt = null;
+                $endedAt = $now;
+                $entryType = 'progress_update';
+
+                if ($isAssignee) {
+                    $timerRow = $this->firstOrNew($workOrder, $employeeId);
+                    if ($timerRow->accepted_at === null) {
+                        $timerRow->accepted_at = $now;
+                        $timerRow->save();
+                    }
+                }
+            }
+
+            $progress = isset($data['progress_percent']) && $data['progress_percent'] !== null
+                ? max(0, min(100, (int) $data['progress_percent']))
+                : null;
+
+            $workDate = isset($data['work_date']) && filled($data['work_date'])
+                ? (string) $data['work_date']
+                : $now->copy()->timezone(config('app.timezone', 'Asia/Makassar'))->toDateString();
+
+            $workLog = new WorkOrderWorkLog([
+                'work_order_id' => $workOrder->getKey(),
+                'employee_id' => $employeeId !== '' ? $employeeId : null,
+                'user_id' => $actor->getKey(),
+                'work_date' => $workDate,
+                'shift_label' => filled($data['shift_label'] ?? null) ? (string) $data['shift_label'] : null,
+                'entry_type' => $entryType,
+                'started_at' => $startedAt,
+                'ended_at' => $endedAt,
+                'duration_minutes' => $durationMinutes,
+                'progress_percent' => $progress,
+                'summary' => trim((string) $data['summary']),
+                'handover_notes' => filled($data['handover_notes'] ?? null) ? trim((string) $data['handover_notes']) : null,
+                'photos' => $photoPaths === [] ? null : $photoPaths,
+            ]);
+            $workLog->forceFill([
+                'tenant_id' => $workOrder->target_tenant_id ?: $workOrder->tenant_id,
+            ]);
+            $workLog->save();
+
+            if ($progress !== null) {
+                $workOrder->progress_percent = $progress;
+            }
+            $workOrder->save();
+
+            WorkOrderEvent::record(
+                $workOrder,
+                $actor,
+                'work_logged',
+                $from->value,
+                $workOrder->status->value,
+                [
+                    'work_log_id' => $workLog->getKey(),
+                    'shift_label' => $workLog->shift_label,
+                    'entry_type' => $entryType,
+                    'duration_minutes' => $durationMinutes,
+                    'progress_percent' => $progress,
+                    'summary_preview' => str($workLog->summary)->limit(120)->toString(),
+                    'has_handover' => filled($workLog->handover_notes),
+                ],
+            );
+
+            return $workLog;
+        });
+    }
+
+    /**
      * R15/R17: timer milik pelaksana pada WO itu — dipakai payload detail
      * (Stage 4) dan aksi pause/resume.
      */
@@ -222,7 +433,15 @@ class WorkTimeLogService
      */
     private function assertExecutable(WorkOrder $workOrder): void
     {
-        if (! in_array($workOrder->status, [WorkOrderStatus::Assigned, WorkOrderStatus::InProgress], true)) {
+        if ($workOrder->status === WorkOrderStatus::OnHold) {
+            abort(409, 'Work Order sedang tertunda (kendala). Lanjutkan pengerjaan terlebih dahulu.');
+        }
+
+        if (! in_array($workOrder->status, [
+            WorkOrderStatus::Assigned,
+            WorkOrderStatus::InProgress,
+            WorkOrderStatus::Revision,
+        ], true)) {
             abort(409, 'Work Order tidak dalam tahap eksekusi.');
         }
     }

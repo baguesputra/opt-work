@@ -15,6 +15,7 @@ use App\Http\Controllers\SamlController;
 use App\Http\Controllers\TenantController;
 use App\Http\Controllers\TenantSwitchController;
 use App\Http\Controllers\WorkOrderController;
+use App\Http\Controllers\WorkOrderExecutionController;
 use App\Http\Controllers\WorkPlanningController;
 use App\Http\Controllers\WorkTimeLogController;
 use App\Models\Tenant;
@@ -211,6 +212,16 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('work-orders.work-time.pause');
     Route::post('work-orders/{workOrder}/work-time/resume', [WorkTimeLogController::class, 'resume'])
         ->name('work-orders.work-time.resume');
+    Route::post('work-orders/{workOrder}/work-logs', [WorkOrderExecutionController::class, 'storeWorkLog'])
+        ->name('work-orders.work-logs.store');
+    Route::get('work-orders/{workOrder}/work-logs/{workLog}/photos/{index}', [WorkOrderExecutionController::class, 'workLogPhoto'])
+        ->name('work-orders.work-logs.photo');
+    Route::post('work-orders/{workOrder}/holds', [WorkOrderExecutionController::class, 'placeOnHold'])
+        ->name('work-orders.holds.store');
+    Route::post('work-orders/{workOrder}/holds/resume', [WorkOrderExecutionController::class, 'resumeFromHold'])
+        ->name('work-orders.holds.resume');
+    Route::get('work-orders/{workOrder}/blocking-candidates', [WorkOrderExecutionController::class, 'blockingCandidates'])
+        ->name('work-orders.blocking-candidates');
     Route::get('work-orders/{workOrder}/attachments/{index}/{type?}', [WorkOrderController::class, 'attachment'])->name('work-orders.attachments.show');
 
     Route::post('work-orders/{workOrder}/extend-requests', [ExtendRequestController::class, 'store'])

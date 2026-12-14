@@ -45,6 +45,10 @@ use Illuminate\Support\Collection;
  * @property WorkOrderStatus $status
  * @property WorkOrderTicketStatus|null $status_tiket
  * @property WorkOrderJobStatus|null $status_pekerjaan
+ * @property int $progress_percent
+ * @property Carbon|null $on_hold_at
+ * @property string|null $on_hold_previous_status
+ * @property int $total_hold_minutes
  * @property Carbon|null $released_at
  * @property Carbon|null $requested_schedule_date
  * @property string|null $hod_action
@@ -91,6 +95,10 @@ use Illuminate\Support\Collection;
     'status',
     'status_tiket',
     'status_pekerjaan',
+    'progress_percent',
+    'on_hold_at',
+    'on_hold_previous_status',
+    'total_hold_minutes',
     'requested_schedule_date',
     'hod_action',
     'scheduled_date',
@@ -174,6 +182,9 @@ class WorkOrder extends Model
             'status' => WorkOrderStatus::class,
             'status_tiket' => WorkOrderTicketStatus::class,
             'status_pekerjaan' => WorkOrderJobStatus::class,
+            'progress_percent' => 'integer',
+            'on_hold_at' => 'datetime',
+            'total_hold_minutes' => 'integer',
             'personnel_count' => 'integer',
             'reroute_count' => 'integer',
             'attachments' => 'array',
@@ -297,6 +308,54 @@ class WorkOrder extends Model
     }
 
     /**
+     * Riwayat log pengerjaan per sesi / shift (3A).
+     *
+     * @return HasMany<WorkOrderWorkLog, $this>
+     */
+    public function workLogs(): HasMany
+    {
+        return $this->hasMany(WorkOrderWorkLog::class)
+            ->withoutGlobalScope('tenant')
+            ->orderByDesc('created_at');
+    }
+
+    /**
+     * Seluruh catatan kendala / On-Hold pada WO ini (1A + 2A).
+     *
+     * @return HasMany<WorkOrderHold, $this>
+     */
+    public function holds(): HasMany
+    {
+        return $this->hasMany(WorkOrderHold::class)
+            ->withoutGlobalScope('tenant')
+            ->orderByDesc('started_at');
+    }
+
+    /**
+     * Kendala aktif yang sedang menahan WO ini (maksimal 1).
+     *
+     * @return HasOne<WorkOrderHold, $this>
+     */
+    public function activeHold(): HasOne
+    {
+        return $this->hasOne(WorkOrderHold::class)
+            ->withoutGlobalScope('tenant')
+            ->whereNull('resolved_at')
+            ->orderByDesc('started_at');
+    }
+
+    /**
+     * Daftar WO lain yang tertahan menunggu WO ini selesai.
+     *
+     * @return HasMany<WorkOrderHold, $this>
+     */
+    public function blockedWorkOrderHolds(): HasMany
+    {
+        return $this->hasMany(WorkOrderHold::class, 'blocking_work_order_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
      * D1 — pihak yang berhak melihat daftar WO, dipakai index + timeline
      * bersama: Requester, approver cabang asal, reviewer/admin unit target
      * (setelah dirilis), DAN pelaksana yang tercantum di assigned_employees.
@@ -341,6 +400,13 @@ class WorkOrder extends Model
             $group->orWhereHas('mergedRequests', fn (Builder $merged) => $merged
                 ->withoutGlobalScope('tenant')
                 ->where('requester_user_id', $user->getKey()));
+
+            // 2A: Departemen yang diberitahu pada kendala On-Hold (mis. Purchasing) dapat memantau WO terkait.
+            if ($departmentIds->isNotEmpty()) {
+                $group->orWhereHas('holds', fn (Builder $hold) => $hold
+                    ->withoutGlobalScope('tenant')
+                    ->whereIn('notified_department_id', $departmentIds));
+            }
         });
     }
 

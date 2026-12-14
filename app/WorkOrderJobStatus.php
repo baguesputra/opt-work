@@ -8,6 +8,8 @@ enum WorkOrderJobStatus: string
 
     case InProgress = 'in_progress';
 
+    case OnHold = 'on_hold';
+
     case PendingVerify = 'pending_verify';
 
     case Revision = 'revision';
@@ -28,6 +30,7 @@ enum WorkOrderJobStatus: string
         return match ($this) {
             self::Assigned => 'Ditugaskan',
             self::InProgress => 'Dikerjakan',
+            self::OnHold => 'Tertunda',
             self::PendingVerify => 'Menunggu Verifikasi',
             self::Revision => 'Revisi',
         };

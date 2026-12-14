@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenant;
+use Carbon\CarbonInterface;
 use Database\Factories\WorkTimeLogFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -82,7 +83,7 @@ class WorkTimeLog extends Model
      * jeda yang masih terbuka otomatis tidak terhitung karena acuannya
      * paused_at, bukan now().
      */
-    public function elapsedSeconds(?Carbon $now = null): int
+    public function elapsedSeconds(?CarbonInterface $now = null): int
     {
         if ($this->started_at === null) {
             return 0;

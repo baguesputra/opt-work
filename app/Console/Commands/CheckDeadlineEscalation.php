@@ -26,6 +26,8 @@ class CheckDeadlineEscalation extends Command
 
     public function handle(): int
     {
+        // Catatan SLA: WorkOrderStatus::OnHold sengaja dikecualikan di sini agar
+        // eskalasi deadline tidak menembak selama WO tertahan kendala (1A/4A).
         $activeStatuses = [
             WorkOrderStatus::Assigned->value,
             WorkOrderStatus::InProgress->value,

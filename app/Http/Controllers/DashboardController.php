@@ -101,6 +101,7 @@ class DashboardController extends Controller
         $activeAccident = $activeOrders->where('category', WorkOrderCategory::Accident)->count();
         $activeOwner = $activeOrders->where('category', WorkOrderCategory::Owner)->count();
         $activeNormal = $activeOrders->where('category', WorkOrderCategory::Normal)->count();
+        $onHoldCount = $activeOrders->where('status', WorkOrderStatus::OnHold)->count();
 
         $createdToday = $baseQuery()
             ->whereBetween('created_at', [$today, $today->endOfDay()])
@@ -153,6 +154,9 @@ class DashboardController extends Controller
 
         $slaTotal = $slaWorkOrders->count();
         $slaBreached = $slaWorkOrders->filter(function (WorkOrder $wo) use ($today): bool {
+            if ($wo->status === WorkOrderStatus::OnHold) {
+                return false;
+            }
             if ($wo->is_escalated) {
                 return true;
             }
@@ -171,6 +175,10 @@ class DashboardController extends Controller
         $avgResolutionHours = $this->computeAvgResolutionHours($baseQuery);
 
         $escalatedCount = $activeOrders->filter(function (WorkOrder $wo) use ($today): bool {
+            if ($wo->status === WorkOrderStatus::OnHold) {
+                return false;
+            }
+
             return $wo->is_escalated
                 || ($wo->deadline_date !== null && $wo->deadline_date->lt($today));
         })->count();
@@ -217,6 +225,7 @@ class DashboardController extends Controller
 
         $actionAlerts = [
             'escalatedOrOverdue' => $escalatedCount,
+            'onHold' => $onHoldCount,
             'pendingApprovals' => $user->can('work-order.approve-request') || $user->isSuperAdmin()
                 ? $approvableWoIds->count()
                 : 0,
@@ -250,6 +259,7 @@ class DashboardController extends Controller
                     'accident' => $activeAccident,
                     'owner' => $activeOwner,
                     'normal' => $activeNormal,
+                    'onHold' => $onHoldCount,
                     'deltaVsYesterday' => $deltaVsYesterday,
                 ],
                 'dailyWork' => $dailyWorkMetrics,
@@ -623,12 +633,19 @@ class DashboardController extends Controller
 
         $completedCount = 0;
         $overdueCount = 0;
+        $onHoldCount = 0;
         $inProgressCount = 0;
         $pendingCount = 0;
 
         foreach ($allVisibleOrders as $wo) {
             if ($wo->status === WorkOrderStatus::Closed) {
                 $completedCount++;
+
+                continue;
+            }
+
+            if ($wo->status === WorkOrderStatus::OnHold) {
+                $onHoldCount++;
 
                 continue;
             }
@@ -667,6 +684,12 @@ class DashboardController extends Controller
                 'label' => 'Dikerjakan',
                 'count' => $inProgressCount,
                 'percentage' => (int) round(($inProgressCount / $denom) * 100),
+            ],
+            [
+                'key' => 'on_hold',
+                'label' => 'Tertunda',
+                'count' => $onHoldCount,
+                'percentage' => (int) round(($onHoldCount / $denom) * 100),
             ],
             [
                 'key' => 'pending',
