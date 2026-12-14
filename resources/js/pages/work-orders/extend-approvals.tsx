@@ -133,7 +133,7 @@ export default function ExtendApprovals({
         <>
             <Head title="Persetujuan Extend" />
 
-            <div className="mx-auto w-full max-w-[1200px] space-y-6">
+            <div className="mx-auto w-full max-w-[1200px] space-y-4">
                 {flash?.success && (
                     <div
                         role="status"
@@ -153,16 +153,19 @@ export default function ExtendApprovals({
                     </div>
                 )}
 
-                {/* 3-Cell Procore KPI Strip */}
-                <section className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+                {/* Slim 1-Row Horizontal KPI Strip */}
+                <section className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
                     {kpis.map((item) => (
-                        <div key={item.label} className="px-4 py-3">
-                            <p className="text-[11px] font-medium text-ink-muted">
+                        <div
+                            key={item.label}
+                            className="flex items-center justify-between gap-2 px-3.5 py-2"
+                        >
+                            <p className="truncate text-[11.5px] font-medium text-ink-muted">
                                 {item.label}
                             </p>
                             <p
                                 className={cn(
-                                    'mt-0.5 font-mono text-xl font-bold tabular-nums',
+                                    'shrink-0 font-mono text-base font-bold tabular-nums',
                                     item.tone,
                                 )}
                             >

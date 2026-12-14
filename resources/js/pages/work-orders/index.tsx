@@ -3,15 +3,11 @@ import type { InertiaConfig } from '@inertiajs/core';
 import {
     Calendar,
     CalendarClock,
-    CheckCircle2,
     ChevronLeft,
     ChevronRight,
     ClipboardList,
-    Clock,
     Database,
-    FileCheck2,
     FilterX,
-    Hammer,
     Hourglass,
     Inbox,
     Lock,
@@ -26,8 +22,8 @@ import { StatusBadge, type WoStatus } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import {
-    DensityToggle,
-    type RegisterDensity,
+    RegisterCard,
+    RegisterToolbar,
 } from '@/components/enterprise/register-card';
 import { Input } from '@/components/ui/input';
 import {
@@ -257,32 +253,6 @@ function DeadlineRail({
     );
 }
 
-function StatCell({
-    label,
-    value,
-    icon,
-    iconColor = 'text-ink-subtle',
-}: {
-    label: string;
-    value: string | number;
-    icon: React.ReactNode;
-    iconColor?: string;
-}) {
-    return (
-        <div className="bg-card px-4 py-3.5 sm:px-5 sm:py-4">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">
-                <span aria-hidden="true" className={iconColor}>
-                    {icon}
-                </span>
-                <span className="truncate">{label}</span>
-            </div>
-            <p className="mt-2 font-sans text-[24px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
-                {value}
-            </p>
-        </div>
-    );
-}
-
 function WorkOrderMobileCard({
     workOrder,
     tenant,
@@ -424,7 +394,6 @@ export default function WorkOrders({
     const canFinalize = Boolean(auth?.can?.['work-order.finalize']);
 
     const [search, setSearch] = useState(filters.search ?? '');
-    const [density, setDensity] = useState<RegisterDensity>('normal');
     const isInitialMount = useRef(true);
 
     const data = workOrders.data;
@@ -556,19 +525,19 @@ export default function WorkOrders({
                 }
             />
 
-            <div className="space-y-5">
-                {/* Role-Aware Procore Underline Tab Bar */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
+            <div className="space-y-3">
+                {/* Role-Aware Procore Underline Tab Bar + Inline Operational Metrics */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border">
                     <nav
                         aria-label="Tampilan Work Order"
-                        className="flex flex-wrap items-center gap-1"
+                        className="flex flex-wrap items-center gap-0.5"
                     >
                         <button
                             type="button"
                             onClick={() => switchTab('all')}
                             aria-current={tab === 'all' ? 'page' : undefined}
                             className={cn(
-                                'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                'relative inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs transition-colors',
                                 tab === 'all'
                                     ? 'font-semibold text-ink'
                                     : 'font-medium text-ink-muted hover:text-ink',
@@ -595,7 +564,7 @@ export default function WorkOrders({
                                 onClick={() => switchTab('mine')}
                                 aria-current={tab === 'mine' ? 'page' : undefined}
                                 className={cn(
-                                    'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                    'relative inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs transition-colors',
                                     tab === 'mine'
                                         ? 'font-semibold text-ink'
                                         : 'font-medium text-ink-muted hover:text-ink',
@@ -621,7 +590,7 @@ export default function WorkOrders({
                                 onClick={() => switchTab('unit')}
                                 aria-current={tab === 'unit' ? 'page' : undefined}
                                 className={cn(
-                                    'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                    'relative inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs transition-colors',
                                     tab === 'unit'
                                         ? 'font-semibold text-ink'
                                         : 'font-medium text-ink-muted hover:text-ink',
@@ -647,7 +616,7 @@ export default function WorkOrders({
                                 onClick={() => switchTab('on_hold')}
                                 aria-current={tab === 'on_hold' ? 'page' : undefined}
                                 className={cn(
-                                    'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                    'relative inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs transition-colors',
                                     tab === 'on_hold'
                                         ? 'font-semibold text-ink'
                                         : 'font-medium text-ink-muted hover:text-ink',
@@ -672,7 +641,7 @@ export default function WorkOrders({
                             onClick={() => switchTab('archive')}
                             aria-current={isArchiveTab ? 'page' : undefined}
                             className={cn(
-                                'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                'relative inline-flex cursor-pointer items-center gap-1.5 px-3 py-2 text-xs transition-colors',
                                 isArchiveTab
                                     ? 'font-semibold text-ink'
                                     : 'font-medium text-ink-muted hover:text-ink',
@@ -701,342 +670,356 @@ export default function WorkOrders({
                             )}
                         </button>
                     </nav>
-                </div>
 
-                {/* Procore Flat Hairline KPI Strip */}
-                {isArchiveTab ? (
-                    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-2 lg:grid-cols-4">
-                        <StatCell
-                            label="Total WO Selesai"
-                            value={archiveStats?.totalClosed ?? 0}
-                            icon={<CheckCircle2 className="size-3.5" />}
-                            iconColor="text-success"
-                        />
-                        <StatCell
-                            label="Rata-Rata Durasi"
-                            value={
-                                archiveStats?.avgHours !== null &&
-                                archiveStats?.avgHours !== undefined
-                                    ? `${archiveStats.avgHours} jam`
-                                    : '—'
-                            }
-                            icon={<Clock className="size-3.5" />}
-                            iconColor="text-info"
-                        />
-                        <StatCell
-                            label="Post-Mortem Terkunci"
-                            value={archiveStats?.finalizedCount ?? 0}
-                            icon={<FileCheck2 className="size-3.5" />}
-                            iconColor="text-brand"
-                        />
-                        <StatCell
-                            label="Menunggu Analitik"
-                            value={archiveStats?.pendingCount ?? 0}
-                            icon={<Hourglass className="size-3.5" />}
-                            iconColor="text-warning"
-                        />
-                    </div>
-                ) : (
-                    <div className="grid grid-cols-1 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-2 lg:grid-cols-4">
-                        <StatCell
-                            label="Total Work Order"
-                            value={statsAll.total}
-                            icon={<ClipboardList className="size-3.5" />}
-                            iconColor="text-brand"
-                        />
-                        <StatCell
-                            label="WO Selesai (Arsip)"
-                            value={statsAll.completed}
-                            icon={<CheckCircle2 className="size-3.5" />}
-                            iconColor="text-success"
-                        />
-                        <StatCell
-                            label="Sedang Dikerjakan"
-                            value={statsAll.inProgress}
-                            icon={<Hammer className="size-3.5" />}
-                            iconColor="text-info"
-                        />
-                        <StatCell
-                            label="Menunggu / Antrean"
-                            value={statsAll.pending}
-                            icon={<Clock className="size-3.5" />}
-                            iconColor="text-warning"
-                        />
-                    </div>
-                )}
-
-                {/* Unified h-8 Filter Toolbar */}
-                <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-card px-4 py-3 shadow-card lg:flex-row lg:items-center lg:justify-between">
-                    <div className="relative w-full lg:max-w-xs">
-                        <Search
-                            aria-hidden
-                            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                        />
-                        <Input
-                            type="search"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            placeholder={
-                                isArchiveTab
-                                    ? 'Cari nomor WO atau judul arsip...'
-                                    : 'Cari nomor WO atau judul pekerjaan...'
-                            }
-                            aria-label="Cari Work Order"
-                            className="h-8 pl-8 text-[13px]"
-                        />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        {departments.length > 0 && (
-                            <Select
-                                value={filters.department_id ?? '__all__'}
-                                onValueChange={(value) =>
-                                    navigateWithQuery({
-                                        department_id:
-                                            value === '__all__' ? null : value,
-                                        page: null,
-                                    })
-                                }
-                            >
-                                <SelectTrigger className="h-8 w-[165px] text-xs">
-                                    <SelectValue placeholder="Departemen" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="__all__">
-                                        Semua departemen
-                                    </SelectItem>
-                                    {departments.map((dept) => (
-                                        <SelectItem
-                                            key={dept.id}
-                                            value={dept.id}
-                                        >
-                                            {dept.nama_department ?? '—'}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        )}
-
+                    {/* Compact Inline Metrics (replaces tall 4-card KPI block) */}
+                    <div className="hidden items-center gap-1.5 pb-1.5 text-[11.5px] lg:flex">
                         {isArchiveTab ? (
                             <>
+                                {archiveStats?.avgHours !== null &&
+                                    archiveStats?.avgHours !== undefined && (
+                                        <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-ink-muted">
+                                            Rata-rata
+                                            <strong className="font-mono text-ink tabular-nums">
+                                                {archiveStats.avgHours}j
+                                            </strong>
+                                        </span>
+                                    )}
+                                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-ink-muted">
+                                    Post-Mortem
+                                    <strong className="font-mono text-ink tabular-nums">
+                                        {archiveStats?.finalizedCount ?? 0}/
+                                        {archiveStats?.totalClosed ?? 0}
+                                    </strong>
+                                </span>
+                                {(archiveStats?.pendingCount ?? 0) > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            navigateWithQuery({
+                                                post_mortem:
+                                                    filters.post_mortem === 'pending'
+                                                        ? null
+                                                        : 'pending',
+                                                page: null,
+                                            })
+                                        }
+                                        className={cn(
+                                            'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium transition-colors',
+                                            filters.post_mortem === 'pending'
+                                                ? 'border-warning bg-warning-subtle text-warning-ink'
+                                                : 'border-amber-200 bg-card text-warning-ink hover:bg-warning-subtle/60',
+                                        )}
+                                    >
+                                        <strong className="font-mono tabular-nums">
+                                            {archiveStats?.pendingCount}
+                                        </strong>
+                                        belum final
+                                    </button>
+                                )}
+                            </>
+                        ) : (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWithQuery({
+                                            status:
+                                                filters.status === 'in_progress'
+                                                    ? null
+                                                    : 'in_progress',
+                                            page: null,
+                                        })
+                                    }
+                                    className={cn(
+                                        'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium transition-colors',
+                                        filters.status === 'in_progress'
+                                            ? 'border-info bg-info-subtle text-info'
+                                            : 'border-border bg-card text-ink-muted hover:text-ink',
+                                    )}
+                                >
+                                    <span>Dikerjakan</span>
+                                    <strong className="font-mono text-ink tabular-nums">
+                                        {statsAll.inProgress}
+                                    </strong>
+                                </button>
+                                <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-ink-muted">
+                                    <span>Antrean</span>
+                                    <strong className="font-mono text-ink tabular-nums">
+                                        {statsAll.pending}
+                                    </strong>
+                                </span>
+                                <button
+                                    type="button"
+                                    onClick={() => switchTab('archive')}
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 font-medium text-ink-muted transition-colors hover:border-border-strong hover:text-ink"
+                                >
+                                    <span>Selesai</span>
+                                    <strong className="font-mono text-success tabular-nums">
+                                        {statsAll.completed}
+                                    </strong>
+                                </button>
+                            </>
+                        )}
+                    </div>
+                </div>
+
+                {/* Unified RegisterCard (Filter Toolbar + Data Table in 1 card) */}
+                <RegisterCard>
+                    <RegisterToolbar className="flex-col items-stretch gap-2 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="relative w-full lg:w-[220px] xl:w-[250px]">
+                            <Search
+                                aria-hidden
+                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                            />
+                            <Input
+                                type="search"
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                                placeholder={
+                                    isArchiveTab
+                                        ? 'Cari nomor WO atau judul arsip...'
+                                        : 'Cari nomor WO atau judul...'
+                                }
+                                aria-label="Cari Work Order"
+                                className="h-8 bg-card pl-8 text-[13px]"
+                            />
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            {departments.length > 0 && (
                                 <Select
-                                    value={filters.post_mortem ?? '__all__'}
+                                    value={filters.department_id ?? '__all__'}
                                     onValueChange={(value) =>
                                         navigateWithQuery({
-                                            post_mortem:
-                                                value === '__all__'
-                                                    ? null
-                                                    : value,
+                                            department_id:
+                                                value === '__all__' ? null : value,
                                             page: null,
                                         })
                                     }
                                 >
-                                    <SelectTrigger className="h-8 w-[165px] text-xs">
-                                        <SelectValue placeholder="Status Analitik" />
+                                    <SelectTrigger className="h-8 w-[138px] bg-card text-xs">
+                                        <SelectValue placeholder="Departemen" />
                                     </SelectTrigger>
                                     <SelectContent>
                                         <SelectItem value="__all__">
-                                            Semua status analitik
+                                            Semua departemen
                                         </SelectItem>
-                                        <SelectItem value="pending">
-                                            Menunggu analitik
-                                        </SelectItem>
-                                        <SelectItem value="finalized">
-                                            Terkunci (Final)
-                                        </SelectItem>
+                                        {departments.map((dept) => (
+                                            <SelectItem key={dept.id} value={dept.id}>
+                                                {dept.nama_department ?? '—'}
+                                            </SelectItem>
+                                        ))}
                                     </SelectContent>
                                 </Select>
+                            )}
 
-                                <div className="w-[148px]">
-                                    <DatePicker
-                                        aria-label="Tanggal selesai dari"
-                                        placeholder="Dari tanggal"
-                                        value={filters.from ?? ''}
-                                        onChange={(nextDate) =>
+                            {isArchiveTab ? (
+                                <>
+                                    <Select
+                                        value={filters.post_mortem ?? '__all__'}
+                                        onValueChange={(value) =>
                                             navigateWithQuery({
-                                                from: nextDate || null,
+                                                post_mortem:
+                                                    value === '__all__' ? null : value,
                                                 page: null,
                                             })
                                         }
-                                        clearable
-                                        align="end"
-                                        className="h-8 text-xs"
-                                    />
-                                </div>
+                                    >
+                                        <SelectTrigger className="h-8 w-[144px] bg-card text-xs">
+                                            <SelectValue placeholder="Status Analitik" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="__all__">
+                                                Semua status analitik
+                                            </SelectItem>
+                                            <SelectItem value="pending">
+                                                Menunggu analitik
+                                            </SelectItem>
+                                            <SelectItem value="finalized">
+                                                Terkunci (Final)
+                                            </SelectItem>
+                                        </SelectContent>
+                                    </Select>
 
-                                <div className="w-[148px]">
-                                    <DatePicker
-                                        aria-label="Tanggal selesai sampai"
-                                        placeholder="Sampai tanggal"
-                                        value={filters.to ?? ''}
-                                        onChange={(nextDate) =>
+                                    <div className="w-[132px]">
+                                        <DatePicker
+                                            aria-label="Tanggal selesai dari"
+                                            placeholder="Dari tanggal"
+                                            value={filters.from ?? ''}
+                                            onChange={(nextDate) =>
+                                                navigateWithQuery({
+                                                    from: nextDate || null,
+                                                    page: null,
+                                                })
+                                            }
+                                            clearable
+                                            align="end"
+                                            className="h-8 bg-card text-xs"
+                                        />
+                                    </div>
+
+                                    <div className="w-[132px]">
+                                        <DatePicker
+                                            aria-label="Tanggal selesai sampai"
+                                            placeholder="Sampai tanggal"
+                                            value={filters.to ?? ''}
+                                            onChange={(nextDate) =>
+                                                navigateWithQuery({
+                                                    to: nextDate || null,
+                                                    page: null,
+                                                })
+                                            }
+                                            clearable
+                                            align="end"
+                                            className="h-8 bg-card text-xs"
+                                        />
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <Select
+                                        value={filters.status ?? '__all__'}
+                                        onValueChange={(value) =>
                                             navigateWithQuery({
-                                                to: nextDate || null,
+                                                status:
+                                                    value === '__all__' ? null : value,
                                                 page: null,
                                             })
                                         }
-                                        clearable
-                                        align="end"
-                                        className="h-8 text-xs"
-                                    />
-                                </div>
-                            </>
-                        ) : (
-                            <>
-                                <Select
-                                    value={filters.status ?? '__all__'}
-                                    onValueChange={(value) =>
-                                        navigateWithQuery({
-                                            status:
-                                                value === '__all__'
-                                                    ? null
-                                                    : value,
-                                            page: null,
-                                        })
-                                    }
-                                >
-                                    <SelectTrigger className="h-8 w-[155px] text-xs">
-                                        <SelectValue placeholder="Status" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {STATUS_OPTIONS.map((opt) => (
-                                            <SelectItem
-                                                key={opt.value}
-                                                value={opt.value}
-                                            >
-                                                {opt.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                    >
+                                        <SelectTrigger className="h-8 w-[136px] bg-card text-xs">
+                                            <SelectValue placeholder="Status" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {STATUS_OPTIONS.map((opt) => (
+                                                <SelectItem
+                                                    key={opt.value}
+                                                    value={opt.value}
+                                                >
+                                                    {opt.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
 
-                                <Select
-                                    value={filters.direction ?? 'all'}
-                                    onValueChange={(value) =>
-                                        navigateWithQuery({
-                                            direction:
-                                                value === 'all' ? null : value,
-                                            page: null,
-                                        })
-                                    }
-                                >
-                                    <SelectTrigger className="h-8 w-[165px] text-xs">
-                                        <SelectValue placeholder="Arah WO" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {DIRECTION_OPTIONS.map((opt) => (
-                                            <SelectItem
-                                                key={opt.value}
-                                                value={opt.value}
-                                            >
-                                                {opt.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
+                                    <Select
+                                        value={filters.direction ?? 'all'}
+                                        onValueChange={(value) =>
+                                            navigateWithQuery({
+                                                direction:
+                                                    value === 'all' ? null : value,
+                                                page: null,
+                                            })
+                                        }
+                                    >
+                                        <SelectTrigger className="h-8 w-[130px] bg-card text-xs">
+                                            <SelectValue placeholder="Arah WO" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {DIRECTION_OPTIONS.map((opt) => (
+                                                <SelectItem
+                                                    key={opt.value}
+                                                    value={opt.value}
+                                                >
+                                                    {opt.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
 
-                                <Select
-                                    value={filters.category ?? '__all__'}
-                                    onValueChange={(value) =>
-                                        navigateWithQuery({
-                                            category:
-                                                value === '__all__'
-                                                    ? null
-                                                    : value,
-                                            page: null,
-                                        })
-                                    }
-                                >
-                                    <SelectTrigger className="h-8 w-[165px] text-xs">
-                                        <SelectValue placeholder="Tipe Prioritas" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {CATEGORY_OPTIONS.map((opt) => (
-                                            <SelectItem
-                                                key={opt.value}
-                                                value={opt.value}
-                                            >
-                                                {opt.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </>
-                        )}
+                                    <Select
+                                        value={filters.category ?? '__all__'}
+                                        onValueChange={(value) =>
+                                            navigateWithQuery({
+                                                category:
+                                                    value === '__all__' ? null : value,
+                                                page: null,
+                                            })
+                                        }
+                                    >
+                                        <SelectTrigger className="h-8 w-[136px] bg-card text-xs">
+                                            <SelectValue placeholder="Tipe Prioritas" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {CATEGORY_OPTIONS.map((opt) => (
+                                                <SelectItem
+                                                    key={opt.value}
+                                                    value={opt.value}
+                                                >
+                                                    {opt.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </>
+                            )}
 
-                        {hasActiveFilters && (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                onClick={resetFilters}
-                                className="h-8 text-xs text-ink-muted hover:text-ink"
-                            >
-                                <FilterX className="size-3.5" />
-                                Reset
-                            </Button>
-                        )}
-
-                        <DensityToggle value={density} onChange={setDensity} />
-                    </div>
-                </div>
-
-                {/* Empty / Mobile Cards / Desktop Table */}
-                {data.length === 0 ? (
-                    <div className="rounded-xl border border-border bg-card px-6 py-14 text-center shadow-card">
-                        {isArchiveTab ? (
-                            <Database className="mx-auto size-9 text-ink-subtle/60" />
-                        ) : (
-                            <ClipboardList className="mx-auto size-9 text-ink-subtle/60" />
-                        )}
-                        <p className="mt-3 text-sm font-semibold text-ink">
-                            {hasActiveFilters
-                                ? 'Tidak ada data yang cocok dengan filter.'
-                                : isArchiveTab
-                                  ? 'Belum ada arsip Work Order selesai.'
-                                  : 'Belum ada Work Order.'}
-                        </p>
-                        <p className="mt-1 text-xs text-ink-subtle">
-                            {hasActiveFilters
-                                ? 'Coba ubah kata kunci pencarian atau reset filter aktif.'
-                                : isArchiveTab
-                                  ? 'Arsip otomatis terbentuk setiap kali Work Order diverifikasi selesai oleh HOD.'
-                                  : 'Ajukan Work Order baru untuk memulai pencatatan pekerjaan.'}
-                        </p>
-                        <div className="mt-5 flex justify-center gap-2">
                             {hasActiveFilters && (
                                 <Button
                                     type="button"
-                                    variant="outline"
+                                    variant="ghost"
+                                    size="sm"
                                     onClick={resetFilters}
+                                    className="h-8 px-2 text-xs text-ink-muted hover:text-ink"
                                 >
-                                    Reset Filter
+                                    <FilterX className="size-3.5" />
+                                    Reset
                                 </Button>
                             )}
-                            {!isArchiveTab && <WorkOrderActions />}
                         </div>
-                    </div>
-                ) : (
-                    <>
-                        {/* Mobile View (< md) */}
-                        <div className="space-y-3 md:hidden">
-                            {data.map((workOrder) => (
-                                <WorkOrderMobileCard
-                                    key={workOrder.id}
-                                    workOrder={workOrder}
-                                    tenant={tenant}
-                                    archiveMode={isArchiveTab}
-                                />
-                            ))}
-                        </div>
+                    </RegisterToolbar>
 
-                        {/* Desktop View (>= md) */}
-                        <div
-                            className={cn(
-                                'hidden overflow-hidden rounded-lg border border-border bg-card shadow-card md:block',
-                                density === 'compact' && '[&_td]:py-2 [&_th]:h-8',
+                    {data.length === 0 ? (
+                        <div className="px-6 py-12 text-center">
+                            {isArchiveTab ? (
+                                <Database className="mx-auto size-9 text-ink-subtle/60" />
+                            ) : (
+                                <ClipboardList className="mx-auto size-9 text-ink-subtle/60" />
                             )}
-                        >
+                            <p className="mt-3 text-sm font-semibold text-ink">
+                                {hasActiveFilters
+                                    ? 'Tidak ada data yang cocok dengan filter.'
+                                    : isArchiveTab
+                                      ? 'Belum ada arsip Work Order selesai.'
+                                      : 'Belum ada Work Order.'}
+                            </p>
+                            <p className="mt-1 text-xs text-ink-subtle">
+                                {hasActiveFilters
+                                    ? 'Coba ubah kata kunci pencarian atau reset filter aktif.'
+                                    : isArchiveTab
+                                      ? 'Arsip otomatis terbentuk setiap kali Work Order diverifikasi selesai oleh HOD.'
+                                      : 'Ajukan Work Order baru untuk memulai pencatatan pekerjaan.'}
+                            </p>
+                            <div className="mt-4 flex justify-center gap-2">
+                                {hasActiveFilters && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={resetFilters}
+                                    >
+                                        Reset Filter
+                                    </Button>
+                                )}
+                                {!isArchiveTab && <WorkOrderActions />}
+                            </div>
+                        </div>
+                    ) : (
+                        <>
+                            {/* Mobile View (< md) */}
+                            <div className="space-y-2.5 p-3 md:hidden">
+                                {data.map((workOrder) => (
+                                    <WorkOrderMobileCard
+                                        key={workOrder.id}
+                                        workOrder={workOrder}
+                                        tenant={tenant}
+                                        archiveMode={isArchiveTab}
+                                    />
+                                ))}
+                            </div>
+
+                            {/* Desktop View (>= md) — locked compact table */}
+                            <div className="hidden md:block">
                             {isArchiveTab ? (
                                 <Table>
                                     <TableHeader>
@@ -1378,7 +1361,7 @@ export default function WorkOrders({
                             )}
 
                             {workOrders.last_page > 1 && (
-                                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-slate-50/50 px-5 py-3 text-xs text-ink-subtle dark:bg-slate-900/30">
+                                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-slate-50/50 px-4 py-2.5 text-xs text-ink-subtle dark:bg-slate-900/30">
                                     <span>
                                         Menampilkan {workOrders.from ?? 1}–
                                         {workOrders.to ?? data.length} dari{' '}
@@ -1450,43 +1433,42 @@ export default function WorkOrders({
                                     </nav>
                                 </div>
                             )}
-                        </div>
-
-                        {/* Mobile Pagination */}
-                        {workOrders.last_page > 1 && (
-                            <div className="flex items-center justify-between md:hidden">
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={workOrders.current_page === 1}
-                                    onClick={() =>
-                                        goToPage(workOrders.current_page - 1)
-                                    }
-                                >
-                                    <ChevronLeft className="size-4" />
-                                    Sebelumnya
-                                </Button>
-                                <span className="font-mono text-xs text-ink-muted tabular-nums">
-                                    {workOrders.current_page} /{' '}
-                                    {workOrders.last_page}
-                                </span>
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={
-                                        workOrders.current_page ===
-                                        workOrders.last_page
-                                    }
-                                    onClick={() =>
-                                        goToPage(workOrders.current_page + 1)
-                                    }
-                                >
-                                    Selanjutnya
-                                    <ChevronRight className="size-4" />
-                                </Button>
                             </div>
-                        )}
-                    </>
+                        </>
+                    )}
+                </RegisterCard>
+
+                {/* Mobile Pagination */}
+                {data.length > 0 && workOrders.last_page > 1 && (
+                    <div className="flex items-center justify-between md:hidden">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={workOrders.current_page === 1}
+                            onClick={() =>
+                                goToPage(workOrders.current_page - 1)
+                            }
+                        >
+                            <ChevronLeft className="size-4" />
+                            Sebelumnya
+                        </Button>
+                        <span className="font-mono text-xs text-ink-muted tabular-nums">
+                            {workOrders.current_page} / {workOrders.last_page}
+                        </span>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={
+                                workOrders.current_page === workOrders.last_page
+                            }
+                            onClick={() =>
+                                goToPage(workOrders.current_page + 1)
+                            }
+                        >
+                            Selanjutnya
+                            <ChevronRight className="size-4" />
+                        </Button>
+                    </div>
                 )}
             </div>
         </>
