@@ -182,6 +182,7 @@ class SamlController extends Controller
             if ($gateRow) {
                 $employee = $employeeSync->syncOneFromGateRow($gateRow);
                 $optigateUserId ??= isset($gateRow['id']) ? (string) $gateRow['id'] : null;
+                $user ??= $employee?->user()->first();
             }
         }
 
@@ -360,8 +361,9 @@ class SamlController extends Controller
     public function initiateLogout(Request $request): Response
     {
         $user = $request->user();
+        $isLocalSession = (bool) $request->session()->get('auth.local_session', false);
         $nameId = $request->session()->get('saml.name_id') ?: $user?->sso_id;
-        $isSsoSession = ($user?->auth_provider === 'sso') || filled($nameId);
+        $isSsoSession = ! $isLocalSession && (($user?->auth_provider === 'sso') || filled($nameId));
 
         $this->logoutLocally();
 

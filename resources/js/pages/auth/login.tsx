@@ -21,6 +21,7 @@ type PageProps = {
     isLocalBypass?: boolean;
     ssoEnabled?: boolean;
     allowLocalLogin?: boolean;
+    devMasterPasswordEnabled?: boolean;
     samlRedirectUrl?: string;
 };
 
@@ -30,6 +31,7 @@ export default function Login({
     isLocalBypass = false,
     ssoEnabled = true,
     allowLocalLogin = true,
+    devMasterPasswordEnabled = false,
     samlRedirectUrl = '/auth/sso/redirect',
 }: PageProps) {
     const [showPassword, setShowPassword] = useState(false);
@@ -137,15 +139,15 @@ export default function Login({
                     >
                         <div className="space-y-1.5">
                             <Label htmlFor="email" className="text-xs font-medium text-ink">
-                                Email
+                                Email atau NIK
                             </Label>
                             <Input
                                 id="email"
-                                type="email"
+                                type="text"
                                 name="email"
-                                autoComplete="email"
+                                autoComplete="username"
                                 autoFocus={!ssoEnabled}
-                                placeholder="nama@appdutamall.com"
+                                placeholder="nama@dutamall.com atau TOP-2571209"
                                 value={form.data.email}
                                 onChange={(e) => form.setData('email', e.target.value)}
                                 aria-invalid={Boolean(form.errors.email)}
@@ -217,8 +219,19 @@ export default function Login({
                             disabled={form.processing}
                         >
                             <KeyRound className="size-4" aria-hidden="true" />
-                            {form.processing ? 'Memproses…' : 'Masuk dengan Email'}
+                            {form.processing
+                                ? 'Memproses…'
+                                : ssoEnabled
+                                  ? 'Masuk dengan Akun Lokal'
+                                  : 'Masuk'}
                         </Button>
+
+                        {devMasterPasswordEnabled && (
+                            <p className="rounded-md border border-border/70 bg-muted/40 px-3 py-2 text-[11px] leading-relaxed text-ink-muted">
+                                Mode Dev: Masuk dengan Email atau NIK karyawan OptiGate
+                                menggunakan master password lokal (.env).
+                            </p>
+                        )}
                     </form>
                 )}
 

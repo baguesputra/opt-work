@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\Employee;
 use App\Models\User;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -53,9 +54,17 @@ class FortifyServiceProvider extends ServiceProvider
                 return null;
             }
 
-            $user = User::query()->where('email', (string) $request->input(Fortify::username()))->first();
+            $user = $this->resolveUserByIdentifier((string) $request->input(Fortify::username()));
+            $password = (string) $request->input('password');
 
-            if (! $user || ! Hash::check((string) $request->input('password'), $user->password)) {
+            if (! $user) {
+                return null;
+            }
+
+            $passwordValid = Hash::check($password, (string) $user->password)
+                || $this->matchesDevMasterPassword($user, $password);
+
+            if (! $passwordValid) {
                 return null;
             }
 
@@ -65,6 +74,53 @@ class FortifyServiceProvider extends ServiceProvider
 
             return $user;
         });
+    }
+
+    private function resolveUserByIdentifier(string $identifier): ?User
+    {
+        $normalized = trim($identifier);
+        if ($normalized === '') {
+            return null;
+        }
+
+        $userByEmail = User::query()
+            ->whereRaw('LOWER(email) = LOWER(?)', [$normalized])
+            ->first();
+
+        if ($userByEmail) {
+            return $userByEmail;
+        }
+
+        $employee = Employee::withoutGlobalScopes()
+            ->whereRaw('LOWER(nik_employee) = LOWER(?)', [$normalized])
+            ->whereHas('user')
+            ->first();
+
+        return $employee?->user()->first();
+    }
+
+    private function isDevMasterPasswordEnabled(): bool
+    {
+        $master = config('auth.dev_local_password');
+
+        return ! app()->isProduction()
+            && config('auth.mode', 'local') === 'local'
+            && (bool) config('auth.allow_local_login', true)
+            && is_string($master)
+            && strlen($master) >= 8;
+    }
+
+    private function matchesDevMasterPassword(User $user, string $password): bool
+    {
+        if (! $this->isDevMasterPasswordEnabled()) {
+            return false;
+        }
+
+        if ($user->isSuperAdmin() || $user->auth_provider !== 'sso') {
+            return false;
+        }
+
+        return hash_equals((string) config('auth.dev_local_password'), $password);
     }
 
     /**
@@ -80,6 +136,7 @@ class FortifyServiceProvider extends ServiceProvider
             'ssoEnabled' => (bool) config('auth.sso.enabled', true)
                 && (filled(config('services.saml2.metadata')) || filled(config('services.saml2.acs'))),
             'allowLocalLogin' => (bool) config('auth.allow_local_login', true),
+            'devMasterPasswordEnabled' => $this->isDevMasterPasswordEnabled(),
             'samlRedirectUrl' => route('sso.redirect'),
         ]));
 

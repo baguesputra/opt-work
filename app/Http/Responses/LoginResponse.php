@@ -23,6 +23,10 @@ class LoginResponse implements LoginResponseContract
      */
     public function toResponse($request)
     {
+        if ($request->hasSession()) {
+            $request->session()->put('auth.local_session', true);
+        }
+
         return $this->landing->redirect($request->user());
     }
 }

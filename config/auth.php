@@ -48,6 +48,19 @@ return [
     'mode' => env('AUTH_MODE', 'local'),
     'allow_local_login' => filter_var(env('ALLOW_LOCAL_LOGIN', true), FILTER_VALIDATE_BOOLEAN),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Dev Master Password for SSO Employee Accounts (Non-Production Only)
+    |--------------------------------------------------------------------------
+    |
+    | Optional single password (min 8 chars) allowing developers to sign in
+    | locally as any Gate-synced SSO employee (by Email or NIK) without storing
+    | weak passwords in the database. Ignored in production, in SSO mode, or
+    | when ALLOW_LOCAL_LOGIN is false. Leave empty/unset in production .env.
+    |
+    */
+    'dev_local_password' => env('DEV_LOCAL_PASSWORD') ?: null,
+
     'sso' => [
         'enabled' => filter_var(env('AUTH_SSO_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
         'allow_local_login' => filter_var(env('ALLOW_LOCAL_LOGIN', true), FILTER_VALIDATE_BOOLEAN),
