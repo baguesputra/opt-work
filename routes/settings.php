@@ -5,6 +5,7 @@ use App\Http\Controllers\Settings\PermissionController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
 use App\Http\Controllers\Settings\WhatsAppController;
+use App\Http\Controllers\Settings\WorkTypeController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +27,10 @@ Route::middleware(['auth'])->group(function () {
 
         if ($user?->can('gate.read')) {
             return to_route('gate.index');
+        }
+
+        if ($user?->can('work-type.read')) {
+            return to_route('work-types.index');
         }
 
         return to_route('profile.edit');
@@ -75,4 +80,12 @@ Route::middleware(['auth'])->prefix('settings/gate')->name('gate.')->group(funct
     Route::post('/sync-master', [GateSyncController::class, 'syncMaster'])->name('sync-master');
     Route::post('/sync-employees', [GateSyncController::class, 'syncEmployees'])->name('sync-employees');
     Route::post('/schedule', [GateSyncController::class, 'updateSchedule'])->name('schedule');
+});
+
+// Master global Jenis Pekerjaan Work Order (terkontrol work-type.*).
+Route::middleware(['auth'])->prefix('settings/work-types')->name('work-types.')->group(function (): void {
+    Route::get('/', [WorkTypeController::class, 'index'])->name('index');
+    Route::post('/', [WorkTypeController::class, 'store'])->name('store');
+    Route::patch('{workType}', [WorkTypeController::class, 'update'])->name('update');
+    Route::delete('{workType}', [WorkTypeController::class, 'destroy'])->name('destroy');
 });

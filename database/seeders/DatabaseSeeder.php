@@ -17,6 +17,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             TenantSeeder::class,
             RoleAndPermissionSeeder::class,
+            WorkTypeSeeder::class,
             DemoSeeder::class,
         ]);
     }

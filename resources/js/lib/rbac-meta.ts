@@ -12,6 +12,7 @@ import {
     ShieldCheck,
     UserCog,
     Users,
+    Wrench,
     type LucideIcon,
 } from 'lucide-react';
 
@@ -94,13 +95,13 @@ export const ROLE_META: Record<string, RoleMeta> = {
     },
     staf_admin_dept: {
         label: 'Staf Admin Departemen',
-        description: 'Co-approver permintaan WO lintas departemen dan pembuat work order departemen.',
+        description: 'Penerima WO masuk unit kerja, pendelegasi staf pelaksana, & pembuat WO.',
         tier: 'operasional',
         rank: 6,
     },
     team_leader: {
         label: 'Team Leader',
-        description: 'Koordinator tim lapangan: review, penugasan pelaksana, approval extend SLA, dan pantau harian.',
+        description: 'Atasan divisi/lapangan: approval WO staf asal, terima & tugaskan WO, & approval extend.',
         tier: 'operasional',
         rank: 7,
     },
@@ -220,6 +221,13 @@ export const GROUP_META: Record<string, GroupMeta> = {
         icon: Building2,
         order: 10,
     },
+    'work-type': {
+        label: 'Master Jenis Pekerjaan',
+        description: 'Katalog global jenis pekerjaan Work Order pada Pengaturan Sistem',
+        macro: 'organisasi',
+        icon: Wrench,
+        order: 10,
+    },
     akun: {
         label: 'Akun & Penetapan Peran',
         description: 'Penetapan peran pengguna pada akun karyawan yang tertaut',
@@ -315,8 +323,8 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
         verb: 'Putuskan Extend',
     },
     'work-order.approve-request': {
-        label: 'Approval Lintas Departemen',
-        description: 'Menyetujui atau menolak permintaan WO lintas departemen dari staf sendiri.',
+        label: 'Approval Permintaan WO',
+        description: 'Menyetujui atau menolak pengajuan WO staf divisi/departemen sebelum dirilis ke tujuan.',
         verb: 'Approval Gate',
     },
     'work-order.finalize': {
@@ -420,6 +428,27 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
         label: 'Sinkronisasi Unit Bisnis',
         description: 'Menjalankan sinkronisasi data perusahaan/cabang dari OptiGate.',
         verb: 'Sinkronisasi',
+    },
+
+    'work-type.read': {
+        label: 'Lihat Jenis Pekerjaan',
+        description: 'Mengakses daftar master jenis pekerjaan pada Pengaturan Sistem.',
+        verb: 'Lihat',
+    },
+    'work-type.create': {
+        label: 'Tambah Jenis Pekerjaan',
+        description: 'Menambahkan opsi jenis pekerjaan baru untuk formulir Work Order.',
+        verb: 'Buat',
+    },
+    'work-type.update': {
+        label: 'Ubah Jenis Pekerjaan',
+        description: 'Mengubah nama, urutan, atau status aktif master jenis pekerjaan.',
+        verb: 'Ubah',
+    },
+    'work-type.delete': {
+        label: 'Hapus Jenis Pekerjaan',
+        description: 'Menghapus jenis pekerjaan yang belum digunakan pada Work Order.',
+        verb: 'Hapus',
     },
 
     'akun.read': {

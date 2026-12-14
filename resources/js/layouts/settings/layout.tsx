@@ -1,12 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
-import { MessageCircle, RefreshCw, ShieldCheck, type LucideIcon } from 'lucide-react';
+import { MessageCircle, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
 import { index as permissionsIndex } from '@/routes/permissions';
 import { index as rolesIndex } from '@/routes/roles';
 import { index as whatsappIndex } from '@/routes/whatsapp';
+import { index as workTypesIndex } from '@/routes/work-types';
 import type { NavItem } from '@/types';
 
 type SettingsNavEntry = {
@@ -32,8 +33,24 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const canSeeAccess = canSeeRoles || canSeePermissions;
     const canSeeWhatsApp = Boolean(auth?.can?.['whatsapp.read']);
     const canSeeGate = Boolean(auth?.can?.['gate.read']);
+    const canSeeWorkTypes = Boolean(auth?.can?.['work-type.read']);
 
     const sections: SettingsNavSection[] = [
+        {
+            id: 'operational',
+            label: 'Master Operasional',
+            items: canSeeWorkTypes
+                ? [
+                      {
+                          title: 'Jenis Pekerjaan',
+                          description: 'Kategori pekerjaan Work Order',
+                          href: workTypesIndex(),
+                          icon: Wrench,
+                          isActive: isCurrentOrParentUrl('/settings/work-types'),
+                      },
+                  ]
+                : [],
+        },
         {
             id: 'access',
             label: 'Hak Akses',

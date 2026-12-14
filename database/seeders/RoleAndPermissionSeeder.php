@@ -191,8 +191,13 @@ class RoleAndPermissionSeeder extends Seeder
             'gate.read', 'gate.update',
         ];
 
+        $workTypePermissions = [
+            'work-type.read', 'work-type.create', 'work-type.update', 'work-type.delete',
+        ];
+
         return [
             ...$masterDataPermissions,
+            ...$workTypePermissions,
             ...$workOrderPermissions,
             ...$workPlanningPermissions,
             ...$dailyWorkPermissions,
@@ -259,11 +264,16 @@ class RoleAndPermissionSeeder extends Seeder
             'gate.read', 'gate.update',
         ];
 
+        $workTypePermissions = [
+            'work-type.read', 'work-type.create', 'work-type.update', 'work-type.delete',
+        ];
+
         return [
             'super_admin' => [],
 
             'admin_tenant' => [
                 ...$masterDataAdminPermissions,
+                ...$workTypePermissions,
                 ...$akunPermissions,
                 ...$whatsappPermissions,
                 ...$gatePermissions,
@@ -275,7 +285,7 @@ class RoleAndPermissionSeeder extends Seeder
 
             'general_manager' => [
                 ...$masterDataReadPermissions,
-                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.finalize',
+                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.approve-request', 'work-order.finalize',
                 ...$workPlanningPermissions,
                 ...$dailyWorkPermissions,
                 'dashboard.read',
@@ -283,7 +293,7 @@ class RoleAndPermissionSeeder extends Seeder
 
             'deputy_general_manager' => [
                 ...$masterDataReadPermissions,
-                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.finalize',
+                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.approve-request', 'work-order.finalize',
                 ...$workPlanningPermissions,
                 ...$dailyWorkPermissions,
                 'dashboard.read',
@@ -293,19 +303,19 @@ class RoleAndPermissionSeeder extends Seeder
                 'division.read', 'department.read', 'department.update', 'position.read', 'employee.read',
                 'work-order.read', 'work-order.create', 'work-order.review', 'work-order.assign', 'work-order.verify',
                 'work-order.extend', 'work-order.extend-approve', 'work-order.finalize',
-                // Gerbang approval lintas-department (R2): HOD department
-                // pengaju menyetujui/menolak permintaan karyawannya.
+                // Gerbang approval pengajuan WO dari staf asal (A3)
                 'work-order.approve-request',
                 'work-planning.read', 'work-planning.update',
                 ...$dailyWorkPermissions,
                 'dashboard.read',
             ],
 
-            // Staf admin department — co-approver permintaan lintas-department
-            // dari department-nya (keputusan user, OQ-8) + pelaksana daily work.
+            // Staf admin unit kerja — pembuat WO dan penerima/pendelegasi WO
+            // masuk di unit tujuan (A4) bersama Atasan/HOD tujuan.
             'staf_admin_dept' => [
                 'division.read', 'department.read', 'position.read', 'employee.read',
-                'work-order.read', 'work-order.create', 'work-order.approve-request',
+                'work-order.read', 'work-order.create', 'work-order.review', 'work-order.assign', 'work-order.approve-request',
+                'work-planning.read', 'work-planning.update',
                 'daily-work.read', 'daily-work.update',
                 'dashboard.read',
             ],
@@ -313,8 +323,8 @@ class RoleAndPermissionSeeder extends Seeder
             'team_leader' => [
                 'division.read', 'department.read', 'position.read', 'employee.read',
                 'work-order.read', 'work-order.create', 'work-order.review', 'work-order.assign',
-                'work-order.extend', 'work-order.extend-approve', 'work-order.finalize',
-                'work-planning.read',
+                'work-order.extend', 'work-order.extend-approve', 'work-order.approve-request', 'work-order.finalize',
+                'work-planning.read', 'work-planning.update',
                 ...$dailyWorkPermissions,
                 'dashboard.read',
             ],

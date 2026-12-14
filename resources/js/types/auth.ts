@@ -49,6 +49,10 @@ export type Auth = {
         'employee.update': boolean;
         'tenant.read': boolean;
         'tenant.update': boolean;
+        'work-type.read': boolean;
+        'work-type.create': boolean;
+        'work-type.update': boolean;
+        'work-type.delete': boolean;
         'work-order.read': boolean;
         'work-order.create': boolean;
         'work-order.update': boolean;
