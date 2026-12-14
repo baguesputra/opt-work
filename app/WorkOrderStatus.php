@@ -36,6 +36,11 @@ enum WorkOrderStatus: string
     case Closed = 'closed';
 
     /**
+     * Terminal: permintaan dikonsolidasikan / digabung ke WO Induk yang aktif.
+     */
+    case Merged = 'merged';
+
+    /**
      * Terminal (R4/R12): dibatalkan requester/approver department pengaju
      * sebelum rilis, atau reviewer department tujuan sebagai duplikat
      * (kasus WO yang sama diterima dari dua department berbeda).
@@ -57,17 +62,18 @@ enum WorkOrderStatus: string
     {
         return match ($this) {
             self::Draft => 'Draf',
-            self::WaitingHod => 'Menunggu HOD',
-            self::PendingDeptApproval => 'Menunggu Persetujuan Dept Pengaju',
-            self::RejectedByDept => 'Ditolak Dept Pengaju',
-            self::Cancelled => 'Dibatalkan',
-            self::HodApproved => 'Disetujui HOD',
+            self::PendingDeptApproval => 'Menunggu Persetujuan Atasan',
+            self::RejectedByDept => 'Ditolak Atasan',
+            self::WaitingHod => 'Menunggu Penerimaan Unit',
+            self::HodApproved => 'Diterima Unit Tujuan',
             self::Scheduled => 'Terjadwal',
             self::Assigned => 'Ditugaskan',
-            self::InProgress => 'Dikerjakan',
-            self::PendingVerify => 'Menunggu Verifikasi',
+            self::InProgress => 'Dalam Pengerjaan',
+            self::PendingVerify => 'Menunggu Verifikasi Hasil',
             self::Revision => 'Revisi',
             self::Closed => 'Selesai',
+            self::Merged => 'Digabung ke WO Induk',
+            self::Cancelled => 'Dibatalkan',
         };
     }
 }

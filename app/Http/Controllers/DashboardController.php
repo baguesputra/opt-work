@@ -43,6 +43,17 @@ class DashboardController extends Controller
      */
     private const TERMINAL_STATUSES = [
         WorkOrderStatus::Closed->value,
+        WorkOrderStatus::Merged->value,
+        WorkOrderStatus::Cancelled->value,
+    ];
+
+    /**
+     * Status yang tidak dihitung sebagai pekerjaan aktif/KPI (dibatalkan atau dikonsolidasi ke induk).
+     *
+     * @var list<string>
+     */
+    private const EXCLUDED_NON_WORK_STATUSES = [
+        WorkOrderStatus::Merged->value,
         WorkOrderStatus::Cancelled->value,
     ];
 
@@ -136,7 +147,7 @@ class DashboardController extends Controller
 
         // ── 4. KPI: SLA Compliance ───────────────────────────────────────────
         $slaWorkOrders = $baseQuery()
-            ->where('status', '!=', WorkOrderStatus::Cancelled->value)
+            ->whereNotIn('status', self::EXCLUDED_NON_WORK_STATUSES)
             ->whereNotNull('deadline_date')
             ->get(['status', 'deadline_date', 'is_escalated', 'updated_at']);
 
@@ -183,7 +194,7 @@ class DashboardController extends Controller
             ->get(['id', 'kode_department', 'nama_department']);
 
         $allVisibleOrders = $baseQuery()
-            ->where('status', '!=', WorkOrderStatus::Cancelled->value)
+            ->whereNotIn('status', self::EXCLUDED_NON_WORK_STATUSES)
             ->get([
                 'target_department_id',
                 'category',
@@ -301,7 +312,7 @@ class DashboardController extends Controller
         $gridEndDate = $gridEnd->toDateString();
 
         $candidates = $baseQuery()
-            ->where('status', '!=', WorkOrderStatus::Cancelled->value)
+            ->whereNotIn('status', self::EXCLUDED_NON_WORK_STATUSES)
             ->with([
                 'planning:id,work_order_id,tgl_jadwal,jam_mulai,jam_selesai',
                 'targetDepartment:id,nama_department,kode_department',
@@ -925,7 +936,7 @@ class DashboardController extends Controller
         $end = $today->endOfDay();
 
         $openedCounts = $baseQuery()
-            ->where('status', '!=', WorkOrderStatus::Cancelled->value)
+            ->whereNotIn('status', self::EXCLUDED_NON_WORK_STATUSES)
             ->whereBetween('created_at', [$start, $end])
             ->get(['created_at'])
             ->groupBy(fn (WorkOrder $wo) => $wo->created_at?->timezone($today->getTimezone())->toDateString())

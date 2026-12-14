@@ -27,6 +27,12 @@ use Illuminate\Support\Collection;
  * @property int $requester_user_id
  * @property string|null $target_department_id
  * @property string|null $target_division_id
+ * @property string|null $parent_work_order_id
+ * @property string|null $merged_into_work_order_id
+ * @property Carbon|null $merged_at
+ * @property int|null $merged_by_user_id
+ * @property string|null $merge_notes
+ * @property int $reroute_count
  * @property string|null $work_type_id
  * @property WorkOrderCategory $category
  * @property string $title
@@ -67,6 +73,12 @@ use Illuminate\Support\Collection;
     'requester_user_id',
     'target_department_id',
     'target_division_id',
+    'parent_work_order_id',
+    'merged_into_work_order_id',
+    'merged_at',
+    'merged_by_user_id',
+    'merge_notes',
+    'reroute_count',
     'work_type_id',
     'category',
     'title',
@@ -163,8 +175,10 @@ class WorkOrder extends Model
             'status_tiket' => WorkOrderTicketStatus::class,
             'status_pekerjaan' => WorkOrderJobStatus::class,
             'personnel_count' => 'integer',
+            'reroute_count' => 'integer',
             'attachments' => 'array',
             'released_at' => 'datetime',
+            'merged_at' => 'datetime',
             'requested_schedule_date' => 'date',
             'scheduled_date' => 'date',
             'assigned_at' => 'datetime',
@@ -231,6 +245,58 @@ class WorkOrder extends Model
     }
 
     /**
+     * WO induk asal apabila tiket ini lahir dari Multi-Unit Auto-Split (2A).
+     *
+     * @return BelongsTo<WorkOrder, $this>
+     */
+    public function parentWorkOrder(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'parent_work_order_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * Daftar WO turunan untuk unit tambahan (Multi-Unit Auto-Split, 2A).
+     *
+     * @return HasMany<WorkOrder, $this>
+     */
+    public function childWorkOrders(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_work_order_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * WO induk aktif tujuan apabila tiket ini dikonsolidasikan (3A).
+     *
+     * @return BelongsTo<WorkOrder, $this>
+     */
+    public function mergedInto(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'merged_into_work_order_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * Daftar permintaan duplikat yang dikonsolidasikan ke WO ini (Co-Requesters, 3A).
+     *
+     * @return HasMany<WorkOrder, $this>
+     */
+    public function mergedRequests(): HasMany
+    {
+        return $this->hasMany(self::class, 'merged_into_work_order_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function mergedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'merged_by_user_id');
+    }
+
+    /**
      * D1 — pihak yang berhak melihat daftar WO, dipakai index + timeline
      * bersama: Requester, approver cabang asal, reviewer/admin unit target
      * (setelah dirilis), DAN pelaksana yang tercantum di assigned_employees.
@@ -270,6 +336,11 @@ class WorkOrder extends Model
             if ($user->employee_id !== null) {
                 $group->orWhereJsonContains('assigned_employees', (string) $user->employee_id);
             }
+
+            // 3A: Co-Requester yang permintaannya digabung ke WO Induk tetap bisa melihat WO Induk.
+            $group->orWhereHas('mergedRequests', fn (Builder $merged) => $merged
+                ->withoutGlobalScope('tenant')
+                ->where('requester_user_id', $user->getKey()));
         });
     }
 

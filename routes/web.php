@@ -195,6 +195,12 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('work-orders.request.resubmit');
     Route::post('work-orders/{workOrder}/request/cancel', [WorkOrderController::class, 'cancelRequest'])
         ->name('work-orders.request.cancel');
+    Route::get('work-orders/{workOrder}/merge-candidates', [WorkOrderController::class, 'mergeCandidates'])
+        ->name('work-orders.merge-candidates');
+    Route::post('work-orders/{workOrder}/consolidate', [WorkOrderController::class, 'consolidate'])
+        ->name('work-orders.consolidate');
+    Route::post('work-orders/{workOrder}/reroute', [WorkOrderController::class, 'reroute'])
+        ->name('work-orders.reroute');
 
     // Timer durasi kerja pelaksana (R15â€“R18) â€” selesai otomatis via submit.
     Route::post('work-orders/{workOrder}/work-time/accept', [WorkTimeLogController::class, 'accept'])

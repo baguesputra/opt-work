@@ -26,6 +26,7 @@ use App\WorkOrderCategory;
 use App\WorkOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -110,7 +111,8 @@ class WorkOrderController extends Controller
                 'workType:id,code,name,is_other',
                 'workData.picLead:id,name',
                 'workData.pekerja.employee:id,nama_employee',
-            ]);
+            ])
+            ->withCount(['mergedRequests', 'childWorkOrders']);
 
         if ($direction !== 'all' && $activeTenantId !== null) {
             match ($direction) {
@@ -191,6 +193,10 @@ class WorkOrderController extends Controller
                     'is_cross_branch' => $workOrder->isCrossBranch(),
                     'work_type_label' => $workOrder->resolvedWorkTypeLabel(),
                     'personnel_count' => $workOrder->personnel_count,
+                    'parent_work_order_id' => $workOrder->parent_work_order_id,
+                    'merged_into_work_order_id' => $workOrder->merged_into_work_order_id,
+                    'merged_requests_count' => (int) ($workOrder->merged_requests_count ?? 0),
+                    'child_work_orders_count' => (int) ($workOrder->child_work_orders_count ?? 0),
                     'origin_tenant' => $workOrder->tenant ? [
                         'id' => $workOrder->tenant->getKey(),
                         'code' => $workOrder->tenant->code,
@@ -229,6 +235,12 @@ class WorkOrderController extends Controller
                 ];
             });
 
+        $pendingReceiptCount = $baseScope()
+            ->where('status', WorkOrderStatus::WaitingHod->value)
+            ->get(['id', 'tenant_id', 'target_tenant_id', 'target_department_id', 'target_division_id', 'released_at', 'requester_user_id'])
+            ->filter(fn (WorkOrder $wo): bool => $this->requestService->isTargetHandler($user, $wo))
+            ->count();
+
         return Inertia::render('work-orders/index', [
             'workOrders' => $workOrders,
             'tab' => $tab,
@@ -249,6 +261,7 @@ class WorkOrderController extends Controller
                 'all' => $allCount,
                 'archive' => $archiveCount,
                 'pendingPostMortem' => $pendingPostMortemCount,
+                'pendingReceipt' => $pendingReceiptCount,
             ],
             'archiveStats' => [
                 'totalClosed' => $archiveCount,
@@ -437,11 +450,13 @@ class WorkOrderController extends Controller
 
     public function review(ReviewWorkOrderRequest $request): RedirectResponse
     {
-        Gate::authorize('work-order.review');
-
         $workOrder = WorkOrder::query()
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
+
+        if (! $request->user()?->can('work-order.review') && ! $this->requestService->isTargetHandler($request->user(), $workOrder)) {
+            Gate::authorize('work-order.review');
+        }
 
         $this->assertTargetActorScope($request->user(), $workOrder);
 
@@ -451,16 +466,18 @@ class WorkOrderController extends Controller
 
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'Keputusan review WO '.$workOrder->nomor_wo.' tersimpan.');
+            ->with('success', 'Keputusan penerimaan WO '.$workOrder->nomor_wo.' tersimpan.');
     }
 
     public function assignSubmit(AssignWorkOrderRequest $request): RedirectResponse
     {
-        Gate::authorize('work-order.assign');
-
         $workOrder = WorkOrder::query()
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
+
+        if (! $request->user()?->can('work-order.assign') && ! $this->requestService->isTargetHandler($request->user(), $workOrder)) {
+            Gate::authorize('work-order.assign');
+        }
 
         $this->assertTargetActorScope($request->user(), $workOrder);
 
@@ -474,23 +491,19 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * A4: Aksi terpadu penerima unit tujuan (Admin / Atasan / HOD) —
+     * A4 & 1A: Aksi terpadu penerima unit tujuan (HOD / SPV-Leader / Admin Dept) —
      * terima WO & langsung delegasikan ke 1+ staf pelaksana dalam 1 langkah.
      */
     public function acceptAndAssign(Request $request): RedirectResponse
     {
         $user = $request->user();
 
-        if (! $user->can('work-order.assign') && ! $user->can('work-order.review')) {
-            abort(403, 'Anda tidak memiliki izin menerima / menugaskan Work Order.');
-        }
-
         $workOrder = WorkOrder::query()
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
 
         abort_unless(
-            $this->requestService->isTargetHandler($user, $workOrder),
+            $user !== null && $this->requestService->isTargetHandler($user, $workOrder),
             403,
             'Anda bukan penerima/penanggung jawab unit tujuan Work Order ini.',
         );
@@ -595,13 +608,126 @@ class WorkOrderController extends Controller
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
 
-        $this->requestService->approve($request->user(), $workOrder);
+        $validated = $request->validate([
+            'target_tenant_id' => ['nullable', 'string', Rule::exists('tenants', 'id')],
+            'target_department_id' => ['nullable', 'uuid'],
+            'target_division_id' => ['nullable', 'uuid'],
+            'adjustment_notes' => ['nullable', 'string', 'max:500'],
+            'additional_targets' => ['nullable', 'array', 'max:5'],
+            'additional_targets.*.target_tenant_id' => ['nullable', 'string', Rule::exists('tenants', 'id')],
+            'additional_targets.*.target_department_id' => ['nullable', 'uuid'],
+            'additional_targets.*.target_division_id' => ['nullable', 'uuid'],
+            'additional_targets.*.notes' => ['nullable', 'string', 'max:500'],
+        ]);
 
-        $workOrder->refresh();
+        $updated = $this->requestService->approve($request->user(), $workOrder, $validated);
+
+        $splitCount = $updated->childWorkOrders()->count();
+        $message = $splitCount > 0
+            ? 'Permintaan WO '.$updated->nomor_wo.' disetujui & diteruskan (beserta '.$splitCount.' WO terkait tambahan).'
+            : 'Permintaan WO '.$updated->nomor_wo.' disetujui — diteruskan ke unit tujuan.';
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
-            ->with('success', 'Permintaan WO '.$workOrder->nomor_wo.' disetujui — diteruskan ke unit tujuan.');
+            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $updated])
+            ->with('success', $message);
+    }
+
+    /**
+     * 3A: Cari kandidat WO Induk aktif untuk konsolidasi (double WO).
+     */
+    public function mergeCandidates(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        $allowed = $user !== null && (
+            $this->requestService->isApprover($user, $workOrder)
+            || $this->requestService->isTargetHandler($user, $workOrder)
+        );
+
+        abort_unless($allowed, 403, 'Anda tidak berhak mengakses kandidat konsolidasi WO ini.');
+
+        $search = $request->string('q')->toString();
+
+        $candidates = $this->requestService
+            ->duplicateCandidates($workOrder, 10, $search)
+            ->map(fn (WorkOrder $candidate): array => $this->mapMergeCandidate($candidate))
+            ->values();
+
+        return response()->json(['data' => $candidates]);
+    }
+
+    /**
+     * 3A: Konsolidasi / gabung permintaan ke WO Induk aktif.
+     */
+    public function consolidate(Request $request): RedirectResponse
+    {
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'target_work_order_id' => ['required', 'uuid'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $merged = $this->requestService->consolidate(
+            $request->user(),
+            $workOrder,
+            $validated['target_work_order_id'],
+            $validated['notes'] ?? null,
+        );
+
+        $parent = $merged->mergedInto;
+
+        return redirect()
+            ->route('work-orders.show', [
+                'tenant' => tenant()?->code,
+                'workOrder' => $parent ?? $merged,
+            ])
+            ->with(
+                'success',
+                $parent !== null
+                    ? 'WO '.$merged->nomor_wo.' berhasil dikonsolidasikan ke WO Induk '.$parent->nomor_wo.'.'
+                    : 'WO '.$merged->nomor_wo.' berhasil dikonsolidasikan.',
+            );
+    }
+
+    /**
+     * 4A: Unit penerima mengalihkan (re-route) WO ke departemen/divisi/cabang lain.
+     */
+    public function reroute(Request $request): RedirectResponse
+    {
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'target_tenant_id' => ['nullable', 'string', Rule::exists('tenants', 'id')],
+            'target_department_id' => ['nullable', 'uuid'],
+            'target_division_id' => ['nullable', 'uuid'],
+            'reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ], [
+            'reason.required' => 'Alasan pengalihan unit wajib diisi.',
+            'reason.min' => 'Alasan pengalihan minimal 5 karakter.',
+        ]);
+
+        $updated = $this->requestService->reroute($request->user(), $workOrder, $validated);
+        $updated->loadMissing(['targetTenant', 'targetDepartment', 'targetDivision']);
+
+        $canStillView = $request->user() !== null && Gate::forUser($request->user())->allows('work-order.view', $updated);
+
+        $route = $canStillView
+            ? route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $updated])
+            : route('work-orders.index', ['tenant' => tenant()?->code]);
+
+        $targetLabel = ($updated->isCrossBranch() && $updated->targetTenant?->name ? $updated->targetTenant->name.' · ' : '')
+            .$updated->targetUnitLabel();
+
+        return redirect($route)
+            ->with('success', 'WO '.$updated->nomor_wo.' berhasil dialihkan ke '.$targetLabel.'.');
     }
 
     public function rejectRequest(RejectWorkOrderRequest $request): RedirectResponse
@@ -861,6 +987,17 @@ class WorkOrderController extends Controller
             'targetDivision:id,kode_division,nama_division',
             'workType:id,code,name,is_other',
             'sourceDailyWork.employee:id,nama_employee',
+            'parentWorkOrder.targetTenant:id,code,name',
+            'parentWorkOrder.targetDepartment:id,nama_department',
+            'parentWorkOrder.targetDivision:id,nama_division',
+            'childWorkOrders.targetTenant:id,code,name',
+            'childWorkOrders.targetDepartment:id,nama_department',
+            'childWorkOrders.targetDivision:id,nama_division',
+            'mergedInto.targetTenant:id,code,name',
+            'mergedInto.targetDepartment:id,nama_department',
+            'mergedInto.targetDivision:id,nama_division',
+            'mergedRequests.requester:id,name',
+            'mergedBy:id,name',
         ]);
 
         $requesterDepartmentName = $workOrderModel->requester
@@ -872,8 +1009,7 @@ class WorkOrderController extends Controller
 
         $canHandleTarget = $user !== null
             && $workOrderModel->released_at !== null
-            && $this->requestService->isTargetHandler($user, $workOrderModel)
-            && ($user->can('work-order.assign') || $user->can('work-order.review'));
+            && $this->requestService->isTargetHandler($user, $workOrderModel);
 
         $canVerifyTarget = $user !== null
             && $workOrderModel->released_at !== null
@@ -959,13 +1095,20 @@ class WorkOrderController extends Controller
 
         $duplicateCandidates = ($canDecideRequest || $canCancelDuplicate)
             ? $this->requestService
-                ->duplicateCandidates($workOrderModel)
-                ->map(fn (WorkOrder $candidate): array => [
-                    'id' => $candidate->getKey(),
-                    'nomor_wo' => $candidate->nomor_wo,
-                ])
+                ->duplicateCandidates($workOrderModel, 8)
+                ->map(fn (WorkOrder $candidate): array => $this->mapMergeCandidate($candidate))
+                ->values()
                 ->all()
             : [];
+
+        $rerouteState = $user !== null
+            ? $this->requestService->rerouteState($user, $workOrderModel)
+            : [
+                'allowed' => false,
+                'locked_by_limit' => false,
+                'count' => (int) ($workOrderModel->reroute_count ?? 0),
+                'max' => WorkOrderRequestService::MAX_DEPARTMENT_REROUTES,
+            ];
 
         $departments = $canEditRequest
             ? Department::query()
@@ -1048,7 +1191,11 @@ class WorkOrderController extends Controller
             'can_request_extend' => $canRequestExtend,
             'can_decide_extend' => $canDecideExtend,
             'can_handle_target' => $canHandleTarget,
+            'can_assign_target' => $canHandleTarget,
+            'can_review_target' => $canHandleTarget,
             'can_verify_target' => $canVerifyTarget,
+            'can_consolidate' => $canDecideRequest || $canCancelDuplicate,
+            'reroute_state' => $rerouteState,
             'planning' => $planning === null ? null : [
                 'id' => $planning->id,
                 'tgl_jadwal' => $planning->tgl_jadwal?->toDateString(),
@@ -1094,8 +1241,34 @@ class WorkOrderController extends Controller
             'can_cancel_duplicate' => $canCancelDuplicate,
             'is_requester' => $user?->getKey() === $workOrderModel->requester_user_id,
             'duplicate_candidates' => $duplicateCandidates,
+            'merged_into' => $workOrderModel->mergedInto === null ? null : [
+                'id' => $workOrderModel->mergedInto->getKey(),
+                'nomor_wo' => $workOrderModel->mergedInto->nomor_wo,
+                'title' => $workOrderModel->mergedInto->title,
+                'status' => $workOrderModel->mergedInto->status->value,
+                'target_unit_label' => $workOrderModel->mergedInto->targetUnitLabel(),
+                'target_tenant_name' => $workOrderModel->mergedInto->targetTenant?->name,
+                'merged_at' => $workOrderModel->merged_at?->toIso8601String(),
+                'merged_by_name' => $workOrderModel->mergedBy?->name,
+                'merge_notes' => $workOrderModel->merge_notes,
+            ],
+            'merged_requests' => $workOrderModel->mergedRequests
+                ->map(fn (WorkOrder $merged): array => [
+                    'id' => $merged->getKey(),
+                    'nomor_wo' => $merged->nomor_wo,
+                    'title' => $merged->title,
+                    'description' => $merged->description,
+                    'requester_name' => $merged->requester?->name,
+                    'merged_at' => $merged->merged_at?->toIso8601String(),
+                    'merge_notes' => $merged->merge_notes,
+                ])
+                ->values()
+                ->all(),
+            'related_work_orders' => $this->buildRelatedWorkOrders($workOrderModel),
             'departments' => $departments,
-            'targetBranches' => $canEditRequest ? $this->requestService->targetBranchesPayload() : [],
+            'targetBranches' => ($canEditRequest || $canDecideRequest || $canHandleTarget)
+                ? $this->requestService->targetBranchesPayload()
+                : [],
             'workTypes' => $canEditRequest ? $this->requestService->activeWorkTypesPayload() : [],
             'is_assignee' => $isAssignee,
             'my_time_log' => $myTimeLogPayload,
@@ -1371,5 +1544,62 @@ class WorkOrderController extends Controller
             })
             ->sortByDesc('in_target_division')
             ->values();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function mapMergeCandidate(WorkOrder $candidate): array
+    {
+        return [
+            'id' => $candidate->getKey(),
+            'nomor_wo' => $candidate->nomor_wo,
+            'title' => $candidate->title,
+            'status' => $candidate->status->value,
+            'location' => $candidate->location,
+            'requester_name' => $candidate->requester?->name,
+            'target_unit_label' => $candidate->targetUnitLabel(),
+            'target_tenant_name' => $candidate->targetTenant?->name,
+            'is_cross_branch' => $candidate->isCrossBranch(),
+            'created_at' => $candidate->created_at?->toIso8601String(),
+        ];
+    }
+
+    /**
+     * Daftar WO terkait akibat Multi-Unit Auto-Split (induk + saudara/turunan).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function buildRelatedWorkOrders(WorkOrder $workOrder): array
+    {
+        $root = $workOrder->parentWorkOrder ?? $workOrder;
+        $family = collect([$root])->merge(
+            $root->getKey() === $workOrder->getKey()
+                ? $workOrder->childWorkOrders
+                : $root->childWorkOrders()->with(['targetTenant:id,code,name', 'targetDepartment:id,nama_department', 'targetDivision:id,nama_division'])->get(),
+        );
+
+        $siblings = $family
+            ->reject(fn (WorkOrder $item): bool => $item->getKey() === $workOrder->getKey())
+            ->unique(fn (WorkOrder $item) => $item->getKey())
+            ->values();
+
+        if ($siblings->isEmpty()) {
+            return [];
+        }
+
+        return $siblings
+            ->map(fn (WorkOrder $item): array => [
+                'id' => $item->getKey(),
+                'nomor_wo' => $item->nomor_wo,
+                'title' => $item->title,
+                'status' => $item->status->value,
+                'target_unit_label' => $item->targetUnitLabel(),
+                'target_tenant_name' => $item->targetTenant?->name,
+                'is_cross_branch' => $item->isCrossBranch(),
+                'is_parent' => $item->getKey() === $root->getKey() && $workOrder->parent_work_order_id !== null,
+            ])
+            ->values()
+            ->all();
     }
 }

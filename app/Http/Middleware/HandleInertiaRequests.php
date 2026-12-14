@@ -10,6 +10,7 @@ use App\Models\ExtendRequest;
 use App\Models\Tenant;
 use App\Models\WorkOrder;
 use App\Services\DailyWorkService;
+use App\Services\StructuralAuthorityResolver;
 use App\Services\WorkOrderRequestService;
 use App\WorkOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
@@ -322,6 +323,8 @@ class HandleInertiaRequests extends Middleware
             'work_order.verified' => 'Work Order Terverifikasi',
             'work_order.rejected' => 'Work Order Ditolak',
             'work_order.cancelled' => 'Work Order Dibatalkan',
+            'work_order.consolidated' => 'Permintaan WO Dikonsolidasikan',
+            'work_order.rerouted' => 'Work Order Dialihkan',
             'work_order.escalated' => 'Eskalasi Deadline WO',
             'work_order.request_submitted' => 'Pengajuan Approval WO',
             'work_order.request_approved' => 'Approval WO Disetujui',
@@ -400,6 +403,7 @@ class HandleInertiaRequests extends Middleware
             $woQuery = WorkOrder::query()
                 ->whereNotIn('status', [
                     WorkOrderStatus::Closed->value,
+                    WorkOrderStatus::Merged->value,
                     WorkOrderStatus::Cancelled->value,
                 ]);
 
@@ -410,7 +414,12 @@ class HandleInertiaRequests extends Middleware
 
             $openWorkOrders = $woQuery->count();
 
-            $pendingApprovals = $user->can('work-order.approve-request') || $user->isSuperAdmin()
+            $canApproveRequests = $user->can('work-order.approve-request')
+                || $user->isSuperAdmin()
+                || $approvableWoIds->isNotEmpty()
+                || app(StructuralAuthorityResolver::class)->isStructuralOriginApprover($user);
+
+            $pendingApprovals = $canApproveRequests
                 ? $approvableWoIds->count()
                 : 0;
 
@@ -436,6 +445,7 @@ class HandleInertiaRequests extends Middleware
             return [
                 'openWorkOrders' => $openWorkOrders,
                 'pendingApprovals' => $pendingApprovals,
+                'canApproveRequests' => $canApproveRequests,
                 'pendingExtends' => $pendingExtends,
                 'pendingDailyVerifications' => $pendingDailyVerifications,
             ];
@@ -445,6 +455,7 @@ class HandleInertiaRequests extends Middleware
             return [
                 'openWorkOrders' => 0,
                 'pendingApprovals' => 0,
+                'canApproveRequests' => false,
                 'pendingExtends' => 0,
                 'pendingDailyVerifications' => 0,
             ];

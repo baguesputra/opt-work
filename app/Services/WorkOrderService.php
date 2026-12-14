@@ -127,6 +127,96 @@ class WorkOrderService
     }
 
     /**
+     * 2A (Multi-Unit Auto-Split): buat WO turunan yang tertaut ke WO induk
+     * untuk departemen/divisi tambahan saat atasan menyetujui permintaan.
+     */
+    public function createSplitChild(
+        WorkOrder $parent,
+        User $approver,
+        Tenant $targetTenant,
+        ?Department $targetDepartment,
+        ?Division $targetDivision,
+        ?string $unitNotes = null,
+    ): WorkOrder {
+        return DB::transaction(function () use ($parent, $approver, $targetTenant, $targetDepartment, $targetDivision, $unitNotes): WorkOrder {
+            if ($targetDivision !== null && $targetDepartment === null && $targetDivision->department_id !== null) {
+                $targetDepartment = Department::withoutGlobalScope('tenant')->find($targetDivision->department_id);
+            }
+
+            if ($targetDepartment === null && $targetDivision === null) {
+                throw ValidationException::withMessages([
+                    'additional_targets' => 'Setiap unit tambahan wajib memilih departemen atau divisi.',
+                ]);
+            }
+
+            $originTenant = Tenant::query()->find($parent->tenant_id) ?? $targetTenant;
+            $description = trim((string) $parent->description);
+            if (filled($unitNotes)) {
+                $description .= "\n\n[Catatan Atasan untuk unit ini]: ".trim($unitNotes);
+            }
+
+            $attempt = 0;
+
+            while (true) {
+                try {
+                    $child = WorkOrder::create([
+                        'tenant_id' => $parent->tenant_id,
+                        'target_tenant_id' => $targetTenant->getKey(),
+                        'parent_work_order_id' => $parent->getKey(),
+                        'nomor_wo' => $this->generateNomorWo($originTenant),
+                        'requester_user_id' => $parent->requester_user_id,
+                        'target_department_id' => $targetDepartment?->getKey(),
+                        'target_division_id' => $targetDivision?->getKey(),
+                        'work_type_id' => $parent->work_type_id,
+                        'category' => $parent->category->value,
+                        'title' => $parent->title,
+                        'description' => $description,
+                        'location' => $parent->location,
+                        'priority' => $parent->priority,
+                        'personnel_count' => $parent->personnel_count,
+                        'damage_type' => $parent->damage_type,
+                        'attachments' => $parent->attachments,
+                        'status' => WorkOrderStatus::WaitingHod->value,
+                        'status_tiket' => WorkOrderTicketStatus::WaitingHod->value,
+                        'status_pekerjaan' => null,
+                        'released_at' => now(),
+                        'requested_schedule_date' => $parent->requested_schedule_date,
+                    ]);
+
+                    break;
+                } catch (QueryException $exception) {
+                    $attempt++;
+
+                    if ($attempt >= 5 || ! $this->isDuplicateKey($exception)) {
+                        throw $exception;
+                    }
+                }
+            }
+
+            $child->loadMissing(['targetDepartment', 'targetDivision', 'targetTenant']);
+
+            WorkOrderEvent::record(
+                $child,
+                $approver,
+                'split_created',
+                WorkOrderStatus::PendingDeptApproval->value,
+                WorkOrderStatus::WaitingHod->value,
+                [
+                    'parent_id' => $parent->getKey(),
+                    'parent_nomor_wo' => $parent->nomor_wo,
+                    'unit_notes' => filled($unitNotes) ? trim($unitNotes) : null,
+                ],
+            );
+
+            $this->hodNotificationResolver
+                ->resolveForWorkOrder($child)
+                ->each(fn (User $recipient) => $recipient->notify(new WorkOrderCreated($child)));
+
+            return $child;
+        });
+    }
+
+    /**
      * Unique-constraint violation across drivers: MySQL 1062, sqlite 19/2067.
      */
     private function isDuplicateKey(QueryException $exception): bool
@@ -544,8 +634,15 @@ class WorkOrderService
             ->get()
             ->map(fn (Employee $employee) => $employee->user);
 
+        $coRequesters = $workOrder->mergedRequests()
+            ->withoutGlobalScope('tenant')
+            ->with('requester')
+            ->get()
+            ->map(fn (WorkOrder $merged): ?User => $merged->requester);
+
         return $assignees
             ->push($workOrder->requester)
+            ->merge($coRequesters)
             ->filter()
             ->unique('id')
             ->values();

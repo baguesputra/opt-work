@@ -16,6 +16,8 @@ enum WorkOrderTicketStatus: string
 
     case Closed = 'closed';
 
+    case Merged = 'merged';
+
     case Cancelled = 'cancelled';
 
     /**
@@ -32,12 +34,13 @@ enum WorkOrderTicketStatus: string
     public function label(): string
     {
         return match ($this) {
-            self::PendingDeptApproval => 'Menunggu Persetujuan Dept Pengaju',
-            self::RejectedByDept => 'Ditolak Dept Pengaju',
-            self::WaitingHod => 'Menunggu HOD',
-            self::HodApproved => 'Disetujui HOD',
+            self::PendingDeptApproval => 'Menunggu Persetujuan Atasan',
+            self::RejectedByDept => 'Ditolak Atasan',
+            self::WaitingHod => 'Menunggu Penerimaan Unit',
+            self::HodApproved => 'Diterima Unit Tujuan',
             self::Scheduled => 'Terjadwal',
             self::Closed => 'Selesai',
+            self::Merged => 'Digabung ke WO Induk',
             self::Cancelled => 'Dibatalkan',
         };
     }

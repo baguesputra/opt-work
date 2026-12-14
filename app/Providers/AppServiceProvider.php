@@ -118,8 +118,13 @@ class AppServiceProvider extends ServiceProvider
          * Guest (role guest, nol permission ADR-0006) terblokir otomatis.
          */
         Gate::define('work-order.view', function ($user, $workOrder): bool {
-            // 1. Pembuat WO selalu dapat melihat pengajuannya sendiri.
+            // 1. Pembuat WO selalu dapat melihat pengajuannya sendiri, termasuk
+            //    Co-Requester yang permintaannya dikonsolidasikan ke WO induk ini (3A).
             if ($workOrder->requester_user_id === $user->getKey()) {
+                return true;
+            }
+
+            if ($workOrder->mergedRequests()->where('requester_user_id', $user->getKey())->exists()) {
                 return true;
             }
 
