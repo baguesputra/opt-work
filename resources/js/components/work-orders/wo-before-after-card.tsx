@@ -8,6 +8,7 @@ export function WoBeforeAfterCard({
     beforeAttachments,
     afterAttachments,
     onOpenLightbox,
+    embedded = false,
 }: {
     tenant: string;
     workOrderId: string;
@@ -15,19 +16,27 @@ export function WoBeforeAfterCard({
     beforeAttachments: string[];
     afterAttachments: string[];
     onOpenLightbox: (url: string, alt: string) => void;
+    embedded?: boolean;
 }) {
     if (beforeAttachments.length === 0 && afterAttachments.length === 0) {
         return null;
     }
 
-    return (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
-            <div className="flex items-center gap-2 border-b border-border pb-2.5">
-                <Columns2 aria-hidden="true" className="size-4 text-brand" />
-                <h2 className="text-sm font-semibold text-ink">
-                    Perbandingan Foto Sebelum vs Sesudah
-                </h2>
-            </div>
+    const content = (
+        <>
+            {embedded ? (
+                <h3 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                    <Columns2 aria-hidden="true" className="size-3.5" />
+                    Bukti Foto Sebelum vs Sesudah
+                </h3>
+            ) : (
+                <div className="flex items-center gap-2 border-b border-border pb-2.5">
+                    <Columns2 aria-hidden="true" className="size-4 text-brand" />
+                    <h2 className="text-sm font-semibold text-ink">
+                        Perbandingan Foto Sebelum vs Sesudah
+                    </h2>
+                </div>
+            )}
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
@@ -105,6 +114,16 @@ export function WoBeforeAfterCard({
                     )}
                 </div>
             </div>
+        </>
+    );
+
+    if (embedded) {
+        return <div className="space-y-3">{content}</div>;
+    }
+
+    return (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            {content}
         </section>
     );
 }

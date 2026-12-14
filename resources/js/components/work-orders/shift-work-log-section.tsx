@@ -106,6 +106,8 @@ export function ShiftWorkLogSection({
     onOpenManageTeam,
     onOpenPhoto,
     embedded = false,
+    hideSummaryBar = false,
+    hideActionButtons = false,
 }: {
     workOrderId: string;
     tenant: string;
@@ -117,6 +119,8 @@ export function ShiftWorkLogSection({
     onOpenManageTeam?: () => void;
     onOpenPhoto: (url: string, alt: string) => void;
     embedded?: boolean;
+    hideSummaryBar?: boolean;
+    hideActionButtons?: boolean;
 }) {
     const [showAll, setShowAll] = useState(false);
 
@@ -168,6 +172,7 @@ export function ShiftWorkLogSection({
                     </div>
                 </div>
             ) : (
+                !hideActionButtons &&
                 (canManageTeam || canLogWork) && (
                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                         {canManageTeam && onOpenManageTeam && (
@@ -199,41 +204,43 @@ export function ShiftWorkLogSection({
             )}
 
             {/* Compact Summary Bar */}
-            <div className="space-y-2 rounded-lg border border-border/80 bg-surface-raised/60 px-3 py-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex flex-wrap items-center gap-3 text-ink-muted">
-                        <span>
-                            Progres:{' '}
-                            <strong className="font-mono text-ink tabular-nums">
-                                {summary.progress_percent}%
-                            </strong>
-                        </span>
-                        <span className="text-border">·</span>
-                        <span className="inline-flex items-center gap-1">
-                            <Clock aria-hidden="true" className="size-3.5 text-ink-subtle" />
-                            Total kerja:{' '}
-                            <strong className="font-mono text-ink tabular-nums">
-                                {formatMinutesCompact(summary.total_logged_minutes)}
-                            </strong>
-                        </span>
-                        <span className="text-border">·</span>
-                        <span>
-                            <strong className="font-mono text-ink tabular-nums">
-                                {summary.unique_workers}
-                            </strong>{' '}
-                            pelaksana terlibat
-                        </span>
+            {!hideSummaryBar && (
+                <div className="space-y-2 rounded-lg border border-border/80 bg-surface-raised/60 px-3 py-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex flex-wrap items-center gap-3 text-ink-muted">
+                            <span>
+                                Progres:{' '}
+                                <strong className="font-mono text-ink tabular-nums">
+                                    {summary.progress_percent}%
+                                </strong>
+                            </span>
+                            <span className="text-border">·</span>
+                            <span className="inline-flex items-center gap-1">
+                                <Clock aria-hidden="true" className="size-3.5 text-ink-subtle" />
+                                Total kerja:{' '}
+                                <strong className="font-mono text-ink tabular-nums">
+                                    {formatMinutesCompact(summary.total_logged_minutes)}
+                                </strong>
+                            </span>
+                            <span className="text-border">·</span>
+                            <span>
+                                <strong className="font-mono text-ink tabular-nums">
+                                    {summary.unique_workers}
+                                </strong>{' '}
+                                pelaksana terlibat
+                            </span>
+                        </div>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
+                        <div
+                            className="h-full rounded-full bg-brand transition-[width] duration-300"
+                            style={{
+                                width: `${Math.min(100, Math.max(0, summary.progress_percent))}%`,
+                            }}
+                        />
                     </div>
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
-                    <div
-                        className="h-full rounded-full bg-brand transition-[width] duration-300"
-                        style={{
-                            width: `${Math.min(100, Math.max(0, summary.progress_percent))}%`,
-                        }}
-                    />
-                </div>
-            </div>
+            )}
 
             {/* Log Feed */}
             {workLogs.length === 0 ? (

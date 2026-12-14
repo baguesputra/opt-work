@@ -5,9 +5,13 @@ import { cn } from '@/lib/utils';
 export function WoWorkflowStepper({
     status,
     events,
+    variant = 'card',
+    progressPercent = null,
 }: {
     status: WoStatus;
     events: WoEvent[];
+    variant?: 'card' | 'inline';
+    progressPercent?: number | null;
 }) {
     const hadApproval = events.some((e) =>
         ['request_approved', 'request_rejected', 'resubmitted'].includes(e.action),
@@ -65,7 +69,11 @@ export function WoWorkflowStepper({
                 ? 'Tertunda (Kendala)'
                 : status === 'revision'
                   ? 'Revisi Pelaksana'
-                  : 'Pengerjaan',
+                  : status === 'in_progress' &&
+                      typeof progressPercent === 'number' &&
+                      progressPercent > 0
+                    ? `Pengerjaan (${progressPercent}%)`
+                    : 'Pengerjaan',
             state:
                 status === 'revision' || isOnHold
                     ? ('warning' as const)
@@ -123,7 +131,12 @@ export function WoWorkflowStepper({
     return (
         <ol
             aria-label="Tahapan Work Order"
-            className="flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-xl border border-border bg-card px-4 py-2.5 shadow-card"
+            className={cn(
+                'flex flex-wrap items-center gap-x-2 gap-y-1.5',
+                variant === 'card'
+                    ? 'rounded-xl border border-border bg-card px-4 py-2.5 shadow-card'
+                    : 'text-[11px]',
+            )}
         >
             {steps.map((step, index) => (
                 <li key={step.key} className="flex items-center gap-2">
@@ -140,7 +153,8 @@ export function WoWorkflowStepper({
                     )}
                     <span
                         className={cn(
-                            'inline-flex items-center gap-1.5 text-xs font-medium',
+                            'inline-flex items-center gap-1.5 font-medium',
+                            variant === 'card' ? 'text-xs' : 'text-[11px]',
                             pillStyles[step.state],
                         )}
                         aria-current={step.state === 'current' || step.state === 'warning' ? 'step' : undefined}

@@ -1,0 +1,787 @@
+import { useForm } from '@inertiajs/react';
+import {
+    CalendarClock,
+    CheckCircle2,
+    CircleCheck,
+    Hourglass,
+    Info,
+    MessageSquarePlus,
+    RotateCcw,
+    Send,
+    ShieldCheck,
+    TriangleAlert,
+    Users,
+} from 'lucide-react';
+import { useState } from 'react';
+import { ConfirmDialog } from '@/components/confirm-dialog';
+import { statusLabel } from '@/components/status-badge';
+import { Button } from '@/components/ui/button';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import type {
+    EmployeeOption,
+    ExtendRequestView,
+    WorkOrderDetail,
+} from '@/components/work-orders/wo-types';
+import { useRequiredTenant } from '@/lib/tenant';
+import { cn } from '@/lib/utils';
+import { reject, verifySubmit } from '@/routes/work-orders';
+import {
+    approve as approveExtendRequest,
+    reject as rejectExtendRequest,
+    store as storeExtendRequest,
+} from '@/routes/work-orders/extend-requests';
+import { formatDateTime } from '@/components/work-orders/wo-types';
+
+/**
+ * Panel Kontrol Eksekusi Unit terpadu untuk Admin/HOD/Pimpinan unit tujuan (non-pelaksana):
+ * Menyatukan Serahkan Hasil Final, Kelola Tim, Catat Progres, Kendala/Tunda, dan Ajukan Extend
+ * ke dalam 1 kartu fokus tanpa memecah menjadi beberapa kartu kecil.
+ */
+export function UnitExecutionControlPanel({
+    canManageTeam,
+    canLogWork,
+    canPlaceHold,
+    canSubmitFinal,
+    canRequestExtend,
+    onOpenManageTeam,
+    onOpenQuickLog,
+    onOpenPlaceHold,
+    onOpenSubmitFinal,
+    onOpenExtendRequest,
+}: {
+    canManageTeam: boolean;
+    canLogWork: boolean;
+    canPlaceHold: boolean;
+    canSubmitFinal: boolean;
+    canRequestExtend: boolean;
+    onOpenManageTeam: () => void;
+    onOpenQuickLog: () => void;
+    onOpenPlaceHold: () => void;
+    onOpenSubmitFinal: () => void;
+    onOpenExtendRequest: () => void;
+}) {
+    return (
+        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+            <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
+                <div className="flex items-center gap-2">
+                    <Users aria-hidden="true" className="size-4 text-brand" />
+                    <div>
+                        <h2 className="text-sm font-semibold text-ink">
+                            Kontrol Eksekusi Unit
+                        </h2>
+                        <p className="text-[11px] text-ink-muted">
+                            Kelola tim shift, progres lapangan, kendala, atau
+                            penyerahan hasil.
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            {canSubmitFinal && (
+                <Button
+                    type="button"
+                    onClick={onOpenSubmitFinal}
+                    className="w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                >
+                    <Send className="size-3.5" aria-hidden="true" />
+                    Serahkan Hasil Final (100%)
+                </Button>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                {canManageTeam && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="justify-start"
+                        onClick={onOpenManageTeam}
+                    >
+                        <Users className="size-3.5" aria-hidden="true" />
+                        Kelola Tim / Shift
+                    </Button>
+                )}
+                {canLogWork && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="justify-start"
+                        onClick={onOpenQuickLog}
+                    >
+                        <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+                        Catat Progres
+                    </Button>
+                )}
+                {canPlaceHold && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="justify-start border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200"
+                        onClick={onOpenPlaceHold}
+                    >
+                        <TriangleAlert className="size-3.5" aria-hidden="true" />
+                        Kendala / Tunda
+                    </Button>
+                )}
+                {canRequestExtend && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="justify-start"
+                        onClick={onOpenExtendRequest}
+                    >
+                        <CalendarClock className="size-3.5" aria-hidden="true" />
+                        Ajukan Extend
+                    </Button>
+                )}
+            </div>
+        </section>
+    );
+}
+
+/**
+ * FR-1.8: HOD memverifikasi hasil submit — tombol aksi 2 langkah bersih,
+ * form catatan revisi dibuka lewat dialog terfokus.
+ */
+export function VerifyPanel({ workOrderId }: { workOrderId: string }) {
+    const tenant = useRequiredTenant('work-orders.verify-submit');
+
+    const approveForm = useForm({});
+    const rejectForm = useForm<{ revision_notes: string }>({
+        revision_notes: '',
+    });
+    const [approveOpen, setApproveOpen] = useState(false);
+    const [rejectOpen, setRejectOpen] = useState(false);
+
+    return (
+        <>
+            <section className="space-y-3.5 rounded-xl border border-warning/35 bg-card p-4 shadow-card sm:p-5">
+                <div className="flex items-center gap-2 border-b border-border pb-3">
+                    <ShieldCheck aria-hidden="true" className="size-4 text-warning" />
+                    <div>
+                        <h2 className="text-sm font-semibold text-ink">
+                            Verifikasi Hasil Pekerjaan
+                        </h2>
+                        <p className="text-[11px] text-ink-muted">
+                            Setujui untuk menutup WO atau kembalikan ke
+                            pelaksana untuk revisi.
+                        </p>
+                    </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                    <Button
+                        type="button"
+                        disabled={approveForm.processing || rejectForm.processing}
+                        onClick={() => setApproveOpen(true)}
+                        className="w-full"
+                    >
+                        <CircleCheck className="size-4" aria-hidden="true" />
+                        Setujui &amp; Tutup WO
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={approveForm.processing || rejectForm.processing}
+                        onClick={() => setRejectOpen(true)}
+                        className="w-full border-danger/35 text-danger hover:bg-danger-subtle"
+                    >
+                        <RotateCcw className="size-3.5" aria-hidden="true" />
+                        Kembalikan Revisi
+                    </Button>
+                </div>
+            </section>
+
+            <ConfirmDialog
+                open={approveOpen}
+                onOpenChange={setApproveOpen}
+                title="Tutup Work Order?"
+                description="Tindakan ini akan menutup WO secara permanen dan tidak dapat dibatalkan."
+                confirmLabel="Ya, tutup WO"
+                cancelLabel="Batal"
+                onConfirm={() =>
+                    approveForm.post(
+                        verifySubmit({ tenant, workOrder: workOrderId }).url,
+                        { preserveScroll: true },
+                    )
+                }
+                processing={approveForm.processing}
+            />
+
+            <Dialog
+                open={rejectOpen}
+                onOpenChange={(next) => {
+                    setRejectOpen(next);
+                    if (!next) rejectForm.clearErrors();
+                }}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Kembalikan untuk Revisi</DialogTitle>
+                        <DialogDescription>
+                            Tuliskan bagian pekerjaan yang masih perlu diperbaiki
+                            oleh tim pelaksana.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form
+                        className="space-y-4"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            rejectForm.post(
+                                reject({ tenant, workOrder: workOrderId }).url,
+                                {
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        rejectForm.reset();
+                                        setRejectOpen(false);
+                                    },
+                                },
+                            );
+                        }}
+                    >
+                        <div className="space-y-1.5">
+                            <Label htmlFor="revision_notes" className="text-xs">
+                                Catatan Revisi (wajib){' '}
+                                <span className="text-danger">*</span>
+                            </Label>
+                            <Textarea
+                                id="revision_notes"
+                                rows={3}
+                                required
+                                placeholder="Jelaskan bagian yang perlu diperbaiki..."
+                                value={rejectForm.data.revision_notes}
+                                onChange={(event) =>
+                                    rejectForm.setData(
+                                        'revision_notes',
+                                        event.target.value,
+                                    )
+                                }
+                                aria-invalid={Boolean(
+                                    rejectForm.errors.revision_notes,
+                                )}
+                            />
+                            {rejectForm.errors.revision_notes && (
+                                <p className="text-xs text-danger">
+                                    {rejectForm.errors.revision_notes}
+                                </p>
+                            )}
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setRejectOpen(false)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                variant="destructive"
+                                disabled={rejectForm.processing}
+                            >
+                                <RotateCcw className="size-3.5" aria-hidden="true" />
+                                {rejectForm.processing
+                                    ? 'Mengirim…'
+                                    : 'Kirim Revisi'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+/**
+ * FR-2.3: Dialog pengajuan extend deadline WO telat — maks 3 hari per request, maks 3× per WO.
+ */
+export function ExtendRequestDialog({
+    open,
+    onOpenChange,
+    workOrderId,
+}: {
+    open: boolean;
+    onOpenChange: (next: boolean) => void;
+    workOrderId: string;
+}) {
+    const tenant = useRequiredTenant('work-orders.extend-requests.store');
+    const form = useForm<{ days: number; reason: string }>({
+        days: 1,
+        reason: '',
+    });
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(next) => {
+                onOpenChange(next);
+                if (!next) form.clearErrors();
+            }}
+        >
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2">
+                        <CalendarClock
+                            aria-hidden="true"
+                            className="size-4 text-warning"
+                        />
+                        Ajukan Extend Deadline
+                    </DialogTitle>
+                    <DialogDescription>
+                        Maksimal 3 hari kerja per pengajuan (hingga 3× per Work
+                        Order).
+                    </DialogDescription>
+                </DialogHeader>
+
+                <form
+                    className="space-y-4"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        form.post(
+                            storeExtendRequest({
+                                tenant,
+                                workOrder: workOrderId,
+                            }).url,
+                            {
+                                preserveScroll: true,
+                                onSuccess: () => {
+                                    form.reset();
+                                    onOpenChange(false);
+                                },
+                            },
+                        );
+                    }}
+                >
+                    <fieldset className="space-y-1.5">
+                        <legend className="text-xs font-medium text-ink">
+                            Tambahan hari kerja
+                        </legend>
+                        <div className="grid grid-cols-3 gap-2">
+                            {[1, 2, 3].map((value) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    onClick={() => form.setData('days', value)}
+                                    className={cn(
+                                        'cursor-pointer rounded-lg border py-2 text-xs font-semibold transition-colors',
+                                        form.data.days === value
+                                            ? 'border-brand bg-brand-soft text-brand'
+                                            : 'border-border bg-card text-ink-muted hover:bg-surface-raised',
+                                    )}
+                                >
+                                    +{value} Hari
+                                </button>
+                            ))}
+                        </div>
+                        {form.errors.days && (
+                            <p className="text-xs text-danger">
+                                {form.errors.days}
+                            </p>
+                        )}
+                    </fieldset>
+
+                    <div className="space-y-1.5">
+                        <Label htmlFor="extend_reason" className="text-xs">
+                            Alasan (wajib) <span className="text-danger">*</span>
+                        </Label>
+                        <Textarea
+                            id="extend_reason"
+                            rows={3}
+                            required
+                            placeholder="Jelaskan kendala atau kebutuhan perpanjangan deadline..."
+                            value={form.data.reason}
+                            onChange={(event) =>
+                                form.setData('reason', event.target.value)
+                            }
+                            aria-invalid={Boolean(form.errors.reason)}
+                        />
+                        {form.errors.reason && (
+                            <p className="text-xs text-danger">
+                                {form.errors.reason}
+                            </p>
+                        )}
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => onOpenChange(false)}
+                        >
+                            Batal
+                        </Button>
+                        <Button type="submit" disabled={form.processing}>
+                            {form.processing ? 'Mengajukan…' : 'Ajukan Extend'}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/**
+ * Trigger card kompak untuk mengajukan extend ketika user berada di tampilan
+ * di mana UnitExecutionControlPanel tidak aktif (mis. pelaksana lapangan).
+ */
+export function ExtendRequestTriggerCard({
+    onOpen,
+}: {
+    onOpen: () => void;
+}) {
+    return (
+        <section className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
+            <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                    <CalendarClock
+                        aria-hidden="true"
+                        className="size-3.5 text-warning"
+                    />
+                    Perpanjangan Deadline
+                </p>
+                <p className="mt-0.5 text-[11px] text-ink-muted">
+                    Ajukan tambahan maksimal 3 hari kerja.
+                </p>
+            </div>
+            <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="shrink-0"
+                onClick={onOpen}
+            >
+                Ajukan Extend
+            </Button>
+        </section>
+    );
+}
+
+/**
+ * FR-2.3: status pengajuan extend yang masih berjalan,
+ * dengan aksi Setujui & Tolak melalui dialog agar sidebar tetap ringkas.
+ */
+export function ExtendStatusPanel({
+    workOrderId,
+    pendingRequest,
+    canDecide,
+}: {
+    workOrderId: string;
+    pendingRequest: ExtendRequestView;
+    canDecide: boolean;
+}) {
+    const tenant = useRequiredTenant('work-orders.extend-requests.approve');
+
+    const approveForm = useForm({});
+    const rejectForm = useForm<{ reason: string }>({
+        reason: '',
+    });
+    const [approveOpen, setApproveOpen] = useState(false);
+    const [rejectOpen, setRejectOpen] = useState(false);
+
+    const stageLabel =
+        pendingRequest.status === 'pending_team_leader'
+            ? 'Menunggu persetujuan Team Leader'
+            : 'Menunggu persetujuan HOD';
+
+    return (
+        <>
+            <section className="space-y-3 rounded-xl border border-warning/35 bg-card p-4 shadow-card sm:p-5">
+                <div className="flex items-center gap-2 border-b border-border pb-3">
+                    <Hourglass
+                        aria-hidden="true"
+                        className="size-4 text-warning"
+                    />
+                    <h2 className="text-sm font-semibold text-ink">
+                        Pengajuan Extend Deadline
+                    </h2>
+                </div>
+
+                <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border text-xs">
+                    <div className="flex items-center justify-between gap-3 px-3 py-2">
+                        <dt className="text-ink-muted">Status</dt>
+                        <dd className="text-right font-semibold text-ink">
+                            {stageLabel}
+                        </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 px-3 py-2">
+                        <dt className="text-ink-muted">Diajukan</dt>
+                        <dd className="text-right text-ink tabular-nums">
+                            {pendingRequest.requester_name ?? '—'} ·{' '}
+                            {formatDateTime(pendingRequest.created_at)}
+                        </dd>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 px-3 py-2">
+                        <dt className="text-ink-muted">Tambahan</dt>
+                        <dd className="font-semibold text-ink tabular-nums">
+                            +{pendingRequest.days} hari kerja
+                        </dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-3 px-3 py-2">
+                        <dt className="text-ink-muted">Alasan</dt>
+                        <dd className="max-w-[200px] text-right text-ink">
+                            {pendingRequest.reason}
+                        </dd>
+                    </div>
+                </dl>
+
+                {canDecide && (
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button
+                            type="button"
+                            disabled={
+                                approveForm.processing || rejectForm.processing
+                            }
+                            onClick={() => setApproveOpen(true)}
+                        >
+                            Setujui Extend
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            disabled={
+                                approveForm.processing || rejectForm.processing
+                            }
+                            onClick={() => setRejectOpen(true)}
+                            className="border-danger/35 text-danger hover:bg-danger-subtle"
+                        >
+                            Tolak Extend
+                        </Button>
+                    </div>
+                )}
+            </section>
+
+            <ConfirmDialog
+                open={approveOpen}
+                onOpenChange={setApproveOpen}
+                title="Setujui Extend Deadline?"
+                description={`Ini akan menambah ${pendingRequest.days} hari kerja ke deadline WO.`}
+                confirmLabel="Ya, setujui"
+                cancelLabel="Batal"
+                onConfirm={() =>
+                    approveForm.post(
+                        approveExtendRequest({
+                            tenant,
+                            workOrder: workOrderId,
+                            extendRequest: pendingRequest.id,
+                        }).url,
+                        { preserveScroll: true },
+                    )
+                }
+                processing={approveForm.processing}
+            />
+
+            <Dialog
+                open={rejectOpen}
+                onOpenChange={(next) => {
+                    setRejectOpen(next);
+                    if (!next) rejectForm.clearErrors();
+                }}
+            >
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Tolak Pengajuan Extend</DialogTitle>
+                        <DialogDescription>
+                            Berikan alasan penolakan agar unit terkait mendapat
+                            catatan yang jelas.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form
+                        className="space-y-4"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            rejectForm.post(
+                                rejectExtendRequest({
+                                    tenant,
+                                    workOrder: workOrderId,
+                                    extendRequest: pendingRequest.id,
+                                }).url,
+                                {
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        rejectForm.reset();
+                                        setRejectOpen(false);
+                                    },
+                                },
+                            );
+                        }}
+                    >
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="extend_reject_reason"
+                                className="text-xs"
+                            >
+                                Alasan Penolakan (wajib){' '}
+                                <span className="text-danger">*</span>
+                            </Label>
+                            <Textarea
+                                id="extend_reject_reason"
+                                rows={3}
+                                required
+                                value={rejectForm.data.reason}
+                                onChange={(event) =>
+                                    rejectForm.setData(
+                                        'reason',
+                                        event.target.value,
+                                    )
+                                }
+                                aria-invalid={Boolean(rejectForm.errors.reason)}
+                            />
+                            {rejectForm.errors.reason && (
+                                <p className="text-xs text-danger">
+                                    {rejectForm.errors.reason}
+                                </p>
+                            )}
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setRejectOpen(false)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                variant="destructive"
+                                disabled={rejectForm.processing}
+                            >
+                                {rejectForm.processing
+                                    ? 'Menolak…'
+                                    : 'Tolak Extend'}
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+/**
+ * Callout status ringkas untuk observer/pemohon atau status terminal (closed/merged/cancelled).
+ * Tidak mengulang metadata karena Detail & Properti Tiket selalu tampil persis di bawahnya.
+ */
+export function StatusCalloutCard({
+    workOrder,
+    assignees,
+}: {
+    workOrder: WorkOrderDetail;
+    assignees: EmployeeOption[];
+}) {
+    const guidance = (() => {
+        switch (workOrder.status) {
+            case 'pending_dept_approval':
+                return {
+                    title: 'Menunggu Persetujuan Atasan Asal',
+                    body: 'Pengajuan sedang menunggu persetujuan atasan divisi atau HOD pengaju sebelum diteruskan ke unit tujuan.',
+                    tone: 'border-amber-200 bg-warning-subtle/60 text-warning-ink dark:border-amber-500/30',
+                };
+            case 'rejected_by_dept':
+                return {
+                    title: 'Ditolak Atasan / HOD Asal',
+                    body: 'Pengajuan dikembalikan ke pemohon untuk diperbaiki dan diajukan ulang atau dibatalkan.',
+                    tone: 'border-red-200 bg-danger-subtle/60 text-danger dark:border-red-500/30',
+                };
+            case 'waiting_hod':
+                return {
+                    title: 'Menunggu Penerimaan Unit Tujuan',
+                    body: `Menunggu Admin atau Atasan/HOD ${workOrder.target_unit_label ?? workOrder.target_department?.nama_department ?? 'unit tujuan'} menerima & mendelegasikan pelaksana.`,
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info dark:border-blue-500/30',
+                };
+            case 'hod_approved':
+            case 'scheduled':
+                return {
+                    title:
+                        workOrder.status === 'scheduled'
+                            ? 'Work Order Terjadwal'
+                            : 'Diterima — Menunggu Penugasan Staf',
+                    body: 'Admin / Atasan / HOD unit tujuan akan mendelegasikan staf pelaksana untuk menangani WO ini.',
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info dark:border-blue-500/30',
+                };
+            case 'assigned':
+            case 'in_progress':
+            case 'revision':
+                return {
+                    title:
+                        workOrder.status === 'revision'
+                            ? 'Sedang Dalam Revisi Pelaksana'
+                            : 'Sedang Ditangani Pelaksana',
+                    body:
+                        assignees.length > 0
+                            ? `Pelaksana aktif: ${assignees.map((a) => a.nama_employee).join(', ')}.`
+                            : 'Pelaksana sedang mengerjakan permintaan ini.',
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info dark:border-blue-500/30',
+                };
+            case 'on_hold':
+                return {
+                    title: 'Work Order Tertunda (Kendala)',
+                    body: 'Pengerjaan sedang dijeda sementara hingga kendala diselesaikan dan dilanjutkan kembali.',
+                    tone: 'border-amber-200 bg-warning-subtle/60 text-warning-ink dark:border-amber-500/30',
+                };
+            case 'pending_verify':
+                return {
+                    title: 'Menunggu Verifikasi HOD',
+                    body: 'Hasil pekerjaan sudah diserahkan pelaksana dan menunggu verifikasi penutupan dari pimpinan unit.',
+                    tone: 'border-amber-200 bg-warning-subtle/60 text-warning-ink dark:border-amber-500/30',
+                };
+            case 'closed':
+                return {
+                    title: 'Work Order Selesai & Ditutup',
+                    body: 'Seluruh pekerjaan telah diverifikasi dan diarsipkan.',
+                    tone: 'border-emerald-200 bg-success-subtle/60 text-success dark:border-emerald-500/30',
+                };
+            case 'merged':
+                return {
+                    title: 'Permintaan Digabung ke WO Induk',
+                    body: 'Tiket ini telah dikonsolidasikan ke WO Induk yang aktif. Pantau penyelesaiannya melalui tautan WO Induk.',
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info dark:border-blue-500/30',
+                };
+            case 'cancelled':
+                return {
+                    title: 'Work Order Dibatalkan',
+                    body: 'Permintaan ini sudah dihentikan dan tidak diproses lebih lanjut.',
+                    tone: 'border-border bg-surface-raised text-ink-muted',
+                };
+            default:
+                return {
+                    title: statusLabel(workOrder.status),
+                    body: 'Pantau perkembangan status dan riwayat aktivitas di panel sebelah kiri.',
+                    tone: 'border-border bg-surface-raised text-ink-muted',
+                };
+        }
+    })();
+
+    const Icon =
+        workOrder.status === 'closed'
+            ? CheckCircle2
+            : Info;
+
+    return (
+        <section
+            className={cn(
+                'flex items-start gap-2.5 rounded-xl border p-4 shadow-card',
+                guidance.tone,
+            )}
+        >
+            <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+                <p className="text-xs font-semibold">{guidance.title}</p>
+                <p className="mt-1 text-xs leading-relaxed opacity-90">
+                    {guidance.body}
+                </p>
+            </div>
+        </section>
+    );
+}
