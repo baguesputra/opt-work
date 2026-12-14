@@ -434,7 +434,7 @@ export function ExecutiveSummaryPanel({
                                             : 'text-ink-muted hover:text-ink',
                                     )}
                                 >
-                                    Kategori
+                                    Tipe Prioritas
                                 </button>
                             </div>
                         </div>

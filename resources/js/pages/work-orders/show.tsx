@@ -61,7 +61,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
 import {
-    assignSubmit,
+    acceptAssign,
     finalize as finalizeWorkOrder,
     index as workOrdersIndex,
     reject,
@@ -69,6 +69,13 @@ import {
     submit,
     verifySubmit,
 } from '@/routes/work-orders';
+import {
+    PersonnelRequirementField,
+    WorkOrderTargetPicker,
+    WorkTypeSelector,
+    type TargetBranchOption,
+    type WorkTypeOption,
+} from '@/components/work-orders/work-order-target-fields';
 import {
     index as dailyWorkIndex,
     team as dailyWorkTeam,
@@ -103,12 +110,18 @@ type WorkOrder = {
     category: 'normal' | 'accident' | 'owner';
     status: WoStatus;
     priority?: 'low' | 'medium' | 'high' | string | null;
+    work_type_id?: string | null;
+    work_type_label?: string | null;
     damage_type?: string | null;
     personnel_count?: number | null;
     requested_schedule_date: string | null;
     location: string | null;
-    target_department_id: string;
-    hod_action: 'execute_immediately' | 'schedule' | null;
+    target_tenant_id?: string;
+    target_department_id: string | null;
+    target_division_id?: string | null;
+    target_unit_label?: string | null;
+    is_cross_branch?: boolean;
+    hod_action: 'execute_immediately' | 'immediate' | 'schedule' | null;
     scheduled_date: string | null;
     assigned_at: string | null;
     hod_notes: string | null;
@@ -125,9 +138,15 @@ type WorkOrder = {
     result_notes: string | null;
     result_attachments: string[] | null;
     requester: { name: string } | null;
+    tenant?: { id: string; code: string; name: string } | null;
+    target_tenant?: { id: string; code: string; name: string } | null;
     target_department: {
         kode_department?: string | null;
         nama_department: string | null;
+    } | null;
+    target_division?: {
+        kode_division?: string | null;
+        nama_division: string | null;
     } | null;
     created_at: string;
 };
@@ -137,6 +156,9 @@ type EmployeeOption = {
     nama_employee: string;
     nik_employee?: string | null;
     photo_url?: string | null;
+    division_id?: string | null;
+    division_name?: string | null;
+    in_target_division?: boolean;
 };
 
 /** One row of the WO audit trail (FR-1.9), newest first. */
@@ -233,6 +255,10 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     duplicate_candidates: { id: string; nomor_wo: string }[];
     /** R12: pilihan department aktif untuk dialog revisi. */
     departments: { id: string; nama_department: string | null }[];
+    targetBranches?: TargetBranchOption[];
+    workTypes?: WorkTypeOption[];
+    can_handle_target?: boolean;
+    can_verify_target?: boolean;
     /** ADR-0011 R15–R17: user saat ini adalah pelaksana WO ini. */
     is_assignee: boolean;
     /** Timer milik pelaksana (server-computed), null bila belum ada. */
@@ -550,20 +576,20 @@ function StatusFallbackCard({
         switch (workOrder.status) {
             case 'pending_dept_approval':
                 return {
-                    title: 'Menunggu Persetujuan Departemen Pengaju',
-                    body: 'Permintaan lintas departemen ini sedang menunggu persetujuan dari approver departemen pemohon sebelum diteruskan ke departemen tujuan.',
+                    title: 'Menunggu Persetujuan Atasan / HOD Asal',
+                    body: 'Pengajuan ini sedang menunggu persetujuan atasan divisi atau HOD asal sebelum diteruskan ke unit tujuan.',
                     tone: 'border-amber-200 bg-warning-subtle/60 text-warning-ink',
                 };
             case 'rejected_by_dept':
                 return {
-                    title: 'Ditolak Departemen Pengaju',
-                    body: 'Permintaan dikembalikan oleh departemen pengaju. Pemohon dapat merevisi dan mengajukan ulang atau membatalkan WO ini.',
+                    title: 'Ditolak Atasan / HOD Asal',
+                    body: 'Pengajuan dikembalikan oleh atasan/HOD pengaju. Pemohon dapat merevisi dan mengajukan ulang atau membatalkan WO ini.',
                     tone: 'border-red-200 bg-danger-subtle/60 text-danger',
                 };
             case 'waiting_hod':
                 return {
-                    title: 'Menunggu Keputusan HOD Tujuan',
-                    body: `Menunggu HOD ${workOrder.target_department?.nama_department ?? 'departemen tujuan'} menentukan eksekusi langsung atau penjadwalan.`,
+                    title: 'Menunggu Penerimaan Unit Tujuan',
+                    body: `Menunggu Admin atau Atasan/HOD ${workOrder.target_unit_label ?? workOrder.target_department?.nama_department ?? 'unit tujuan'} menerima & mendelegasikan pelaksana.`,
                     tone: 'border-blue-200 bg-info-subtle/60 text-info',
                 };
             case 'hod_approved':
@@ -572,8 +598,8 @@ function StatusFallbackCard({
                     title:
                         workOrder.status === 'scheduled'
                             ? 'Work Order Terjadwal'
-                            : 'Disetujui HOD — Menunggu Penugasan',
-                    body: 'HOD departemen tujuan akan menugaskan pelaksana untuk mengerjakan Work Order ini.',
+                            : 'Diterima — Menunggu Penugasan Staf',
+                    body: 'Admin / Atasan / HOD unit tujuan akan mendelegasikan staf pelaksana untuk mengerjakan Work Order ini.',
                     tone: 'border-blue-200 bg-info-subtle/60 text-info',
                 };
             case 'assigned':
@@ -977,7 +1003,6 @@ export default function ShowWorkOrder(props: PageProps) {
     const tenant = useRequiredTenant('work-orders.show');
 
     const [showAllEvents, setShowAllEvents] = useState(false);
-    const [reviewCollapsed, setReviewCollapsed] = useState(true);
     const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(
         null,
     );
@@ -985,7 +1010,7 @@ export default function ShowWorkOrder(props: PageProps) {
     const canReview = auth.can?.['work-order.review'] ?? false;
     const canAssign = auth.can?.['work-order.assign'] ?? false;
     const canSubmit = auth.can?.['work-order.submit'] ?? false;
-    const canVerify = auth.can?.['work-order.verify'] ?? false;
+    const canVerify = props.can_verify_target ?? (auth.can?.['work-order.verify'] ?? false);
     const canExtend = auth.can?.['work-order.extend'] ?? false;
     const canExtendApprove = auth.can?.['work-order.extend-approve'] ?? false;
     const canRequestExtend = props.can_request_extend;
@@ -1002,17 +1027,18 @@ export default function ShowWorkOrder(props: PageProps) {
             request.status === 'pending_hod',
     );
 
-    const showReviewPanel = canReview && reviewable;
-    const showAssignPanel = canAssign && assignable;
-    const collapseReviewIntoSecondary = showReviewPanel && showAssignPanel;
+    const canHandleTarget =
+        props.can_handle_target ??
+        ((canReview || canAssign) && (reviewable || assignable));
+    const showUnifiedTargetPanel =
+        canHandleTarget && (reviewable || assignable);
 
     const hasPrimaryAction = Boolean(
         props.is_assignee ||
             (canSubmit && submittable) ||
             props.can_decide_request ||
             props.can_edit_request ||
-            showAssignPanel ||
-            showReviewPanel ||
+            showUnifiedTargetPanel ||
             (canVerify && verifyable) ||
             canRequestExtend ||
             (pendingExtend && (canExtend || canExtendApprove)) ||
@@ -1043,9 +1069,14 @@ export default function ShowWorkOrder(props: PageProps) {
 
     const specItems = [
         {
-            label: 'Departemen Tujuan',
-            value: workOrder.target_department?.nama_department ?? '—',
-            sub: workOrder.target_department?.kode_department ?? null,
+            label: 'Unit Tujuan',
+            value:
+                workOrder.target_unit_label ??
+                workOrder.target_department?.nama_department ??
+                '—',
+            sub: workOrder.is_cross_branch
+                ? workOrder.target_tenant?.name ?? null
+                : workOrder.target_department?.kode_department ?? null,
         },
         {
             label: 'Lokasi',
@@ -1053,23 +1084,18 @@ export default function ShowWorkOrder(props: PageProps) {
             icon: MapPin,
         },
         {
-            label: 'Jenis Kerusakan',
-            value: formatDamageType(workOrder.damage_type),
+            label: 'Jenis Pekerjaan',
+            value:
+                workOrder.work_type_label ??
+                formatDamageType(workOrder.damage_type),
             icon: Wrench,
         },
         {
-            label: 'Estimasi Personel',
+            label: 'Kebutuhan Personel',
             value: workOrder.personnel_count
-                ? `${workOrder.personnel_count} orang`
-                : '—',
+                ? `${workOrder.personnel_count} orang (permintaan)`
+                : 'Ditentukan penerima WO',
             icon: Users,
-        },
-        {
-            label: 'Jadwal Diminta',
-            value: workOrder.requested_schedule_date
-                ? formatDate(workOrder.requested_schedule_date)
-                : 'Sesegera mungkin',
-            icon: Calendar,
         },
         {
             label: 'Target Deadline',
@@ -1096,6 +1122,14 @@ export default function ShowWorkOrder(props: PageProps) {
                             <span className="inline-flex items-center rounded-sm border border-border bg-surface-raised px-2 py-0.5 font-mono text-xs font-semibold text-ink">
                                 {workOrder.nomor_wo}
                             </span>
+                            {workOrder.is_cross_branch &&
+                                workOrder.tenant &&
+                                workOrder.target_tenant && (
+                                    <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
+                                        {workOrder.tenant.code} →{' '}
+                                        {workOrder.target_tenant.code}
+                                    </span>
+                                )}
                             <CategoryBadge category={workOrder.category} />
                             <PriorityBadge priority={workOrder.priority} />
                             <StatusBadge status={workOrder.status} />
@@ -1136,7 +1170,13 @@ export default function ShowWorkOrder(props: PageProps) {
                             <span>
                                 Tujuan:{' '}
                                 <strong className="font-medium text-ink">
-                                    {workOrder.target_department?.nama_department ??
+                                    {workOrder.is_cross_branch &&
+                                    workOrder.target_tenant
+                                        ? `${workOrder.target_tenant.name} · `
+                                        : ''}
+                                    {workOrder.target_unit_label ??
+                                        workOrder.target_department
+                                            ?.nama_department ??
                                         '—'}
                                 </strong>
                             </span>
@@ -1283,7 +1323,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                             className="size-3.5"
                                             aria-hidden="true"
                                         />
-                                        Deskripsi Pekerjaan
+                                        Keterangan
                                     </h2>
                                     <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-ink">
                                         {workOrder.description}
@@ -1785,66 +1825,21 @@ export default function ShowWorkOrder(props: PageProps) {
                             <ReviseRequestPanel
                                 workOrder={workOrder}
                                 departments={props.departments}
+                                targetBranches={props.targetBranches ?? []}
+                                workTypes={props.workTypes ?? []}
                                 canResubmit={props.can_resubmit_request}
                             />
                         )}
 
-                        {showAssignPanel && (
-                            <AssignPanel
-                                workOrderId={workOrder.id}
+                        {showUnifiedTargetPanel && (
+                            <UnifiedTargetPanel
+                                workOrder={workOrder}
                                 employees={employees}
-                                initialSelectedIds={
-                                    workOrder.assigned_employees ?? []
-                                }
-                                isRevision={workOrder.status === 'assigned'}
+                                isAccident={isAccident}
+                                canAssign={canAssign}
+                                canReview={canReview}
                             />
                         )}
-
-                        {showReviewPanel &&
-                            (collapseReviewIntoSecondary ? (
-                                <div className="rounded-xl border border-border bg-card shadow-card">
-                                    <button
-                                        type="button"
-                                        onClick={() =>
-                                            setReviewCollapsed((prev) => !prev)
-                                        }
-                                        className="flex w-full cursor-pointer items-center justify-between gap-2 px-4 py-3 text-left text-xs font-semibold text-ink hover:bg-accent/60"
-                                    >
-                                        <span className="inline-flex items-center gap-2">
-                                            <ClipboardCheck
-                                                className="size-4 text-info"
-                                                aria-hidden="true"
-                                            />
-                                            Ubah Keputusan Review HOD
-                                        </span>
-                                        {reviewCollapsed ? (
-                                            <ChevronDown
-                                                className="size-4 text-ink-muted"
-                                                aria-hidden="true"
-                                            />
-                                        ) : (
-                                            <ChevronUp
-                                                className="size-4 text-ink-muted"
-                                                aria-hidden="true"
-                                            />
-                                        )}
-                                    </button>
-                                    {!reviewCollapsed && (
-                                        <div className="border-t border-border p-4">
-                                            <ReviewPanel
-                                                workOrderId={workOrder.id}
-                                                isAccident={isAccident}
-                                                embedded
-                                            />
-                                        </div>
-                                    )}
-                                </div>
-                            ) : (
-                                <ReviewPanel
-                                    workOrderId={workOrder.id}
-                                    isAccident={isAccident}
-                                />
-                            ))}
 
                         {canVerify && verifyable && (
                             <VerifyPanel workOrderId={workOrder.id} />
@@ -1951,217 +1946,57 @@ export default function ShowWorkOrder(props: PageProps) {
 }
 
 /**
- * HOD review decision (wo-slice-1 ticket 02). Urgent by Accident hides the
- * schedule option entirely — the server guard is the source of truth, this
- * is only the mirror.
+ * A4: Panel Terpadu Penerima Unit Tujuan (Admin / Atasan / HOD) —
+ * Tab 1 (default): Terima & langsung delegasikan ke 1+ staf pelaksana dalam
+ * 1 langkah (atau revisi delegasi saat assigned).
+ * Tab 2: Jadwalkan terlebih dahulu (WorkPlanning, dinonaktifkan untuk Urgent Kecelakaan).
  */
-function ReviewPanel({
-    workOrderId,
+function UnifiedTargetPanel({
+    workOrder,
+    employees,
     isAccident,
-    embedded = false,
+    canAssign,
+    canReview,
 }: {
-    workOrderId: string;
+    workOrder: PageProps['workOrder'];
+    employees: EmployeeOption[];
     isAccident: boolean;
-    embedded?: boolean;
+    canAssign: boolean;
+    canReview: boolean;
 }) {
-    const tenant = useRequiredTenant('work-orders.review');
+    const tenant = useRequiredTenant('work-orders.show');
+    const isRevision = workOrder.status === 'assigned';
+    const isWaitingHod = workOrder.status === 'waiting_hod';
+    const canScheduleOption =
+        canReview &&
+        !isAccident &&
+        (workOrder.status === 'waiting_hod' ||
+            workOrder.status === 'hod_approved' ||
+            workOrder.status === 'scheduled');
 
-    const form = useForm<{
+    const [activeTab, setActiveTab] = useState<'assign' | 'schedule'>(
+        canAssign ? 'assign' : 'schedule',
+    );
+    const [searchQuery, setSearchQuery] = useState('');
+
+    const assignForm = useForm<{
+        employees: string[];
+        assignment_notes: string;
+        hod_notes: string;
+    }>({
+        employees: isRevision ? (workOrder.assigned_employees ?? []) : [],
+        assignment_notes: workOrder.assignment_notes ?? '',
+        hod_notes: workOrder.hod_notes ?? '',
+    });
+
+    const scheduleForm = useForm<{
         action: 'execute_immediately' | 'schedule';
         scheduled_date: string;
         hod_notes: string;
     }>({
-        action: 'execute_immediately',
-        scheduled_date: '',
-        hod_notes: '',
-    });
-
-    const showScheduleFields = form.data.action === 'schedule' && !isAccident;
-
-    const formContent = (
-        <form
-            className="space-y-3.5"
-            onSubmit={(event) => {
-                event.preventDefault();
-                form.post(review({ tenant, workOrder: workOrderId }).url, {
-                    preserveScroll: true,
-                    onSuccess: () => form.reset(),
-                });
-            }}
-        >
-            <fieldset className="space-y-2">
-                <legend className="text-xs font-semibold text-ink">
-                    Pilih Mode Eksekusi
-                </legend>
-
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <label
-                        htmlFor="action-immediate"
-                        className={cn(
-                            'flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors',
-                            form.data.action === 'execute_immediately'
-                                ? 'border-brand bg-brand-soft/60'
-                                : 'border-border bg-card hover:bg-surface-raised',
-                        )}
-                    >
-                        <input
-                            type="radio"
-                            id="action-immediate"
-                            name="action"
-                            checked={form.data.action === 'execute_immediately'}
-                            onChange={() =>
-                                form.setData('action', 'execute_immediately')
-                            }
-                            className="mt-0.5 accent-brand"
-                        />
-                        <div className="min-w-0">
-                            <span className="block text-xs font-semibold text-ink">
-                                Eksekusi Langsung
-                            </span>
-                            <span className="mt-0.5 block text-[11px] text-ink-muted">
-                                Lanjut ke penugasan pelaksana
-                            </span>
-                        </div>
-                    </label>
-
-                    {!isAccident && (
-                        <label
-                            htmlFor="action-schedule"
-                            className={cn(
-                                'flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors',
-                                form.data.action === 'schedule'
-                                    ? 'border-brand bg-brand-soft/60'
-                                    : 'border-border bg-card hover:bg-surface-raised',
-                            )}
-                        >
-                            <input
-                                type="radio"
-                                id="action-schedule"
-                                name="action"
-                                checked={form.data.action === 'schedule'}
-                                onChange={() =>
-                                    form.setData('action', 'schedule')
-                                }
-                                className="mt-0.5 accent-brand"
-                            />
-                            <div className="min-w-0">
-                                <span className="block text-xs font-semibold text-ink">
-                                    Dijadwalkan
-                                </span>
-                                <span className="mt-0.5 block text-[11px] text-ink-muted">
-                                    Tetapkan tanggal rencana kerja
-                                </span>
-                            </div>
-                        </label>
-                    )}
-                </div>
-
-                {isAccident && (
-                    <p className="rounded-md bg-danger-subtle px-2.5 py-1.5 text-[11px] text-danger">
-                        Urgent by Accident wajib dieksekusi langsung — opsi
-                        jadwal tidak tersedia.
-                    </p>
-                )}
-                {form.errors.action && (
-                    <p className="text-xs text-danger">{form.errors.action}</p>
-                )}
-            </fieldset>
-
-            {showScheduleFields && (
-                <div className="space-y-1.5">
-                    <Label htmlFor="scheduled_date" className="text-xs">
-                        Tanggal Jadwal
-                    </Label>
-                    <DatePicker
-                        id="scheduled_date"
-                        min={(() => {
-                            const d = new Date();
-                            const y = d.getFullYear();
-                            const m = String(d.getMonth() + 1).padStart(2, '0');
-                            const day = String(d.getDate()).padStart(2, '0');
-                            return `${y}-${m}-${day}`;
-                        })()}
-                        value={form.data.scheduled_date}
-                        onChange={(nextDate) =>
-                            form.setData('scheduled_date', nextDate)
-                        }
-                        aria-invalid={Boolean(form.errors.scheduled_date)}
-                    />
-                    {form.errors.scheduled_date && (
-                        <p className="text-xs text-danger">
-                            {form.errors.scheduled_date}
-                        </p>
-                    )}
-                </div>
-            )}
-
-            <div className="space-y-1.5">
-                <Label htmlFor="hod_notes" className="text-xs">
-                    Catatan HOD (opsional)
-                </Label>
-                <Textarea
-                    id="hod_notes"
-                    rows={2}
-                    placeholder="Tambahkan arahan singkat bila perlu..."
-                    value={form.data.hod_notes}
-                    onChange={(event) =>
-                        form.setData('hod_notes', event.target.value)
-                    }
-                />
-            </div>
-
-            <Button type="submit" className="w-full" disabled={form.processing}>
-                {form.processing ? 'Menyimpan…' : 'Simpan Keputusan HOD'}
-            </Button>
-        </form>
-    );
-
-    if (embedded) {
-        return formContent;
-    }
-
-    return (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-                <ClipboardCheck aria-hidden="true" className="size-4 text-info" />
-                <div>
-                    <h2 className="text-sm font-semibold text-ink">
-                        Keputusan Review HOD
-                    </h2>
-                    <p className="text-[11px] text-ink-muted">
-                        Tentukan apakah WO dikerjakan langsung atau dijadwalkan.
-                    </p>
-                </div>
-            </div>
-            {formContent}
-        </section>
-    );
-}
-
-/**
- * Personnel assignment (wo-slice-1 ticket 03): 1+ karyawan pelaksana from
- * the target department, searchable and avatar-backed.
- */
-function AssignPanel({
-    workOrderId,
-    employees,
-    initialSelectedIds,
-    isRevision,
-}: {
-    workOrderId: string;
-    employees: EmployeeOption[];
-    initialSelectedIds: string[];
-    isRevision: boolean;
-}) {
-    const tenant = useRequiredTenant('work-orders.assign-submit');
-    const [searchQuery, setSearchQuery] = useState('');
-
-    const form = useForm<{
-        employees: string[];
-        assignment_notes: string;
-    }>({
-        employees: isRevision ? initialSelectedIds : [],
-        assignment_notes: '',
+        action: !isAccident && !canAssign ? 'schedule' : 'schedule',
+        scheduled_date: workOrder.scheduled_date ?? '',
+        hod_notes: workOrder.hod_notes ?? '',
     });
 
     const filteredEmployees = useMemo(() => {
@@ -2170,164 +2005,371 @@ function AssignPanel({
         return employees.filter(
             (e) =>
                 e.nama_employee.toLowerCase().includes(q) ||
-                (e.nik_employee ?? '').toLowerCase().includes(q),
+                (e.nik_employee ?? '').toLowerCase().includes(q) ||
+                (e.division_name ?? '').toLowerCase().includes(q),
         );
     }, [employees, searchQuery]);
 
-    const toggle = (id: string, checked: boolean): void => {
+    const toggleEmployee = (id: string, checked: boolean): void => {
         const next = checked
-            ? Array.from(new Set([...form.data.employees, id]))
-            : form.data.employees.filter((existing) => existing !== id);
+            ? Array.from(new Set([...assignForm.data.employees, id]))
+            : assignForm.data.employees.filter((existing) => existing !== id);
 
-        form.setData('employees', next);
+        assignForm.setData('employees', next);
     };
+
+    const panelTitle = isRevision
+        ? 'Revisi Delegasi Pelaksana'
+        : isWaitingHod
+          ? 'Terima & Delegasikan WO'
+          : 'Delegasikan Pelaksana';
 
     return (
         <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
-            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
                 <div className="flex items-center gap-2">
-                    <UserCheck aria-hidden="true" className="size-4 text-info" />
+                    <UserCheck
+                        aria-hidden="true"
+                        className="size-4 shrink-0 text-brand"
+                    />
                     <div>
                         <h2 className="text-sm font-semibold text-ink">
-                            {isRevision
-                                ? 'Revisi Penugasan Pelaksana'
-                                : 'Tugaskan Karyawan Pelaksana'}
+                            {panelTitle}
                         </h2>
                         <p className="text-[11px] text-ink-muted">
                             {isRevision
-                                ? 'Mengganti daftar pelaksana tanpa mengubah deadline.'
-                                : 'Pilih minimal 1 pelaksana dari departemen tujuan.'}
+                                ? 'Ubah daftar pelaksana tanpa mengubah tenggat SLA.'
+                                : isWaitingHod
+                                  ? 'Terima dan pilih 1+ staf pelaksana, atau jadwalkan.'
+                                  : 'Pilih minimal 1 staf pelaksana cabang tujuan.'}
                         </p>
                     </div>
                 </div>
-                <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand tabular-nums">
-                    {form.data.employees.length} dipilih
-                </span>
+                {activeTab === 'assign' && canAssign && (
+                    <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand tabular-nums">
+                        {assignForm.data.employees.length} dipilih
+                    </span>
+                )}
             </div>
 
-            <form
-                className="space-y-3.5"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.post(
-                        assignSubmit({ tenant, workOrder: workOrderId }).url,
-                        {
-                            preserveScroll: true,
-                            onSuccess: () => {
-                                if (!isRevision) form.reset();
+            {canAssign && canScheduleOption && (
+                <div
+                    role="tablist"
+                    aria-label="Mode Penerimaan Work Order"
+                    className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-raised p-1"
+                >
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'assign'}
+                        onClick={() => setActiveTab('assign')}
+                        className={cn(
+                            'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                            activeTab === 'assign'
+                                ? 'bg-card font-semibold text-ink shadow-2xs'
+                                : 'text-ink-muted hover:text-ink',
+                        )}
+                    >
+                        <UserCheck className="size-3.5" aria-hidden="true" />
+                        Terima &amp; Delegasikan
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === 'schedule'}
+                        onClick={() => setActiveTab('schedule')}
+                        className={cn(
+                            'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
+                            activeTab === 'schedule'
+                                ? 'bg-card font-semibold text-ink shadow-2xs'
+                                : 'text-ink-muted hover:text-ink',
+                        )}
+                    >
+                        <Calendar className="size-3.5" aria-hidden="true" />
+                        Jadwalkan
+                    </button>
+                </div>
+            )}
+
+            {isAccident && isWaitingHod && (
+                <p className="rounded-md border border-danger/25 bg-danger-subtle/75 px-2.5 py-1.5 text-[11px] text-danger">
+                    Urgent · Kecelakaan wajib dieksekusi langsung — penjadwalan
+                    dinonaktifkan.
+                </p>
+            )}
+
+            {activeTab === 'assign' && canAssign && (
+                <form
+                    className="space-y-3.5"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        assignForm.post(
+                            acceptAssign({ tenant, workOrder: workOrder.id })
+                                .url,
+                            {
+                                preserveScroll: true,
+                                onSuccess: () => {
+                                    if (!isRevision) {
+                                        assignForm.reset(
+                                            'assignment_notes',
+                                            'hod_notes',
+                                        );
+                                    }
+                                },
                             },
-                        },
-                    );
-                }}
-            >
-                <div className="space-y-2">
-                    {employees.length > 5 && (
-                        <div className="relative">
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                aria-hidden="true"
-                            />
+                        );
+                    }}
+                >
+                    {workOrder.personnel_count !== null &&
+                        workOrder.personnel_count !== undefined && (
+                            <div className="flex items-center gap-2 rounded-lg border border-info/25 bg-info-subtle/60 px-3 py-2 text-[11px] text-info">
+                                <Users
+                                    className="size-3.5 shrink-0"
+                                    aria-hidden="true"
+                                />
+                                <span>
+                                    Pemohon menyarankan kebutuhan{' '}
+                                    <strong>
+                                        {workOrder.personnel_count} personel
+                                    </strong>{' '}
+                                    (opsional — penerima bebas menyesuaikan).
+                                </span>
+                            </div>
+                        )}
+
+                    <div className="space-y-2">
+                        {employees.length > 5 && (
+                            <div className="relative">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                    aria-hidden="true"
+                                />
+                                <Input
+                                    type="search"
+                                    placeholder="Cari nama, NIK, atau divisi..."
+                                    value={searchQuery}
+                                    onChange={(e) =>
+                                        setSearchQuery(e.target.value)
+                                    }
+                                    className="h-8 pl-8 text-xs"
+                                />
+                            </div>
+                        )}
+
+                        <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1.5">
+                            {employees.length === 0 ? (
+                                <p className="px-2 py-3 text-center text-xs text-ink-muted">
+                                    Belum ada karyawan aktif pada unit tujuan.
+                                </p>
+                            ) : filteredEmployees.length === 0 ? (
+                                <p className="px-2 py-3 text-center text-xs text-ink-muted">
+                                    Tidak ada karyawan yang cocok.
+                                </p>
+                            ) : (
+                                filteredEmployees.map((employee) => {
+                                    const checked =
+                                        assignForm.data.employees.includes(
+                                            employee.id,
+                                        );
+                                    return (
+                                        <label
+                                            key={employee.id}
+                                            htmlFor={`employee-${employee.id}`}
+                                            className={cn(
+                                                'flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors',
+                                                checked
+                                                    ? 'bg-brand-soft/60'
+                                                    : 'hover:bg-surface-raised',
+                                            )}
+                                        >
+                                            <Checkbox
+                                                id={`employee-${employee.id}`}
+                                                checked={checked}
+                                                onCheckedChange={(value) =>
+                                                    toggleEmployee(
+                                                        employee.id,
+                                                        value === true,
+                                                    )
+                                                }
+                                            />
+                                            <EmployeeAvatar
+                                                src={employee.photo_url}
+                                                name={employee.nama_employee}
+                                                size="size-6"
+                                                textClass="text-[10px]"
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="truncate text-xs font-medium text-ink">
+                                                        {employee.nama_employee}
+                                                    </span>
+                                                    {employee.in_target_division && (
+                                                        <span className="shrink-0 rounded bg-brand-soft px-1 py-0.5 text-[9px] font-semibold text-brand-deep dark:text-brand-strong">
+                                                            Divisi Tujuan
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                {(employee.division_name ||
+                                                    employee.nik_employee) && (
+                                                    <span className="block truncate text-[10px] text-ink-subtle">
+                                                        {[
+                                                            employee.division_name,
+                                                            employee.nik_employee,
+                                                        ]
+                                                            .filter(Boolean)
+                                                            .join(' · ')}
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </label>
+                                    );
+                                })
+                            )}
+                        </div>
+
+                        {assignForm.errors.employees && (
+                            <p className="text-xs text-danger">
+                                {assignForm.errors.employees}
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="space-y-1.5">
+                        <Label htmlFor="assignment_notes" className="text-xs">
+                            Catatan Penugasan (opsional)
+                        </Label>
+                        <Textarea
+                            id="assignment_notes"
+                            rows={2}
+                            placeholder="Instruksi kerja untuk pelaksana..."
+                            value={assignForm.data.assignment_notes}
+                            onChange={(event) =>
+                                assignForm.setData(
+                                    'assignment_notes',
+                                    event.target.value,
+                                )
+                            }
+                        />
+                    </div>
+
+                    {isWaitingHod && (
+                        <div className="space-y-1.5">
+                            <Label htmlFor="accept_hod_notes" className="text-xs">
+                                Catatan Penerima / HOD (opsional)
+                            </Label>
                             <Input
-                                type="search"
-                                placeholder="Cari nama atau NIK karyawan..."
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                className="h-8 pl-8 text-xs"
+                                id="accept_hod_notes"
+                                placeholder="Arahan singkat (bila perlu)..."
+                                value={assignForm.data.hod_notes}
+                                onChange={(event) =>
+                                    assignForm.setData(
+                                        'hod_notes',
+                                        event.target.value,
+                                    )
+                                }
                             />
                         </div>
                     )}
 
-                    <div className="max-h-52 space-y-1 overflow-y-auto rounded-lg border border-border p-1.5">
-                        {employees.length === 0 ? (
-                            <p className="px-2 py-3 text-center text-xs text-ink-muted">
-                                Belum ada karyawan pada departemen tujuan.
-                            </p>
-                        ) : filteredEmployees.length === 0 ? (
-                            <p className="px-2 py-3 text-center text-xs text-ink-muted">
-                                Tidak ada karyawan yang cocok.
-                            </p>
-                        ) : (
-                            filteredEmployees.map((employee) => {
-                                const checked = form.data.employees.includes(
-                                    employee.id,
+                    <Button
+                        type="submit"
+                        className="w-full"
+                        disabled={
+                            assignForm.processing ||
+                            assignForm.data.employees.length === 0
+                        }
+                    >
+                        {assignForm.processing
+                            ? 'Memproses…'
+                            : isRevision
+                              ? 'Simpan Revisi Penugasan'
+                              : isWaitingHod
+                                ? 'Terima & Delegasikan Staf'
+                                : 'Tugaskan Pelaksana'}
+                    </Button>
+                </form>
+            )}
+
+            {activeTab === 'schedule' && canScheduleOption && (
+                <form
+                    className="space-y-3.5"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        scheduleForm.post(
+                            review({ tenant, workOrder: workOrder.id }).url,
+                            {
+                                preserveScroll: true,
+                            },
+                        );
+                    }}
+                >
+                    <div className="space-y-1.5">
+                        <Label htmlFor="scheduled_date" className="text-xs">
+                            Tanggal Jadwal Rencana Kerja{' '}
+                            <span className="text-danger">*</span>
+                        </Label>
+                        <DatePicker
+                            id="scheduled_date"
+                            min={(() => {
+                                const d = new Date();
+                                const y = d.getFullYear();
+                                const m = String(d.getMonth() + 1).padStart(
+                                    2,
+                                    '0',
                                 );
-                                return (
-                                    <label
-                                        key={employee.id}
-                                        htmlFor={`employee-${employee.id}`}
-                                        className={cn(
-                                            'flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors',
-                                            checked
-                                                ? 'bg-brand-soft/60'
-                                                : 'hover:bg-surface-raised',
-                                        )}
-                                    >
-                                        <Checkbox
-                                            id={`employee-${employee.id}`}
-                                            checked={checked}
-                                            onCheckedChange={(value) =>
-                                                toggle(
-                                                    employee.id,
-                                                    value === true,
-                                                )
-                                            }
-                                        />
-                                        <EmployeeAvatar
-                                            src={employee.photo_url}
-                                            name={employee.nama_employee}
-                                            size="size-6"
-                                            textClass="text-[10px]"
-                                        />
-                                        <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink">
-                                            {employee.nama_employee}
-                                        </span>
-                                        {employee.nik_employee && (
-                                            <span className="font-mono text-[10px] text-ink-subtle">
-                                                {employee.nik_employee}
-                                            </span>
-                                        )}
-                                    </label>
+                                const day = String(d.getDate()).padStart(
+                                    2,
+                                    '0',
                                 );
-                            })
+                                return `${y}-${m}-${day}`;
+                            })()}
+                            value={scheduleForm.data.scheduled_date}
+                            onChange={(nextDate) =>
+                                scheduleForm.setData('scheduled_date', nextDate)
+                            }
+                            aria-invalid={Boolean(
+                                scheduleForm.errors.scheduled_date,
+                            )}
+                        />
+                        {scheduleForm.errors.scheduled_date && (
+                            <p className="text-xs text-danger">
+                                {scheduleForm.errors.scheduled_date}
+                            </p>
                         )}
                     </div>
 
-                    {form.errors.employees && (
-                        <p className="text-xs text-danger">
-                            {form.errors.employees}
-                        </p>
-                    )}
-                </div>
+                    <div className="space-y-1.5">
+                        <Label htmlFor="schedule_hod_notes" className="text-xs">
+                            Catatan Penjadwalan (opsional)
+                        </Label>
+                        <Textarea
+                            id="schedule_hod_notes"
+                            rows={2}
+                            placeholder="Alasan penjadwalan atau koordinasi khusus..."
+                            value={scheduleForm.data.hod_notes}
+                            onChange={(event) =>
+                                scheduleForm.setData(
+                                    'hod_notes',
+                                    event.target.value,
+                                )
+                            }
+                        />
+                    </div>
 
-                <div className="space-y-1.5">
-                    <Label htmlFor="assignment_notes" className="text-xs">
-                        Catatan penugasan (opsional)
-                    </Label>
-                    <Textarea
-                        id="assignment_notes"
-                        rows={2}
-                        placeholder="Instruksi kerja untuk pelaksana..."
-                        value={form.data.assignment_notes}
-                        onChange={(event) =>
-                            form.setData('assignment_notes', event.target.value)
+                    <Button
+                        type="submit"
+                        className="w-full"
+                        disabled={
+                            scheduleForm.processing ||
+                            !scheduleForm.data.scheduled_date
                         }
-                    />
-                </div>
-
-                <Button
-                    type="submit"
-                    className="w-full"
-                    disabled={
-                        form.processing || form.data.employees.length === 0
-                    }
-                >
-                    {form.processing
-                        ? 'Menyimpan…'
-                        : isRevision
-                          ? 'Simpan Revisi Penugasan'
-                          : 'Tugaskan Pelaksana'}
-                </Button>
-            </form>
+                    >
+                        {scheduleForm.processing
+                            ? 'Menyimpan…'
+                            : 'Simpan sebagai Terjadwal'}
+                    </Button>
+                </form>
+            )}
         </section>
     );
 }
@@ -3209,26 +3251,47 @@ function RequestApprovalPanel({
  */
 function ReviseRequestPanel({
     workOrder,
-    departments,
+    targetBranches,
+    workTypes,
     canResubmit,
 }: {
     workOrder: PageProps['workOrder'];
     departments: PageProps['departments'];
+    targetBranches: TargetBranchOption[];
+    workTypes: WorkTypeOption[];
     canResubmit: boolean;
 }) {
     const tenant = useRequiredTenant('work-orders.request.update');
+    const [specifyPersonnel, setSpecifyPersonnel] = useState(
+        workOrder.personnel_count !== null &&
+            workOrder.personnel_count !== undefined,
+    );
+    const [personnelDraft, setPersonnelDraft] = useState(
+        workOrder.personnel_count ?? 1,
+    );
+
     const form = useForm<{
         title: string;
         description: string;
         location: string;
         category: 'normal' | 'accident' | 'owner';
+        target_tenant_id: string;
         target_department_id: string;
+        target_division_id: string;
+        work_type_id: string;
+        damage_type: string;
+        personnel_count: number | null;
     }>({
         title: workOrder.title,
         description: workOrder.description,
         location: workOrder.location ?? '',
         category: workOrder.category,
-        target_department_id: workOrder.target_department_id,
+        target_tenant_id: workOrder.target_tenant_id ?? '',
+        target_department_id: workOrder.target_department_id ?? '',
+        target_division_id: workOrder.target_division_id ?? '',
+        work_type_id: workOrder.work_type_id ?? '',
+        damage_type: workOrder.damage_type ?? '',
+        personnel_count: workOrder.personnel_count ?? null,
     });
 
     return (
@@ -3240,7 +3303,7 @@ function ReviseRequestPanel({
                         Perbaiki Permintaan
                     </h2>
                     <p className="text-[11px] text-ink-muted">
-                        Simpan revisi lalu ajukan ulang ke approver departemen.
+                        Simpan revisi lalu ajukan ulang ke atasan/HOD pengaju.
                     </p>
                 </div>
             </div>
@@ -3276,9 +3339,91 @@ function ReviseRequestPanel({
                     )}
                 </div>
 
+                {targetBranches.length > 0 && (
+                    <WorkOrderTargetPicker
+                        branches={targetBranches}
+                        targetTenantId={form.data.target_tenant_id}
+                        targetDepartmentId={form.data.target_department_id}
+                        targetDivisionId={form.data.target_division_id}
+                        onChange={(next) =>
+                            form.setData((prev) => ({ ...prev, ...next }))
+                        }
+                        errors={{
+                            target_tenant_id: form.errors.target_tenant_id,
+                            target_department_id:
+                                form.errors.target_department_id,
+                            target_division_id: form.errors.target_division_id,
+                        }}
+                        idPrefix="request-target"
+                        compact
+                    />
+                )}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                        <Label htmlFor="request-location" className="text-xs">
+                            Lokasi (opsional)
+                        </Label>
+                        <Input
+                            id="request-location"
+                            value={form.data.location}
+                            onChange={(event) =>
+                                form.setData('location', event.target.value)
+                            }
+                            aria-invalid={Boolean(form.errors.location)}
+                        />
+                        {form.errors.location && (
+                            <p className="text-xs text-danger">
+                                {form.errors.location}
+                            </p>
+                        )}
+                    </div>
+
+                    <WorkTypeSelector
+                        workTypes={workTypes}
+                        workTypeId={form.data.work_type_id}
+                        customText={form.data.damage_type}
+                        onChange={(next) =>
+                            form.setData((prev) => ({
+                                ...prev,
+                                work_type_id: next.work_type_id,
+                                damage_type: next.damage_type,
+                            }))
+                        }
+                        errorWorkTypeId={form.errors.work_type_id}
+                        errorCustomText={form.errors.damage_type}
+                        idPrefix="request-work-type"
+                        compact
+                    />
+                </div>
+
+                <div className="space-y-1">
+                    <Label htmlFor="request-category" className="text-xs">
+                        Tipe Prioritas
+                    </Label>
+                    <select
+                        id="request-category"
+                        className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs"
+                        value={form.data.category}
+                        onChange={(event) =>
+                            form.setData(
+                                'category',
+                                event.target
+                                    .value as PageProps['workOrder']['category'],
+                            )
+                        }
+                    >
+                        <option value="normal">Normal (6 HK)</option>
+                        <option value="accident">
+                            Urgent · Kecelakaan (3 HK)
+                        </option>
+                        <option value="owner">Urgent · Owner (3 HK)</option>
+                    </select>
+                </div>
+
                 <div className="space-y-1">
                     <Label htmlFor="request-description" className="text-xs">
-                        Deskripsi
+                        Keterangan
                     </Label>
                     <Textarea
                         id="request-description"
@@ -3297,85 +3442,23 @@ function ReviseRequestPanel({
                     )}
                 </div>
 
-                <div className="space-y-1">
-                    <Label htmlFor="request-location" className="text-xs">
-                        Lokasi (opsional)
-                    </Label>
-                    <Input
-                        id="request-location"
-                        value={form.data.location}
-                        onChange={(event) =>
-                            form.setData('location', event.target.value)
-                        }
-                        aria-invalid={Boolean(form.errors.location)}
-                    />
-                    {form.errors.location && (
-                        <p className="text-xs text-danger">
-                            {form.errors.location}
-                        </p>
-                    )}
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                        <Label htmlFor="request-category" className="text-xs">
-                            Kategori
-                        </Label>
-                        <select
-                            id="request-category"
-                            className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs"
-                            value={form.data.category}
-                            onChange={(event) =>
-                                form.setData(
-                                    'category',
-                                    event.target
-                                        .value as PageProps['workOrder']['category'],
-                                )
-                            }
-                        >
-                            <option value="normal">Normal</option>
-                            <option value="accident">Urgent · Kecelakaan</option>
-                            <option value="owner">Urgent · Owner</option>
-                        </select>
-                    </div>
-
-                    <div className="space-y-1">
-                        <Label htmlFor="request-department" className="text-xs">
-                            Department Tujuan
-                        </Label>
-                        <select
-                            id="request-department"
-                            className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs"
-                            value={form.data.target_department_id}
-                            onChange={(event) =>
-                                form.setData(
-                                    'target_department_id',
-                                    event.target.value,
-                                )
-                            }
-                            aria-invalid={Boolean(
-                                form.errors.target_department_id,
-                            )}
-                        >
-                            <option value="" disabled>
-                                Pilih department
-                            </option>
-                            {departments.map((department) => (
-                                <option
-                                    key={department.id}
-                                    value={department.id}
-                                >
-                                    {department.nama_department ?? '—'}
-                                </option>
-                            ))}
-                        </select>
-                        {form.errors.target_department_id && (
-                            <p className="text-xs text-danger">
-                                {form.errors.target_department_id}
-                            </p>
-                        )}
-                    </div>
-                </div>
+                <PersonnelRequirementField
+                    enabled={specifyPersonnel}
+                    count={personnelDraft}
+                    onToggle={(checked) => {
+                        setSpecifyPersonnel(checked);
+                        form.setData(
+                            'personnel_count',
+                            checked ? personnelDraft : null,
+                        );
+                    }}
+                    onChangeCount={(nextCount) => {
+                        setPersonnelDraft(nextCount);
+                        form.setData('personnel_count', nextCount);
+                    }}
+                    error={form.errors.personnel_count}
+                    idPrefix="request-personnel"
+                />
 
                 <div className="flex flex-wrap gap-2 pt-1">
                     <Button

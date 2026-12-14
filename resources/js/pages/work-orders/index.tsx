@@ -66,13 +66,18 @@ type WorkOrder = {
     description: string;
     category: 'normal' | 'accident' | 'owner';
     status: WoStatus;
-    requested_schedule_date: string | null;
     scheduled_date: string | null;
     deadline_date: string | null;
     created_at: string;
     updated_at?: string | null;
+    is_cross_branch?: boolean;
+    work_type_label?: string | null;
+    origin_tenant?: { id: string; code: string; name: string } | null;
+    target_tenant?: { id: string; code: string; name: string } | null;
     requester: { id: string; name: string } | null;
     target_department: { id: string; nama_department: string | null } | null;
+    target_division?: { id: string; nama_division: string | null } | null;
+    target_unit_label?: string | null;
     deadline_state: DeadlineState;
     deadline_label: string;
     work_data?: WorkDataSummary | null;
@@ -89,6 +94,7 @@ type PaginatedData = {
 
 type Filters = {
     search?: string;
+    direction?: 'all' | 'internal' | 'outgoing' | 'incoming' | null;
     department_id?: string | null;
     status?: string | null;
     category?: string | null;
@@ -351,8 +357,15 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
     { value: 'cancelled', label: 'Dibatalkan' },
 ];
 
+const DIRECTION_OPTIONS: { value: string; label: string }[] = [
+    { value: 'all', label: 'Semua arah' },
+    { value: 'internal', label: 'Internal cabang' },
+    { value: 'outgoing', label: 'Keluar ke cabang lain' },
+    { value: 'incoming', label: 'Masuk dari cabang lain' },
+];
+
 const CATEGORY_OPTIONS: { value: string; label: string }[] = [
-    { value: '__all__', label: 'Semua kategori' },
+    { value: '__all__', label: 'Semua tipe prioritas' },
     { value: 'normal', label: 'Normal' },
     { value: 'accident', label: 'Urgent · Kecelakaan' },
     { value: 'owner', label: 'Urgent · Owner' },
@@ -385,6 +398,10 @@ export default function WorkOrders({
         const merged: Record<string, string | null | undefined> = {
             tab: isArchiveTab ? 'archive' : undefined,
             search: filters.search || undefined,
+            direction:
+                filters.direction && filters.direction !== 'all'
+                    ? filters.direction
+                    : undefined,
             department_id: filters.department_id || undefined,
             status: isArchiveTab ? undefined : filters.status || undefined,
             category: isArchiveTab ? undefined : filters.category || undefined,
@@ -772,6 +789,31 @@ export default function WorkOrders({
                                 </Select>
 
                                 <Select
+                                    value={filters.direction ?? 'all'}
+                                    onValueChange={(value) =>
+                                        navigateWithQuery({
+                                            direction:
+                                                value === 'all' ? null : value,
+                                            page: null,
+                                        })
+                                    }
+                                >
+                                    <SelectTrigger className="h-8 w-[165px] text-xs">
+                                        <SelectValue placeholder="Arah WO" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {DIRECTION_OPTIONS.map((opt) => (
+                                            <SelectItem
+                                                key={opt.value}
+                                                value={opt.value}
+                                            >
+                                                {opt.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+
+                                <Select
                                     value={filters.category ?? '__all__'}
                                     onValueChange={(value) =>
                                         navigateWithQuery({
@@ -783,8 +825,8 @@ export default function WorkOrders({
                                         })
                                     }
                                 >
-                                    <SelectTrigger className="h-8 w-[155px] text-xs">
-                                        <SelectValue placeholder="Kategori" />
+                                    <SelectTrigger className="h-8 w-[165px] text-xs">
+                                        <SelectValue placeholder="Tipe Prioritas" />
                                     </SelectTrigger>
                                     <SelectContent>
                                         {CATEGORY_OPTIONS.map((opt) => (
@@ -1031,12 +1073,12 @@ export default function WorkOrders({
                                             <TableHead className="pl-5">
                                                 No. WO
                                             </TableHead>
-                                            <TableHead>Kategori</TableHead>
+                                            <TableHead>Tipe Prioritas</TableHead>
                                             <TableHead>
-                                                Pekerjaan &amp; Deskripsi
+                                                Pekerjaan &amp; Keterangan
                                             </TableHead>
                                             <TableHead>
-                                                Departemen &amp; Pemohon
+                                                Unit Tujuan &amp; Pemohon
                                             </TableHead>
                                             <TableHead>Status</TableHead>
                                             <TableHead>
@@ -1095,13 +1137,33 @@ export default function WorkOrders({
                                                         </p>
                                                     </TableCell>
 
-                                                    <TableCell className="max-w-[200px]">
-                                                        <p className="truncate text-xs font-medium text-ink">
-                                                            {wo
-                                                                .target_department
-                                                                ?.nama_department ??
-                                                                '—'}
-                                                        </p>
+                                                    <TableCell className="max-w-[215px]">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <p className="truncate text-xs font-medium text-ink">
+                                                                {wo.target_unit_label ??
+                                                                    wo
+                                                                        .target_department
+                                                                        ?.nama_department ??
+                                                                    '—'}
+                                                            </p>
+                                                            {wo.is_cross_branch &&
+                                                                wo.origin_tenant &&
+                                                                wo.target_tenant && (
+                                                                    <span className="shrink-0 rounded border border-brand/25 bg-brand-soft px-1 py-0.5 font-mono text-[9px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
+                                                                        {
+                                                                            wo
+                                                                                .origin_tenant
+                                                                                .code
+                                                                        }
+                                                                        →
+                                                                        {
+                                                                            wo
+                                                                                .target_tenant
+                                                                                .code
+                                                                        }
+                                                                    </span>
+                                                                )}
+                                                        </div>
                                                         <p className="mt-0.5 truncate text-[11px] text-ink-subtle">
                                                             Pemohon:{' '}
                                                             {wo.requester

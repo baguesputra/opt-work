@@ -40,6 +40,12 @@ type ApprovalRequest = {
     category: 'normal' | 'accident' | 'owner';
     requester_name: string | null;
     target_department: string | null;
+    target_division?: string | null;
+    target_unit_label?: string | null;
+    target_tenant_code?: string | null;
+    target_tenant_name?: string | null;
+    is_cross_branch?: boolean;
+    work_type_label?: string | null;
     created_at: string;
     /** Nomor WO kandidat duplikat (OQ-4b) — penanda, keputusan tetap manusia. */
     duplicate_numbers: string[];
@@ -196,9 +202,20 @@ function ApprovalCard({
                     <span>
                         Ditujukan ke:{' '}
                         <span className="font-medium text-ink-muted">
-                            {request.target_department ?? '—'}
+                            {request.is_cross_branch && request.target_tenant_name
+                                ? `${request.target_tenant_name} · `
+                                : ''}
+                            {request.target_unit_label ?? request.target_department ?? '—'}
                         </span>
                     </span>
+                    {request.work_type_label && (
+                        <span>
+                            Jenis Pekerjaan:{' '}
+                            <span className="font-medium text-ink-muted">
+                                {request.work_type_label}
+                            </span>
+                        </span>
+                    )}
                 </div>
 
                 <DuplicateHint numbers={request.duplicate_numbers} />
@@ -215,15 +232,14 @@ function ApprovalCard({
                         Tolak
                     </Button>
                     <span className="text-xs text-ink-subtle">
-                        Setelah disetujui, permintaan diteruskan ke department
-                        tujuan.
+                        Setelah disetujui, permintaan diteruskan ke unit tujuan.
                     </span>
                 </div>
             </div>
 
             <ConfirmDialog
                 title="Setujui permintaan ini?"
-                description={`Permintaan "${request.title}" akan dirilis ke ${request.target_department ?? 'department tujuan'} dan masuk antrian review HOD di sana.`}
+                description={`Permintaan "${request.title}" akan dirilis ke ${request.target_unit_label ?? request.target_department ?? 'unit tujuan'} dan masuk antrian penerimaan di sana.`}
                 confirmLabel="Setujui"
                 open={confirmingApprove}
                 onOpenChange={setConfirmingApprove}
@@ -344,8 +360,8 @@ export default function WorkOrderApprovals({ requests }: PageProps) {
                 {requests.data.length === 0 ? (
                     <div className="rounded-2xl border border-border bg-card p-12 text-center">
                         <p className="text-ink-muted">
-                            Tidak ada permintaan yang menunggu persetujuan
-                            department Anda.
+                            Tidak ada permintaan Work Order yang menunggu persetujuan
+                            Anda saat ini.
                         </p>
                     </div>
                 ) : (
@@ -382,5 +398,5 @@ WorkOrderApprovals.layout = {
     breadcrumbs: [{ title: 'Work Order' }, { title: 'Approval Permintaan' }],
     title: 'Approval Permintaan',
     description:
-        'Permintaan Work Order lintas-department dari department Anda yang menunggu keputusan',
+        'Pengajuan Work Order dari staf divisi/departemen yang menunggu persetujuan atasan atau HOD asal',
 };

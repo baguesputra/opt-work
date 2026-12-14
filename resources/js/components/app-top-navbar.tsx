@@ -52,6 +52,7 @@ import positions, { tree as positionsTreeIndex } from '@/routes/positions';
 import { index as rolesIndex } from '@/routes/roles';
 import tenants from '@/routes/tenants';
 import { index as whatsappIndex } from '@/routes/whatsapp';
+import { index as workTypesIndex } from '@/routes/work-types';
 import {
     approvals as workOrdersApprovals,
     create as workOrdersCreate,
@@ -323,26 +324,31 @@ export function AppTopNavbar() {
     const canReadPermissions = Boolean(can?.['permission.read']);
     const canReadWhatsApp = Boolean(can?.['whatsapp.read']);
     const canReadGate = Boolean(can?.['gate.read']);
+    const canReadWorkTypes = Boolean(can?.['work-type.read']);
     const canAccessSettings =
         canReadRoles ||
         canReadPermissions ||
         canReadWhatsApp ||
         canReadGate ||
+        canReadWorkTypes ||
         isSuperAdmin;
     const settingsHref = canReadRoles
         ? rolesIndex()
         : canReadPermissions
           ? permissionsIndex()
-          : canReadWhatsApp
-            ? whatsappIndex()
-            : canReadGate
-              ? '/settings/gate'
-              : null;
+          : canReadWorkTypes
+            ? workTypesIndex()
+            : canReadWhatsApp
+              ? whatsappIndex()
+              : canReadGate
+                ? '/settings/gate'
+                : null;
     const isSettingsTabActive =
         currentUrl.startsWith('/hak-akses') ||
         currentUrl.startsWith('/settings/permissions') ||
         currentUrl.startsWith('/settings/whatsapp') ||
-        currentUrl.startsWith('/settings/gate');
+        currentUrl.startsWith('/settings/gate') ||
+        currentUrl.startsWith('/settings/work-types');
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
     const canManageDailyWork = Boolean(can?.['daily-work.create']);
     const canVerifyDailyWork = Boolean(can?.['daily-work.verify']);
@@ -427,7 +433,7 @@ export function AppTopNavbar() {
                   ? [
                         {
                             title: 'Approval Permintaan',
-                            description: 'Persetujuan WO lintas departemen',
+                            description: 'Persetujuan WO staf ke atasan/HOD',
                             href: workOrdersApprovals({ tenant: activeTenant }),
                             icon: FileClock,
                             badge: pendingApprovalsCount,

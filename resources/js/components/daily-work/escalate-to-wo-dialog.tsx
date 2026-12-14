@@ -1,6 +1,6 @@
 import { useForm } from '@inertiajs/react';
 import { ArrowUpRight, Paperclip } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -21,6 +21,13 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import {
+    PersonnelRequirementField,
+    WorkOrderTargetPicker,
+    WorkTypeSelector,
+    type TargetBranchOption,
+    type WorkTypeOption,
+} from '@/components/work-orders/work-order-target-fields';
 import { formatDateId } from '@/lib/daily-work-date';
 import { useRequiredTenant } from '@/lib/tenant';
 import { escalate } from '@/routes/daily-work';
@@ -53,7 +60,9 @@ function buildInitialDescription(item: EscalatableDailyWork): string {
     }
 
     const actor = item.employee_name ? ` oleh ${item.employee_name}` : '';
-    parts.push(`Dieskalasi dari Daily Work${actor} (${formatDateId(item.work_date)}).`);
+    parts.push(
+        `Dieskalasi dari Daily Work${actor} (${formatDateId(item.work_date)}).`,
+    );
 
     return parts.join('\n\n');
 }
@@ -63,31 +72,52 @@ export function EscalateToWoDialog({
     onOpenChange,
     item,
     departments,
+    targetBranches = [],
+    workTypes = [],
+    defaultTargetTenantId = null,
     defaultDepartmentId,
+    defaultDivisionId = null,
 }: {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     item: EscalatableDailyWork | null;
     departments: DepartmentOption[];
+    targetBranches?: TargetBranchOption[];
+    workTypes?: WorkTypeOption[];
+    defaultTargetTenantId?: string | null;
     defaultDepartmentId?: string | null;
+    defaultDivisionId?: string | null;
 }) {
     const tenant = useRequiredTenant('daily-work.index');
 
+    const initialBranchId =
+        defaultTargetTenantId ?? targetBranches[0]?.id ?? '';
+    const initialDeptId = defaultDepartmentId ?? departments[0]?.id ?? '';
+
+    const [specifyPersonnel, setSpecifyPersonnel] = useState(false);
+    const [personnelDraft, setPersonnelDraft] = useState(1);
+
     const form = useForm<{
         title: string;
+        target_tenant_id: string;
         target_department_id: string;
+        target_division_id: string;
         category: 'normal' | 'accident' | 'owner';
-        priority: 'low' | 'medium' | 'high';
+        work_type_id: string;
         damage_type: string;
+        personnel_count: number | null;
         location: string;
         description: string;
         copy_attachments: boolean;
     }>({
         title: item?.title ?? '',
-        target_department_id: defaultDepartmentId ?? departments[0]?.id ?? '',
+        target_tenant_id: initialBranchId,
+        target_department_id: initialDeptId,
+        target_division_id: defaultDivisionId ?? '',
         category: 'normal',
-        priority: 'medium',
+        work_type_id: '',
         damage_type: '',
+        personnel_count: null,
         location: item?.location ?? '',
         description: item ? buildInitialDescription(item) : '',
         copy_attachments: true,
@@ -95,12 +125,19 @@ export function EscalateToWoDialog({
 
     useEffect(() => {
         if (open && item) {
+            setSpecifyPersonnel(false);
+            setPersonnelDraft(1);
             form.setData({
                 title: item.title,
-                target_department_id: defaultDepartmentId ?? departments[0]?.id ?? '',
+                target_tenant_id:
+                    defaultTargetTenantId ?? targetBranches[0]?.id ?? '',
+                target_department_id:
+                    defaultDepartmentId ?? departments[0]?.id ?? '',
+                target_division_id: defaultDivisionId ?? '',
                 category: 'normal',
-                priority: 'medium',
+                work_type_id: '',
                 damage_type: '',
+                personnel_count: null,
                 location: item.location ?? '',
                 description: buildInitialDescription(item),
                 copy_attachments: true,
@@ -108,7 +145,7 @@ export function EscalateToWoDialog({
             form.clearErrors();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [open, item?.id, defaultDepartmentId]);
+    }, [open, item?.id, defaultDepartmentId, defaultTargetTenantId]);
 
     if (!item) {
         return null;
@@ -127,12 +164,13 @@ export function EscalateToWoDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+            <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
                 <DialogHeader>
                     <DialogTitle>Eskalasi Daily Work ke Work Order</DialogTitle>
                     <DialogDescription>
-                        Detail temuan & foto bukti disalin otomatis menjadi tiket Work Order resmi
-                        sesuai alur approval & SLA departemen tujuan.
+                        Detail temuan & foto bukti disalin otomatis menjadi
+                        tiket Work Order resmi sesuai alur approval & SLA unit
+                        tujuan.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -143,17 +181,43 @@ export function EscalateToWoDialog({
                             id="escalate-title"
                             required
                             value={form.data.title}
-                            onChange={(event) => form.setData('title', event.target.value)}
+                            onChange={(event) =>
+                                form.setData('title', event.target.value)
+                            }
                             aria-invalid={Boolean(form.errors.title)}
                         />
                         {form.errors.title && (
-                            <p className="text-xs text-danger">{form.errors.title}</p>
+                            <p className="text-xs text-danger">
+                                {form.errors.title}
+                            </p>
                         )}
                     </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {targetBranches.length > 0 ? (
+                        <WorkOrderTargetPicker
+                            branches={targetBranches}
+                            activeTenantId={defaultTargetTenantId}
+                            targetTenantId={form.data.target_tenant_id}
+                            targetDepartmentId={form.data.target_department_id}
+                            targetDivisionId={form.data.target_division_id}
+                            onChange={(next) =>
+                                form.setData((prev) => ({ ...prev, ...next }))
+                            }
+                            errors={{
+                                target_tenant_id: form.errors.target_tenant_id,
+                                target_department_id:
+                                    form.errors.target_department_id,
+                                target_division_id:
+                                    form.errors.target_division_id,
+                            }}
+                            idPrefix="escalate-target"
+                            compact
+                        />
+                    ) : (
                         <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="escalate-dept">Departemen Tujuan</Label>
+                            <Label htmlFor="escalate-dept">
+                                Departemen Tujuan
+                            </Label>
                             <Select
                                 value={form.data.target_department_id}
                                 onValueChange={(value) =>
@@ -162,130 +226,172 @@ export function EscalateToWoDialog({
                             >
                                 <SelectTrigger
                                     id="escalate-dept"
-                                    aria-invalid={Boolean(form.errors.target_department_id)}
+                                    aria-invalid={Boolean(
+                                        form.errors.target_department_id,
+                                    )}
                                     className="w-full"
                                 >
                                     <SelectValue placeholder="Pilih departemen" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     {departments.map((dept) => (
-                                        <SelectItem key={dept.id} value={dept.id}>
+                                        <SelectItem
+                                            key={dept.id}
+                                            value={dept.id}
+                                        >
                                             {dept.nama_department}
                                         </SelectItem>
                                     ))}
                                 </SelectContent>
                             </Select>
-                            {form.errors.target_department_id && (
-                                <p className="text-xs text-danger">
-                                    {form.errors.target_department_id}
-                                </p>
-                            )}
                         </div>
+                    )}
 
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="flex flex-col gap-1.5">
                             <Label htmlFor="escalate-location">Lokasi</Label>
                             <Input
                                 id="escalate-location"
                                 placeholder="Mis. Lantai 2 Koridor Timur"
                                 value={form.data.location}
-                                onChange={(event) => form.setData('location', event.target.value)}
+                                onChange={(event) =>
+                                    form.setData('location', event.target.value)
+                                }
                             />
                             {form.errors.location && (
-                                <p className="text-xs text-danger">{form.errors.location}</p>
+                                <p className="text-xs text-danger">
+                                    {form.errors.location}
+                                </p>
                             )}
                         </div>
-                    </div>
 
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="escalate-category">Kategori WO</Label>
+                            <Label htmlFor="escalate-category">
+                                Tipe Prioritas
+                            </Label>
                             <Select
                                 value={form.data.category}
                                 onValueChange={(value) =>
                                     form.setData(
                                         'category',
-                                        value as 'normal' | 'accident' | 'owner',
+                                        value as
+                                            | 'normal'
+                                            | 'accident'
+                                            | 'owner',
                                     )
                                 }
                             >
-                                <SelectTrigger id="escalate-category" className="w-full">
+                                <SelectTrigger
+                                    id="escalate-category"
+                                    className="w-full"
+                                >
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="normal">Normal</SelectItem>
-                                    <SelectItem value="accident">Urgent · Kecelakaan</SelectItem>
-                                    <SelectItem value="owner">Urgent · Owner</SelectItem>
+                                    <SelectItem value="normal">
+                                        Normal (6 HK)
+                                    </SelectItem>
+                                    <SelectItem value="accident">
+                                        Urgent · Kecelakaan (3 HK)
+                                    </SelectItem>
+                                    <SelectItem value="owner">
+                                        Urgent · Owner (3 HK)
+                                    </SelectItem>
                                 </SelectContent>
                             </Select>
                             {form.errors.category && (
-                                <p className="text-xs text-danger">{form.errors.category}</p>
+                                <p className="text-xs text-danger">
+                                    {form.errors.category}
+                                </p>
                             )}
                         </div>
 
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="escalate-priority">Prioritas</Label>
-                            <Select
-                                value={form.data.priority}
-                                onValueChange={(value) =>
-                                    form.setData('priority', value as 'low' | 'medium' | 'high')
-                                }
-                            >
-                                <SelectTrigger id="escalate-priority" className="w-full">
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="low">Rendah (Low)</SelectItem>
-                                    <SelectItem value="medium">Sedang (Medium)</SelectItem>
-                                    <SelectItem value="high">Tinggi (High)</SelectItem>
-                                </SelectContent>
-                            </Select>
-                        </div>
-
-                        <div className="flex flex-col gap-1.5">
-                            <Label htmlFor="escalate-damage">Jenis Kerusakan</Label>
-                            <Input
-                                id="escalate-damage"
-                                placeholder="Mis. Pipa bocor / Hardware"
-                                value={form.data.damage_type}
-                                onChange={(event) =>
-                                    form.setData('damage_type', event.target.value)
-                                }
-                            />
-                        </div>
+                        <WorkTypeSelector
+                            workTypes={workTypes}
+                            workTypeId={form.data.work_type_id}
+                            customText={form.data.damage_type}
+                            onChange={(next) =>
+                                form.setData((prev) => ({
+                                    ...prev,
+                                    work_type_id: next.work_type_id,
+                                    damage_type: next.damage_type,
+                                }))
+                            }
+                            errorWorkTypeId={form.errors.work_type_id}
+                            errorCustomText={form.errors.damage_type}
+                            idPrefix="escalate-work-type"
+                            compact
+                        />
                     </div>
 
                     <div className="flex flex-col gap-1.5">
-                        <Label htmlFor="escalate-desc">Deskripsi & Temuan</Label>
+                        <Label htmlFor="escalate-desc">Keterangan</Label>
                         <Textarea
                             id="escalate-desc"
                             rows={4}
                             required
                             value={form.data.description}
-                            onChange={(event) => form.setData('description', event.target.value)}
+                            onChange={(event) =>
+                                form.setData('description', event.target.value)
+                            }
                             aria-invalid={Boolean(form.errors.description)}
                         />
                         {form.errors.description && (
-                            <p className="text-xs text-danger">{form.errors.description}</p>
+                            <p className="text-xs text-danger">
+                                {form.errors.description}
+                            </p>
                         )}
                     </div>
+
+                    <PersonnelRequirementField
+                        enabled={specifyPersonnel}
+                        count={personnelDraft}
+                        onToggle={(checked) => {
+                            setSpecifyPersonnel(checked);
+                            form.setData(
+                                'personnel_count',
+                                checked ? personnelDraft : null,
+                            );
+                        }}
+                        onChangeCount={(nextCount) => {
+                            setPersonnelDraft(nextCount);
+                            form.setData('personnel_count', nextCount);
+                        }}
+                        error={form.errors.personnel_count}
+                        idPrefix="escalate-personnel"
+                    />
 
                     {item.attachments_count > 0 && (
                         <label className="flex items-center gap-2 rounded-lg border border-border bg-surface-sunken/50 p-3 text-xs font-medium text-ink">
                             <Checkbox
                                 checked={form.data.copy_attachments}
                                 onCheckedChange={(val) =>
-                                    form.setData('copy_attachments', Boolean(val))
+                                    form.setData(
+                                        'copy_attachments',
+                                        Boolean(val),
+                                    )
                                 }
                             />
-                            <Paperclip aria-hidden="true" className="size-3.5 text-ink-muted" />
-                            Lampirkan {item.attachments_count} foto bukti dari Daily Work ke Work
-                            Order ini
+                            <Paperclip
+                                aria-hidden="true"
+                                className="size-3.5 text-ink-muted"
+                            />
+                            Lampirkan {item.attachments_count} foto bukti dari
+                            Daily Work ke Work Order ini
                         </label>
                     )}
 
-                    {(form.errors as Record<string, string | undefined>).daily_work && (
+                    {(form.errors as Record<string, string | undefined>)
+                        .daily_work && (
                         <p className="text-xs text-danger">
-                            {(form.errors as Record<string, string | undefined>).daily_work}
+                            {
+                                (
+                                    form.errors as Record<
+                                        string,
+                                        string | undefined
+                                    >
+                                ).daily_work
+                            }
                         </p>
                     )}
 
@@ -298,7 +404,10 @@ export function EscalateToWoDialog({
                             Batal
                         </Button>
                         <Button type="submit" disabled={form.processing}>
-                            <ArrowUpRight aria-hidden="true" className="size-4" />
+                            <ArrowUpRight
+                                aria-hidden="true"
+                                className="size-4"
+                            />
                             Buat Work Order
                         </Button>
                     </DialogFooter>

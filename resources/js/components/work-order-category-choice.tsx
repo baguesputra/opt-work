@@ -89,13 +89,13 @@ export function WorkOrderCategoryChoice({
         <div className={cn('space-y-1.5', className)} id="category">
             {!hideLabel && (
                 <Label className="block text-xs font-medium text-ink">
-                    Kategori <span className="text-danger">*</span>
+                    Tipe Prioritas <span className="text-danger">*</span>
                 </Label>
             )}
 
             <div
                 role="radiogroup"
-                aria-label="Kategori Work Order"
+                aria-label="Tipe Prioritas Work Order"
                 className="grid grid-cols-3 gap-2"
             >
                 {categories.map((option) => {

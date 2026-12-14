@@ -30,6 +30,10 @@ import {
     type DepartmentOption,
     EscalateToWoDialog,
 } from '@/components/daily-work/escalate-to-wo-dialog';
+import type {
+    TargetBranchOption,
+    WorkTypeOption,
+} from '@/components/work-orders/work-order-target-fields';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -143,7 +147,11 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_verify: boolean;
     can_create_wo: boolean;
     active_departments: DepartmentOption[];
+    target_branches?: TargetBranchOption[];
+    work_types?: WorkTypeOption[];
+    default_target_tenant_id?: string | null;
     default_department_id: string | null;
+    default_division_id?: string | null;
     filters: {
         search: string;
         status: string;
@@ -923,7 +931,11 @@ export default function DailyWorkIndex({
     can_verify,
     can_create_wo,
     active_departments,
+    target_branches = [],
+    work_types = [],
+    default_target_tenant_id = null,
     default_department_id,
+    default_division_id = null,
     filters,
 }: PageProps) {
     const tenant = useRequiredTenant('daily-work.index');
@@ -1230,7 +1242,11 @@ export default function DailyWorkIndex({
                     }
                 }}
                 departments={active_departments}
+                targetBranches={target_branches}
+                workTypes={work_types}
+                defaultTargetTenantId={default_target_tenant_id}
                 defaultDepartmentId={default_department_id}
+                defaultDivisionId={default_division_id}
             />
 
             <ImageLightbox
