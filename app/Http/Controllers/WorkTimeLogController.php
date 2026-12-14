@@ -26,7 +26,12 @@ class WorkTimeLogController extends Controller
         $this->workTimeLogService->accept($request->user(), $workOrder);
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->route(
+                $request->boolean('from_my') ? 'work-orders.my' : 'work-orders.show',
+                $request->boolean('from_my')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $workOrder],
+            )
             ->with('success', 'WO '.$workOrder->nomor_wo.' diterima — silakan mulai bekerja.');
     }
 
@@ -37,7 +42,12 @@ class WorkTimeLogController extends Controller
         $this->workTimeLogService->start($request->user(), $workOrder);
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->route(
+                $request->boolean('from_my') ? 'work-orders.my' : 'work-orders.show',
+                $request->boolean('from_my')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $workOrder],
+            )
             ->with('success', 'Timer WO '.$workOrder->nomor_wo.' mulai berjalan.');
     }
 
@@ -48,7 +58,12 @@ class WorkTimeLogController extends Controller
         $this->workTimeLogService->pause($request->user(), $workOrder);
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->route(
+                $request->boolean('from_my') ? 'work-orders.my' : 'work-orders.show',
+                $request->boolean('from_my')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $workOrder],
+            )
             ->with('success', 'Timer WO '.$workOrder->nomor_wo.' dipause.');
     }
 
@@ -59,7 +74,12 @@ class WorkTimeLogController extends Controller
         $this->workTimeLogService->resume($request->user(), $workOrder);
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->route(
+                $request->boolean('from_my') ? 'work-orders.my' : 'work-orders.show',
+                $request->boolean('from_my')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $workOrder],
+            )
             ->with('success', 'Timer WO '.$workOrder->nomor_wo.' dilanjutkan.');
     }
 

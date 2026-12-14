@@ -74,6 +74,7 @@ class ExtendRequestController extends Controller
                 )
                 ->values()
                 ->map(fn (WorkPlanning $planning): array => [
+                    'id' => $planning->getKey(),
                     'work_order_id' => $planning->work_order_id,
                     'nomor_wo' => $planning->workOrder?->nomor_wo,
                     'title' => $planning->workOrder?->title,
@@ -134,7 +135,12 @@ class ExtendRequestController extends Controller
         $workOrder->refresh();
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->route(
+                $request->boolean('from_inbox') ? 'work-orders.extend-approvals' : 'work-orders.show',
+                $request->boolean('from_inbox')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $workOrder],
+            )
             ->with('success', 'Pengajuan extend WO '.$workOrder->nomor_wo.' diproses.');
     }
 
@@ -154,7 +160,12 @@ class ExtendRequestController extends Controller
         $this->extendRequestService->reject($request->user(), $extendRequest, $validated['reason']);
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->route(
+                $request->boolean('from_inbox') ? 'work-orders.extend-approvals' : 'work-orders.show',
+                $request->boolean('from_inbox')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $workOrder],
+            )
             ->with('success', 'Pengajuan extend WO '.$workOrder->nomor_wo.' ditolak.');
     }
 

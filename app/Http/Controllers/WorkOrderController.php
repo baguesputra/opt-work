@@ -15,6 +15,8 @@ use App\Models\User;
 use App\Models\WorkData;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
+use App\Models\WorkOrderHold;
+use App\Models\WorkOrderWorkLog;
 use App\Models\WorkTimeLog;
 use App\Models\WorkType;
 use App\Services\ExtendRequestService;
@@ -23,6 +25,7 @@ use App\Services\WorkOrderRequestService;
 use App\Services\WorkOrderService;
 use App\Services\WorkTimeLogService;
 use App\WorkOrderCategory;
+use App\WorkOrderHoldCategory;
 use App\WorkOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -54,7 +57,7 @@ class WorkOrderController extends Controller
         $user = $request->user();
 
         $validated = $request->validate([
-            'tab' => ['nullable', 'in:all,archive'],
+            'tab' => ['nullable', 'in:all,mine,unit,on_hold,archive'],
             'direction' => ['nullable', 'in:all,internal,outgoing,incoming'],
             'search' => ['nullable', 'string', 'max:255'],
             'department_id' => ['nullable', 'string'],
@@ -87,6 +90,58 @@ class WorkOrderController extends Controller
 
         $allCount = $baseScope()->count();
         $archiveCount = $closedScope()->count();
+        $onHoldCount = $baseScope()->where('status', WorkOrderStatus::OnHold->value)->count();
+        $inProgressGlobalCount = $baseScope()->whereIn('status', [
+            WorkOrderStatus::Assigned->value,
+            WorkOrderStatus::InProgress->value,
+            WorkOrderStatus::Revision->value,
+        ])->count();
+        $pendingGlobalCount = $baseScope()->whereIn('status', [
+            WorkOrderStatus::PendingDeptApproval->value,
+            WorkOrderStatus::WaitingHod->value,
+            WorkOrderStatus::HodApproved->value,
+            WorkOrderStatus::Scheduled->value,
+            WorkOrderStatus::PendingVerify->value,
+        ])->count();
+        $mineCount = $baseScope()
+            ->where(function (Builder $q) use ($user): void {
+                $q->where('requester_user_id', $user->getKey())
+                    ->orWhereHas('mergedRequests', fn (Builder $m) => $m
+                        ->withoutGlobalScope('tenant')
+                        ->where('requester_user_id', $user->getKey()));
+            })
+            ->count();
+
+        $canVerify = $user->can('work-order.verify') || $user->isSuperAdmin();
+        $unitPendingIds = $baseScope()
+            ->whereIn('status', [
+                WorkOrderStatus::WaitingHod->value,
+                WorkOrderStatus::PendingVerify->value,
+            ])
+            ->get([
+                'id',
+                'tenant_id',
+                'target_tenant_id',
+                'target_department_id',
+                'target_division_id',
+                'released_at',
+                'requester_user_id',
+                'status',
+            ])
+            ->filter(function (WorkOrder $wo) use ($user, $canVerify): bool {
+                if ($wo->status === WorkOrderStatus::WaitingHod) {
+                    return $this->requestService->isTargetHandler($user, $wo);
+                }
+
+                if ($wo->status === WorkOrderStatus::PendingVerify) {
+                    return $canVerify && $this->canActOnTarget($user, $wo);
+                }
+
+                return false;
+            })
+            ->pluck('id')
+            ->values();
+        $unitCount = $unitPendingIds->count();
         $finalizedCount = $closedScope()
             ->whereHas('workData', fn (Builder $q) => $q->withoutGlobalScope('tenant')->whereNotNull('finalized_at'))
             ->count();
@@ -111,6 +166,8 @@ class WorkOrderController extends Controller
                 'workType:id,code,name,is_other',
                 'workData.picLead:id,name',
                 'workData.pekerja.employee:id,nama_employee',
+                'activeHold.notifiedDepartment:id,nama_department',
+                'activeHold.blockingWorkOrder:id,nomor_wo,status',
             ])
             ->withCount(['mergedRequests', 'childWorkOrders']);
 
@@ -138,6 +195,23 @@ class WorkOrderController extends Controller
 
         if (filled($validated['department_id'] ?? null)) {
             $query->where('target_department_id', $validated['department_id']);
+        }
+
+        if ($tab === 'mine') {
+            $query->where(function (Builder $q) use ($user): void {
+                $q->where('requester_user_id', $user->getKey())
+                    ->orWhereHas('mergedRequests', fn (Builder $m) => $m
+                        ->withoutGlobalScope('tenant')
+                        ->where('requester_user_id', $user->getKey()));
+            });
+        } elseif ($tab === 'unit') {
+            if ($unitPendingIds->isEmpty()) {
+                $query->whereRaw('1 = 0');
+            } else {
+                $query->whereIn('id', $unitPendingIds->all());
+            }
+        } elseif ($tab === 'on_hold') {
+            $query->where('status', WorkOrderStatus::OnHold->value);
         }
 
         if ($tab === 'archive') {
@@ -197,6 +271,19 @@ class WorkOrderController extends Controller
                     'merged_into_work_order_id' => $workOrder->merged_into_work_order_id,
                     'merged_requests_count' => (int) ($workOrder->merged_requests_count ?? 0),
                     'child_work_orders_count' => (int) ($workOrder->child_work_orders_count ?? 0),
+                    'progress_percent' => (int) ($workOrder->progress_percent ?? 0),
+                    'total_hold_minutes' => (int) ($workOrder->total_hold_minutes ?? 0),
+                    'active_hold' => $workOrder->activeHold === null ? null : [
+                        'id' => $workOrder->activeHold->getKey(),
+                        'category' => $workOrder->activeHold->category->value,
+                        'category_label' => $workOrder->activeHold->category->label(),
+                        'reason' => $workOrder->activeHold->reason,
+                        'material_name' => $workOrder->activeHold->material_name,
+                        'eta_date' => $workOrder->activeHold->eta_date?->toDateString(),
+                        'started_at' => $workOrder->activeHold->started_at?->toIso8601String(),
+                        'notified_department_name' => $workOrder->activeHold->notifiedDepartment?->nama_department,
+                        'blocking_nomor_wo' => $workOrder->activeHold->blockingWorkOrder?->nomor_wo,
+                    ],
                     'origin_tenant' => $workOrder->tenant ? [
                         'id' => $workOrder->tenant->getKey(),
                         'code' => $workOrder->tenant->code,
@@ -228,6 +315,9 @@ class WorkOrderController extends Controller
                         'tgl_mulai_aktual' => $workData->tgl_mulai_aktual?->toDateString(),
                         'tgl_selesai_aktual' => $workData->tgl_selesai_aktual?->toDateString(),
                         'jam_pengerjaan' => $workData->jam_pengerjaan !== null ? (string) $workData->jam_pengerjaan : null,
+                        'active_man_hours' => $workData->active_man_hours !== null ? (string) $workData->active_man_hours : null,
+                        'on_hold_hours' => $workData->on_hold_hours !== null ? (string) $workData->on_hold_hours : null,
+                        'net_lead_hours' => $workData->net_lead_hours !== null ? (string) $workData->net_lead_hours : null,
                         'finalized_at' => $workData->finalized_at?->toIso8601String(),
                         'pic_lead_name' => $workData->picLead?->name,
                         'pekerja' => $workData->pekerja->map(fn ($p) => $p->employee?->nama_employee ?? $p->nama_employee)->values()->all(),
@@ -259,9 +349,19 @@ class WorkOrderController extends Controller
                 ->get(['id', 'nama_department']),
             'tabCounts' => [
                 'all' => $allCount,
+                'mine' => $mineCount,
+                'unit' => $unitCount,
+                'onHold' => $onHoldCount,
                 'archive' => $archiveCount,
                 'pendingPostMortem' => $pendingPostMortemCount,
                 'pendingReceipt' => $pendingReceiptCount,
+            ],
+            'allStats' => [
+                'total' => $allCount,
+                'completed' => $archiveCount,
+                'inProgress' => $inProgressGlobalCount,
+                'onHold' => $onHoldCount,
+                'pending' => $pendingGlobalCount,
             ],
             'archiveStats' => [
                 'totalClosed' => $archiveCount,
@@ -277,6 +377,10 @@ class WorkOrderController extends Controller
      */
     private function deadlineState(WorkOrder $workOrder): array
     {
+        if ($workOrder->status === WorkOrderStatus::OnHold) {
+            return ['on_track', 'SLA dijeda (Tertunda)'];
+        }
+
         if ($workOrder->deadline_date === null) {
             return ['on_track', 'Sesuai jadwal'];
         }
@@ -526,11 +630,19 @@ class WorkOrderController extends Controller
 
     public function submit(Request $request): RedirectResponse
     {
-        Gate::authorize('work-order.submit');
+        $user = $request->user();
 
         $workOrder = WorkOrder::query()
             ->where('id', $request->route('workOrder'))
             ->firstOrFail();
+
+        $isAssignee = $user?->employee_id !== null
+            && in_array((string) $user->employee_id, $workOrder->assigned_employees ?? [], true);
+
+        abort_unless(
+            $user !== null && ($user->can('work-order.submit') || $isAssignee || $user->isSuperAdmin()),
+            403,
+        );
 
         $validated = $request->validate([
             'result_notes' => ['required', 'string', 'max:2000'],
@@ -552,7 +664,12 @@ class WorkOrderController extends Controller
         $workOrder->refresh();
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->route(
+                $request->boolean('from_my') ? 'work-orders.my' : 'work-orders.show',
+                $request->boolean('from_my')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $workOrder],
+            )
             ->with('success', 'Hasil WO '.$workOrder->nomor_wo.' diserahkan — menunggu verifikasi.');
     }
 
@@ -827,9 +944,14 @@ class WorkOrderController extends Controller
     {
         $user = $request->user();
 
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'category' => ['nullable', 'in:normal,accident,owner'],
+        ]);
+
         $allPending = WorkOrder::query()
             ->with([
-                'requester:id,name',
+                'requester:id,name,employee_id',
                 'tenant:id,code,name',
                 'targetTenant:id,code,name',
                 'targetDepartment:id,nama_department',
@@ -840,34 +962,61 @@ class WorkOrderController extends Controller
             ->orderByDesc('created_at')
             ->get()
             ->filter(fn (WorkOrder $workOrder): bool => $this->requestService->canDecide($user, $workOrder))
+            ->values()
+            ->map(function (WorkOrder $workOrder): array {
+                $dupes = $this->requestService
+                    ->duplicateCandidates($workOrder, 3)
+                    ->pluck('nomor_wo')
+                    ->all();
+
+                return [
+                    'id' => $workOrder->getKey(),
+                    'nomor_wo' => $workOrder->nomor_wo,
+                    'title' => $workOrder->title,
+                    'description' => $workOrder->description,
+                    'location' => $workOrder->location,
+                    'category' => $workOrder->category->value,
+                    'requester_name' => $workOrder->requester?->name,
+                    'target_department' => $workOrder->targetDepartment?->nama_department,
+                    'target_division' => $workOrder->targetDivision?->nama_division,
+                    'target_unit_label' => $workOrder->targetUnitLabel(),
+                    'target_tenant_code' => $workOrder->targetTenant?->code,
+                    'target_tenant_name' => $workOrder->targetTenant?->name,
+                    'is_cross_branch' => $workOrder->isCrossBranch(),
+                    'work_type_label' => $workOrder->resolvedWorkTypeLabel(),
+                    'attachments_count' => count($workOrder->attachments ?? []),
+                    'created_at' => $workOrder->created_at->toIso8601String(),
+                    'duplicate_numbers' => $dupes,
+                ];
+            });
+
+        $summary = [
+            'total' => $allPending->count(),
+            'urgent' => $allPending->whereIn('category', ['accident', 'owner'])->count(),
+            'crossBranch' => $allPending->where('is_cross_branch', true)->count(),
+            'withDuplicates' => $allPending->filter(fn (array $item): bool => count($item['duplicate_numbers']) > 0)->count(),
+        ];
+
+        $searchTerm = strtolower(trim((string) ($validated['search'] ?? '')));
+        $categoryFilter = $validated['category'] ?? null;
+
+        $filtered = $allPending
+            ->when($categoryFilter !== null, fn ($col) => $col->where('category', $categoryFilter))
+            ->when($searchTerm !== '', fn ($col) => $col->filter(function (array $item) use ($searchTerm): bool {
+                return str_contains(strtolower((string) $item['nomor_wo']), $searchTerm)
+                    || str_contains(strtolower((string) $item['title']), $searchTerm)
+                    || str_contains(strtolower((string) ($item['requester_name'] ?? '')), $searchTerm)
+                    || str_contains(strtolower((string) ($item['target_unit_label'] ?? '')), $searchTerm);
+            }))
             ->values();
 
         $page = max(1, (int) $request->integer('page', 1));
         $perPage = 12;
-        $sliced = $allPending->forPage($page, $perPage)->values()->map(fn (WorkOrder $workOrder): array => [
-            'id' => $workOrder->getKey(),
-            'nomor_wo' => $workOrder->nomor_wo,
-            'title' => $workOrder->title,
-            'description' => $workOrder->description,
-            'category' => $workOrder->category->value,
-            'requester_name' => $workOrder->requester?->name,
-            'target_department' => $workOrder->targetDepartment?->nama_department,
-            'target_division' => $workOrder->targetDivision?->nama_division,
-            'target_unit_label' => $workOrder->targetUnitLabel(),
-            'target_tenant_code' => $workOrder->targetTenant?->code,
-            'target_tenant_name' => $workOrder->targetTenant?->name,
-            'is_cross_branch' => $workOrder->isCrossBranch(),
-            'work_type_label' => $workOrder->resolvedWorkTypeLabel(),
-            'created_at' => $workOrder->created_at->toIso8601String(),
-            'duplicate_numbers' => $this->requestService
-                ->duplicateCandidates($workOrder, 3)
-                ->pluck('nomor_wo')
-                ->all(),
-        ]);
+        $sliced = $filtered->forPage($page, $perPage)->values();
 
         $requests = new LengthAwarePaginator(
             $sliced,
-            $allPending->count(),
+            $filtered->count(),
             $perPage,
             $page,
             [
@@ -878,6 +1027,11 @@ class WorkOrderController extends Controller
 
         return Inertia::render('work-orders/approvals', [
             'requests' => $requests,
+            'summary' => $summary,
+            'filters' => [
+                'search' => $validated['search'] ?? '',
+                'category' => $categoryFilter,
+            ],
         ]);
     }
 
@@ -886,28 +1040,68 @@ class WorkOrderController extends Controller
         $user = $request->user();
         $employeeId = (string) ($user->employee_id ?? '');
 
-        $workOrders = WorkOrder::query()
-            ->with([
-                'requester:id,name',
-                'tenant:id,code,name',
-                'targetTenant:id,code,name',
-                'targetDepartment:id,nama_department',
-                'targetDivision:id,nama_division',
-                'workType:id,code,name,is_other',
-            ])
+        $validated = $request->validate([
+            'search' => ['nullable', 'string', 'max:255'],
+            'status' => ['nullable', 'in:all,new,in_progress,on_hold,revision'],
+        ]);
+
+        $statusFilter = $validated['status'] ?? 'all';
+        $search = trim((string) ($validated['search'] ?? ''));
+
+        $baseAssigned = WorkOrder::query()
             ->whereIn('status', [
                 WorkOrderStatus::Assigned->value,
                 WorkOrderStatus::InProgress->value,
+                WorkOrderStatus::OnHold->value,
                 WorkOrderStatus::Revision->value,
             ]);
 
         if ($employeeId === '') {
-            $workOrders->whereRaw('1 = 0');
+            $baseAssigned->whereRaw('1 = 0');
         } else {
-            $workOrders->whereJsonContains('assigned_employees', $employeeId);
+            $baseAssigned->whereJsonContains('assigned_employees', $employeeId);
         }
 
-        $workOrders = $workOrders
+        $allAssignedMeta = (clone $baseAssigned)->get(['id', 'status', 'deadline_date']);
+        $today = Carbon::today();
+        $summary = [
+            'total' => $allAssignedMeta->count(),
+            'assigned' => $allAssignedMeta->where('status', WorkOrderStatus::Assigned)->count(),
+            'inProgress' => $allAssignedMeta->where('status', WorkOrderStatus::InProgress)->count(),
+            'onHold' => $allAssignedMeta->where('status', WorkOrderStatus::OnHold)->count(),
+            'revision' => $allAssignedMeta->where('status', WorkOrderStatus::Revision)->count(),
+            'dueSoonOrLate' => $allAssignedMeta->filter(fn (WorkOrder $wo): bool => $wo->status !== WorkOrderStatus::OnHold
+                && $wo->deadline_date !== null
+                && $wo->deadline_date->lte($today->copy()->addDay()))->count(),
+        ];
+
+        $workOrdersQuery = (clone $baseAssigned)->with([
+            'requester:id,name',
+            'tenant:id,code,name',
+            'targetTenant:id,code,name',
+            'targetDepartment:id,nama_department',
+            'targetDivision:id,nama_division',
+            'workType:id,code,name,is_other',
+            'activeHold:id,work_order_id,category,reason,eta_date,started_at',
+        ]);
+
+        match ($statusFilter) {
+            'new' => $workOrdersQuery->where('status', WorkOrderStatus::Assigned->value),
+            'in_progress' => $workOrdersQuery->where('status', WorkOrderStatus::InProgress->value),
+            'on_hold' => $workOrdersQuery->where('status', WorkOrderStatus::OnHold->value),
+            'revision' => $workOrdersQuery->where('status', WorkOrderStatus::Revision->value),
+            default => null,
+        };
+
+        if ($search !== '') {
+            $workOrdersQuery->where(function (Builder $q) use ($search): void {
+                $q->where('nomor_wo', 'like', "%{$search}%")
+                    ->orWhere('title', 'like', "%{$search}%")
+                    ->orWhere('location', 'like', "%{$search}%");
+            });
+        }
+
+        $workOrders = $workOrdersQuery
             ->orderBy('deadline_date')
             ->orderByDesc('created_at')
             ->paginate(12)
@@ -939,6 +1133,8 @@ class WorkOrderController extends Controller
 
             return [
                 'id' => $workOrder->getKey(),
+                'tenant_id' => $workOrder->tenant_id,
+                'target_tenant_id' => $workOrder->target_tenant_id,
                 'nomor_wo' => $workOrder->nomor_wo,
                 'title' => $workOrder->title,
                 'description' => $workOrder->description,
@@ -957,6 +1153,12 @@ class WorkOrderController extends Controller
                 'work_type_label' => $workOrder->resolvedWorkTypeLabel(),
                 'assigner_name' => $assigners->get($workOrder->getKey()),
                 'attachments_count' => count($workOrder->attachments ?? []),
+                'progress_percent' => (int) ($workOrder->progress_percent ?? 0),
+                'active_hold' => $workOrder->activeHold === null ? null : [
+                    'category_label' => $workOrder->activeHold->category->label(),
+                    'reason' => $workOrder->activeHold->reason,
+                    'eta_date' => $workOrder->activeHold->eta_date?->toDateString(),
+                ],
                 'time_log' => $timeLog === null ? null : [
                     'state' => $timeLog->timerState(),
                     'elapsed_seconds' => $timeLog->elapsedSeconds(),
@@ -964,8 +1166,38 @@ class WorkOrderController extends Controller
             ];
         });
 
+        $activeTenantId = tenant()?->getTenantKey();
+        $purchasingDepartments = $activeTenantId === null
+            ? []
+            : Department::withoutGlobalScope('tenant')
+                ->where('tenant_id', $activeTenantId)
+                ->where('is_active', true)
+                ->orderBy('nama_department')
+                ->get(['id', 'kode_department', 'nama_department'])
+                ->map(function (Department $dept): array {
+                    $hay = strtolower($dept->nama_department.' '.$dept->kode_department);
+
+                    return [
+                        'id' => $dept->getKey(),
+                        'nama_department' => $dept->nama_department,
+                        'is_purchasing' => str_contains($hay, 'purchasing')
+                            || str_contains($hay, 'procurement')
+                            || str_contains($hay, 'pengadaan'),
+                    ];
+                })
+                ->sortByDesc('is_purchasing')
+                ->values()
+                ->all();
+
         return Inertia::render('work-orders/my', [
             'assignments' => $assignments,
+            'summary' => $summary,
+            'filters' => [
+                'search' => $search,
+                'status' => $statusFilter,
+            ],
+            'purchasing_departments' => $purchasingDepartments,
+            'targetBranches' => $employeeId !== '' ? $this->requestService->targetBranchesPayload() : [],
         ]);
     }
 
@@ -998,6 +1230,14 @@ class WorkOrderController extends Controller
             'mergedInto.targetDivision:id,nama_division',
             'mergedRequests.requester:id,name',
             'mergedBy:id,name',
+            'workLogs.employee:id,nama_employee,nik_employee,photo_url',
+            'workLogs.user:id,name',
+            'holds.createdBy:id,name',
+            'holds.resolvedBy:id,name',
+            'holds.notifiedDepartment:id,nama_department',
+            'holds.blockingWorkOrder.targetTenant:id,code,name',
+            'holds.blockingWorkOrder.targetDepartment:id,nama_department',
+            'holds.blockingWorkOrder.targetDivision:id,nama_division',
         ]);
 
         $requesterDepartmentName = $workOrderModel->requester
@@ -1128,6 +1368,7 @@ class WorkOrderController extends Controller
         $executionStage = in_array($workOrderModel->status, [
             WorkOrderStatus::Assigned,
             WorkOrderStatus::InProgress,
+            WorkOrderStatus::Revision,
         ], true);
 
         $canAcceptTime = $isAssignee && $executionStage
@@ -1181,6 +1422,117 @@ class WorkOrderController extends Controller
             && $workData->finalized_at === null
             && $user->can('work-order.finalize');
 
+        $canActTarget = $user !== null && $this->canActOnTarget($user, $workOrderModel);
+        $activeHoldModel = $workOrderModel->holds->first(fn (WorkOrderHold $hold): bool => $hold->isActive());
+        $notifiedDeptHandler = $user !== null
+            && $activeHoldModel?->notified_department_id !== null
+            && $this->requestService->handledUnitIds($user)['departments']->contains($activeHoldModel->notified_department_id);
+
+        $canLogWork = $user !== null
+            && $executionStage
+            && ($isAssignee || $canActTarget || $user->isSuperAdmin());
+
+        $canPlaceHold = $user !== null
+            && $executionStage
+            && ($isAssignee || $canActTarget || $user->isSuperAdmin());
+
+        $canResumeHold = $user !== null
+            && $workOrderModel->status === WorkOrderStatus::OnHold
+            && ($isAssignee || $canActTarget || $notifiedDeptHandler || $user->isSuperAdmin());
+
+        $canManageTeam = $user !== null
+            && ($canHandleTarget || $user->can('work-order.assign') || $user->isSuperAdmin())
+            && $canActTarget
+            && in_array($workOrderModel->status, [
+                WorkOrderStatus::HodApproved,
+                WorkOrderStatus::Scheduled,
+                WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::OnHold,
+                WorkOrderStatus::Revision,
+            ], true);
+
+        $canSubmitResult = $user !== null
+            && ($user->can('work-order.submit') || $isAssignee || $user->isSuperAdmin());
+
+        $purchasingDepartments = Department::withoutGlobalScope('tenant')
+            ->where('tenant_id', $targetTenantId)
+            ->where('is_active', true)
+            ->orderBy('nama_department')
+            ->get(['id', 'kode_department', 'nama_department'])
+            ->map(function (Department $dept): array {
+                $hay = strtolower($dept->nama_department.' '.$dept->kode_department);
+                $isPurchasing = str_contains($hay, 'purchasing')
+                    || str_contains($hay, 'procurement')
+                    || str_contains($hay, 'pengadaan');
+
+                return [
+                    'id' => $dept->getKey(),
+                    'nama_department' => $dept->nama_department,
+                    'is_purchasing' => $isPurchasing,
+                ];
+            })
+            ->sortByDesc('is_purchasing')
+            ->values()
+            ->all();
+
+        $workLogsPayload = $workOrderModel->workLogs->map(fn (WorkOrderWorkLog $log): array => [
+            'id' => $log->getKey(),
+            'employee_id' => $log->employee_id,
+            'employee_name' => $log->employee?->nama_employee ?? $log->user?->name ?? 'Pelaksana',
+            'photo_url' => $log->employee?->photo_url,
+            'work_date' => $log->work_date?->toDateString(),
+            'shift_label' => $log->shift_label,
+            'entry_type' => $log->entry_type,
+            'started_at' => $log->started_at?->toIso8601String(),
+            'ended_at' => $log->ended_at?->toIso8601String(),
+            'duration_minutes' => (int) $log->duration_minutes,
+            'progress_percent' => $log->progress_percent,
+            'summary' => $log->summary,
+            'handover_notes' => $log->handover_notes,
+            'photos' => $log->photos ?? [],
+            'created_at' => $log->created_at?->toIso8601String(),
+        ])->values()->all();
+
+        $mapHold = static function (WorkOrderHold $hold): array {
+            $blocker = $hold->blockingWorkOrder;
+
+            return [
+                'id' => $hold->getKey(),
+                'category' => $hold->category->value,
+                'category_label' => $hold->category->label(),
+                'reason' => $hold->reason,
+                'material_name' => $hold->material_name,
+                'material_qty' => $hold->material_qty,
+                'pr_po_number' => $hold->pr_po_number,
+                'vendor_name' => $hold->vendor_name,
+                'notified_department_name' => $hold->notifiedDepartment?->nama_department,
+                'blocking_work_order' => $blocker === null ? null : [
+                    'id' => $blocker->getKey(),
+                    'nomor_wo' => $blocker->nomor_wo,
+                    'title' => $blocker->title,
+                    'status' => $blocker->status->value,
+                    'target_unit_label' => $blocker->targetUnitLabel(),
+                    'target_tenant_name' => $blocker->targetTenant?->name,
+                ],
+                'eta_date' => $hold->eta_date?->toDateString(),
+                'started_at' => $hold->started_at?->toIso8601String(),
+                'resolved_at' => $hold->resolved_at?->toIso8601String(),
+                'duration_minutes' => (int) $hold->duration_minutes,
+                'sla_business_days_shifted' => (int) $hold->sla_business_days_shifted,
+                'resolution_notes' => $hold->resolution_notes,
+                'created_by_name' => $hold->createdBy?->name,
+                'resolved_by_name' => $hold->resolvedBy?->name,
+            ];
+        };
+
+        $totalLoggedMinutes = (int) $workOrderModel->workLogs->sum('duration_minutes');
+        $uniqueWorkerCount = $workOrderModel->workLogs
+            ->map(fn (WorkOrderWorkLog $log): string => (string) ($log->employee_id ?? $log->user_id ?? ''))
+            ->filter()
+            ->unique()
+            ->count();
+
         return Inertia::render('work-orders/show', [
             'workOrder' => $workOrderModel,
             'requester_department_name' => $requesterDepartmentName,
@@ -1219,6 +1571,9 @@ class WorkOrderController extends Controller
                 'tgl_mulai_aktual' => $workData->tgl_mulai_aktual?->toDateString(),
                 'tgl_selesai_aktual' => $workData->tgl_selesai_aktual?->toDateString(),
                 'jam_pengerjaan' => $workData->jam_pengerjaan !== null ? (string) $workData->jam_pengerjaan : null,
+                'active_man_hours' => $workData->active_man_hours !== null ? (string) $workData->active_man_hours : null,
+                'on_hold_hours' => $workData->on_hold_hours !== null ? (string) $workData->on_hold_hours : null,
+                'net_lead_hours' => $workData->net_lead_hours !== null ? (string) $workData->net_lead_hours : null,
                 'prediksi_penyebab' => $workData->prediksi_penyebab,
                 'tindakan' => $workData->tindakan,
                 'hasil_kesimpulan' => $workData->hasil_kesimpulan,
@@ -1266,7 +1621,7 @@ class WorkOrderController extends Controller
                 ->all(),
             'related_work_orders' => $this->buildRelatedWorkOrders($workOrderModel),
             'departments' => $departments,
-            'targetBranches' => ($canEditRequest || $canDecideRequest || $canHandleTarget)
+            'targetBranches' => ($canEditRequest || $canDecideRequest || $canHandleTarget || $canPlaceHold)
                 ? $this->requestService->targetBranchesPayload()
                 : [],
             'workTypes' => $canEditRequest ? $this->requestService->activeWorkTypesPayload() : [],
@@ -1276,6 +1631,27 @@ class WorkOrderController extends Controller
             'can_start_time' => $canStartTime,
             'can_pause_time' => $canPauseTime,
             'can_resume_time' => $canResumeTime,
+            'can_log_work' => $canLogWork,
+            'can_place_hold' => $canPlaceHold,
+            'can_resume_hold' => $canResumeHold,
+            'can_manage_team' => $canManageTeam,
+            'can_submit_result' => $canSubmitResult,
+            'work_logs' => $workLogsPayload,
+            'active_hold' => $activeHoldModel === null ? null : $mapHold($activeHoldModel),
+            'hold_history' => $workOrderModel->holds
+                ->reject(fn (WorkOrderHold $hold): bool => $hold->isActive())
+                ->map($mapHold)
+                ->values()
+                ->all(),
+            'execution_summary' => [
+                'progress_percent' => (int) ($workOrderModel->progress_percent ?? 0),
+                'total_logged_minutes' => $totalLoggedMinutes,
+                'total_sessions' => count($workLogsPayload),
+                'unique_workers' => $uniqueWorkerCount,
+                'total_hold_minutes' => (int) ($workOrderModel->total_hold_minutes ?? 0),
+            ],
+            'purchasing_departments' => $purchasingDepartments,
+            'hold_categories' => WorkOrderHoldCategory::options(),
             'source_daily_work' => $workOrderModel->sourceDailyWork === null ? null : [
                 'id' => $workOrderModel->sourceDailyWork->getKey(),
                 'title' => $workOrderModel->sourceDailyWork->title,

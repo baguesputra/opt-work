@@ -53,7 +53,12 @@ class WorkPlanningController extends Controller
         $this->workPlanningService->decideExtend($request->user(), $planning, true, $validated['notes'] ?? null);
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $planning->workOrder])
+            ->route(
+                $request->boolean('from_inbox') ? 'work-orders.extend-approvals' : 'work-orders.show',
+                $request->boolean('from_inbox')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $planning->workOrder],
+            )
             ->with('success', 'Extend jadwal disetujui — jadwal WO diperbarui.');
     }
 
@@ -73,7 +78,12 @@ class WorkPlanningController extends Controller
         $this->workPlanningService->decideExtend($request->user(), $planning, false, $validated['notes'] ?? null);
 
         return redirect()
-            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $planning->workOrder])
+            ->route(
+                $request->boolean('from_inbox') ? 'work-orders.extend-approvals' : 'work-orders.show',
+                $request->boolean('from_inbox')
+                    ? ['tenant' => tenant()?->code]
+                    : ['tenant' => tenant()?->code, 'workOrder' => $planning->workOrder],
+            )
             ->with('success', 'Extend jadwal ditolak — jadwal WO tidak berubah.');
     }
 

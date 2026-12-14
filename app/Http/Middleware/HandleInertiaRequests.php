@@ -325,6 +325,9 @@ class HandleInertiaRequests extends Middleware
             'work_order.cancelled' => 'Work Order Dibatalkan',
             'work_order.consolidated' => 'Permintaan WO Dikonsolidasikan',
             'work_order.rerouted' => 'Work Order Dialihkan',
+            'work_order.placed_on_hold' => 'Work Order Tertunda (Kendala)',
+            'work_order.resumed_from_hold' => 'Work Order Dilanjutkan',
+            'work_order.prerequisite_completed' => 'WO Prasyarat Selesai',
             'work_order.escalated' => 'Eskalasi Deadline WO',
             'work_order.request_submitted' => 'Pengajuan Approval WO',
             'work_order.request_approved' => 'Approval WO Disetujui',
@@ -388,8 +391,12 @@ class HandleInertiaRequests extends Middleware
             return [
                 'openWorkOrders' => 0,
                 'pendingApprovals' => 0,
+                'canApproveRequests' => false,
                 'pendingExtends' => 0,
                 'pendingDailyVerifications' => 0,
+                'myAssignments' => 0,
+                'pendingUnitActions' => 0,
+                'hasUnitInbox' => false,
             ];
         }
 
@@ -407,12 +414,67 @@ class HandleInertiaRequests extends Middleware
                     WorkOrderStatus::Cancelled->value,
                 ]);
 
+            $handled = $requestService->handledUnitIds($user);
+
             if (! $hasOversight) {
-                $handled = $requestService->handledUnitIds($user);
                 $woQuery->visibleFor($user, $handled['departments'], $handled['divisions'], $approvableWoIds);
             }
 
             $openWorkOrders = $woQuery->count();
+
+            $employeeId = (string) ($user->employee_id ?? '');
+            $myAssignmentsCount = $employeeId === ''
+                ? 0
+                : WorkOrder::query()
+                    ->whereIn('status', [
+                        WorkOrderStatus::Assigned->value,
+                        WorkOrderStatus::InProgress->value,
+                        WorkOrderStatus::OnHold->value,
+                        WorkOrderStatus::Revision->value,
+                    ])
+                    ->whereJsonContains('assigned_employees', $employeeId)
+                    ->count();
+
+            $hasUnitInbox = $hasOversight
+                || $handled['departments']->isNotEmpty()
+                || $handled['divisions']->isNotEmpty();
+
+            $canVerify = $user->can('work-order.verify') || $user->isSuperAdmin();
+            $pendingUnitActions = 0;
+
+            if ($hasUnitInbox) {
+                $pendingUnitActions = WorkOrder::query()
+                    ->whereIn('status', [
+                        WorkOrderStatus::WaitingHod->value,
+                        WorkOrderStatus::PendingVerify->value,
+                    ])
+                    ->get([
+                        'id',
+                        'tenant_id',
+                        'target_tenant_id',
+                        'target_department_id',
+                        'target_division_id',
+                        'released_at',
+                        'requester_user_id',
+                        'status',
+                    ])
+                    ->filter(function (WorkOrder $wo) use ($user, $requestService, $canVerify): bool {
+                        if ($wo->status === WorkOrderStatus::WaitingHod) {
+                            return $requestService->isTargetHandler($user, $wo);
+                        }
+
+                        if ($wo->status === WorkOrderStatus::PendingVerify) {
+                            return $canVerify && (
+                                $user->isSuperAdmin()
+                                || $user->hasAnyRole(['admin_tenant', 'general_manager', 'deputy_general_manager'])
+                                || $requestService->isTargetHandler($user, $wo)
+                            );
+                        }
+
+                        return false;
+                    })
+                    ->count();
+            }
 
             $canApproveRequests = $user->can('work-order.approve-request')
                 || $user->isSuperAdmin()
@@ -448,6 +510,9 @@ class HandleInertiaRequests extends Middleware
                 'canApproveRequests' => $canApproveRequests,
                 'pendingExtends' => $pendingExtends,
                 'pendingDailyVerifications' => $pendingDailyVerifications,
+                'myAssignments' => $myAssignmentsCount,
+                'pendingUnitActions' => $pendingUnitActions,
+                'hasUnitInbox' => $hasUnitInbox,
             ];
         } catch (\Throwable $e) {
             Log::warning('HandleInertiaRequests::resolveNavCounts: '.$e->getMessage());
@@ -458,6 +523,9 @@ class HandleInertiaRequests extends Middleware
                 'canApproveRequests' => false,
                 'pendingExtends' => 0,
                 'pendingDailyVerifications' => 0,
+                'myAssignments' => 0,
+                'pendingUnitActions' => 0,
+                'hasUnitInbox' => false,
             ];
         }
     }

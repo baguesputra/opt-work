@@ -481,6 +481,8 @@ class WorkOrderRequestService
         }
 
         $requester = $workOrder->relationLoaded('requester')
+            && $workOrder->requester !== null
+            && array_key_exists('employee_id', $workOrder->requester->getAttributes())
             ? $workOrder->requester
             : User::query()->find($workOrder->requester_user_id);
 
