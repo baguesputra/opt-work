@@ -1037,8 +1037,8 @@ export default function WorkOrders({
                                                 Selesai &amp; Durasi
                                             </TableHead>
                                             <TableHead>Post-Mortem</TableHead>
-                                            <TableHead className="pr-5 text-right">
-                                                Aksi
+                                            <TableHead className="w-8 pr-4 text-right">
+                                                <span className="sr-only">Detail</span>
                                             </TableHead>
                                         </TableRow>
                                     </TableHeader>
@@ -1053,7 +1053,10 @@ export default function WorkOrders({
                                             const detailUrl = `${show({ tenant, workOrder: wo.id }).url}#post-mortem`;
 
                                             return (
-                                                <TableRow key={wo.id}>
+                                                <TableRow
+                                                    key={wo.id}
+                                                    href={detailUrl}
+                                                >
                                                     <TableCell className="pl-5 whitespace-nowrap">
                                                         <Link
                                                             href={detailUrl}
@@ -1149,27 +1152,27 @@ export default function WorkOrders({
                                                         </span>
                                                     </TableCell>
 
-                                                    <TableCell className="pr-5 text-right whitespace-nowrap">
-                                                        <Button
-                                                            asChild
-                                                            variant={
-                                                                !isFinalized &&
-                                                                canFinalize
-                                                                    ? 'default'
-                                                                    : 'outline'
-                                                            }
-                                                            size="sm"
-                                                            className="h-7.5 px-2.5 text-xs"
-                                                        >
-                                                            <Link
-                                                                href={detailUrl}
+                                                    <TableCell className="pr-4 text-right whitespace-nowrap">
+                                                        {!isFinalized &&
+                                                        canFinalize ? (
+                                                            <Button
+                                                                asChild
+                                                                variant="default"
+                                                                size="sm"
+                                                                className="h-7 px-2.5 text-xs"
                                                             >
-                                                                {!isFinalized &&
-                                                                canFinalize
-                                                                    ? 'Isi Post-Mortem'
-                                                                    : 'Lihat Arsip'}
-                                                            </Link>
-                                                        </Button>
+                                                                <Link
+                                                                    href={detailUrl}
+                                                                >
+                                                                    Isi Post-Mortem
+                                                                </Link>
+                                                            </Button>
+                                                        ) : (
+                                                            <ChevronRight
+                                                                aria-hidden="true"
+                                                                className="ml-auto size-4 text-ink-subtle/60 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-brand"
+                                                            />
+                                                        )}
                                                     </TableCell>
                                                 </TableRow>
                                             );
@@ -1194,8 +1197,8 @@ export default function WorkOrders({
                                             <TableHead>
                                                 Tenggat / SLA
                                             </TableHead>
-                                            <TableHead className="pr-5 text-right">
-                                                Aksi
+                                            <TableHead className="w-8 pr-4 text-right">
+                                                <span className="sr-only">Detail</span>
                                             </TableHead>
                                         </TableRow>
                                     </TableHeader>
@@ -1206,16 +1209,19 @@ export default function WorkOrders({
                                                     'overdue' ||
                                                 wo.deadline_state ===
                                                     'escalated';
+                                            const detailUrl = show({
+                                                tenant,
+                                                workOrder: wo.id,
+                                            }).url;
 
                                             return (
-                                                <TableRow key={wo.id}>
+                                                <TableRow
+                                                    key={wo.id}
+                                                    href={detailUrl}
+                                                >
                                                     <TableCell className="pl-5 whitespace-nowrap">
                                                         <Link
-                                                            href={show({
-                                                                tenant,
-                                                                workOrder:
-                                                                    wo.id,
-                                                            })}
+                                                            href={detailUrl}
                                                             className="font-mono text-xs font-semibold text-brand-deep hover:text-brand hover:underline dark:text-brand-strong"
                                                         >
                                                             {wo.nomor_wo}
@@ -1230,13 +1236,9 @@ export default function WorkOrders({
                                                         />
                                                     </TableCell>
 
-                                                    <TableCell className="max-w-[300px]">
+                                                    <TableCell className="max-w-[380px]">
                                                         <Link
-                                                            href={show({
-                                                                tenant,
-                                                                workOrder:
-                                                                    wo.id,
-                                                            })}
+                                                            href={detailUrl}
                                                             className="block truncate font-semibold text-ink hover:text-brand"
                                                             title={wo.title}
                                                         >
@@ -1247,7 +1249,7 @@ export default function WorkOrders({
                                                         </p>
                                                     </TableCell>
 
-                                                    <TableCell className="max-w-[215px]">
+                                                    <TableCell className="max-w-[240px]">
                                                         <div className="flex items-center gap-1.5">
                                                             <p className="truncate text-xs font-medium text-ink">
                                                                 {wo.target_unit_label ??
@@ -1335,23 +1337,11 @@ export default function WorkOrders({
                                                         </div>
                                                     </TableCell>
 
-                                                    <TableCell className="pr-5 text-right whitespace-nowrap">
-                                                        <Button
-                                                            asChild
-                                                            variant="outline"
-                                                            size="sm"
-                                                            className="h-7.5 px-2.5 text-xs"
-                                                        >
-                                                            <Link
-                                                                href={show({
-                                                                    tenant,
-                                                                    workOrder:
-                                                                        wo.id,
-                                                                })}
-                                                            >
-                                                                Detail
-                                                            </Link>
-                                                        </Button>
+                                                    <TableCell className="w-8 pr-4 text-right whitespace-nowrap">
+                                                        <ChevronRight
+                                                            aria-hidden="true"
+                                                            className="ml-auto size-4 text-ink-subtle/60 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-brand"
+                                                        />
                                                     </TableCell>
                                                 </TableRow>
                                             );

@@ -1,6 +1,41 @@
+import { router } from '@inertiajs/react';
 import * as React from 'react';
 
 import { cn } from '@/lib/utils';
+
+const INTERACTIVE_ROW_TARGET =
+    'a, button, input, select, textarea, [role="button"], [role="menuitem"], [data-row-ignore]';
+
+function handleTableRowClick(
+    event: React.MouseEvent<HTMLTableRowElement>,
+    href: string,
+): void {
+    if (event.defaultPrevented) {
+        return;
+    }
+
+    const selection = window.getSelection?.()?.toString() ?? '';
+    if (selection.length > 0) {
+        return;
+    }
+
+    const target = event.target as HTMLElement | null;
+    if (target?.closest(INTERACTIVE_ROW_TARGET)) {
+        return;
+    }
+
+    if (
+        event.metaKey ||
+        event.ctrlKey ||
+        event.shiftKey ||
+        event.button === 1
+    ) {
+        window.open(href, '_blank', 'noopener,noreferrer');
+        return;
+    }
+
+    router.visit(href);
+}
 
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
     return (
@@ -53,12 +88,28 @@ function TableFooter({ className, ...props }: React.ComponentProps<'tfoot'>) {
     );
 }
 
-function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
+function TableRow({
+    className,
+    href,
+    onClick,
+    ...props
+}: React.ComponentProps<'tr'> & { href?: string }) {
     return (
         <tr
             data-slot="table-row"
+            onClick={
+                href || onClick
+                    ? (event) => {
+                          onClick?.(event);
+                          if (href) {
+                              handleTableRowClick(event, href);
+                          }
+                      }
+                    : undefined
+            }
             className={cn(
                 'border-b border-border/75 transition-colors duration-100 hover:bg-surface-raised/85 data-[state=selected]:bg-brand-soft/60',
+                href && 'group/row cursor-pointer',
                 className,
             )}
             {...props}
@@ -114,4 +165,5 @@ export {
     TableRow,
     TableCell,
     TableCaption,
+    handleTableRowClick,
 };

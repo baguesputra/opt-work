@@ -445,6 +445,7 @@ export default function Departments(props: PageProps) {
                                     <col className="w-[15rem]" />
                                     <col />
                                     <col className="w-[8rem]" />
+                                    <col className="w-9" />
                                 </colgroup>
                                 <TableHeader>
                                     <TableRow>
@@ -457,8 +458,11 @@ export default function Departments(props: PageProps) {
                                         <TableHead scope="col">
                                             Divisi
                                         </TableHead>
-                                        <TableHead scope="col" className="pr-5 text-right">
+                                        <TableHead scope="col" className="pr-2 text-right">
                                             Karyawan
+                                        </TableHead>
+                                        <TableHead scope="col" className="w-9 pr-4 text-right">
+                                            <span className="sr-only">Detail</span>
                                         </TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -472,13 +476,18 @@ export default function Departments(props: PageProps) {
                                                 (division) =>
                                                     division.nama_division,
                                             );
+                                        const detailUrl = show({
+                                            tenant,
+                                            department: department.id,
+                                        }).url;
 
                                         return (
                                             <TableRow
                                                 key={department.id}
-                                                className="group/row border-border last:border-0"
+                                                href={detailUrl}
+                                                className="border-border last:border-0"
                                             >
-                                                <TableCell className="relative py-3 pl-5">
+                                                <TableCell className="relative py-2 pl-5">
                                                     <span
                                                         aria-hidden="true"
                                                         className="absolute inset-y-0 left-0 w-0.5 bg-primary opacity-0 transition-opacity duration-150 group-hover/row:opacity-100 group-focus-within/row:opacity-100"
@@ -513,7 +522,7 @@ export default function Departments(props: PageProps) {
                                                     </p>
                                                 </TableCell>
 
-                                                <TableCell className="py-3">
+                                                <TableCell className="py-2">
                                                     <HodCell
                                                         hod={
                                                             department.hod_display
@@ -521,7 +530,7 @@ export default function Departments(props: PageProps) {
                                                     />
                                                 </TableCell>
 
-                                                <TableCell className="py-3">
+                                                <TableCell className="py-2">
                                                     {divisionNames.length >
                                                     0 ? (
                                                         <p
@@ -541,7 +550,7 @@ export default function Departments(props: PageProps) {
                                                     )}
                                                 </TableCell>
 
-                                                <TableCell className="py-3 pr-5">
+                                                <TableCell className="py-2 pr-2">
                                                     <Headcount
                                                         count={
                                                             department.employees_count
@@ -559,6 +568,13 @@ export default function Departments(props: PageProps) {
                                                             },
                                                         )}
                                                         label={`Lihat ${department.employees_count} karyawan di ${name}`}
+                                                    />
+                                                </TableCell>
+
+                                                <TableCell className="w-9 py-2 pr-4 text-right">
+                                                    <ChevronRight
+                                                        aria-hidden="true"
+                                                        className="ml-auto size-4 text-ink-subtle/60 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-brand"
                                                     />
                                                 </TableCell>
                                             </TableRow>

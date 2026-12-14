@@ -1,11 +1,11 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { Building2, GitBranch, Link as LinkIcon, Users, Layers } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ChevronRight, Layers } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Link } from "@inertiajs/react";
 import { Headcount } from "@/components/registry/Headcount";
+import { handleTableRowClick } from "@/components/ui/table";
 import { show } from "@/routes/positions";
 
 interface PositionRowProps {
@@ -42,19 +42,14 @@ export function PositionRow({
     onDelete,
     className,
 }: PositionRowProps) {
-    const { id, nama_position, department, division, optigate_position_id, category = "normal", employees_count = 0, level, level_label, hod_display } = position;
-
-    const categoryConfig = {
-        normal: { label: "Normal", tone: "info" as const, bg: "bg-info-subtle", text: "text-info", dot: "bg-info" },
-        accident: { label: "Urgent · Kecelakaan", tone: "danger" as const, bg: "bg-danger-subtle", text: "text-danger", dot: "bg-danger" },
-        owner: { label: "Urgent · Owner", tone: "warning" as const, bg: "bg-warning-subtle", text: "text-warning", dot: "bg-warning" },
-    }[category];
+    const { id, nama_position, department, division, employees_count = 0, level, level_label } = position;
+    const detailUrl = show({ tenant, position: id }).url;
 
     // HOD/Department cell: avatar + name/email or "Tanpa Department" chip
     const DepartmentCell = () => {
         if (!department) {
             return (
-                <td className="py-3">
+                <td className="py-2">
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning-subtle px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap text-warning-ink">
                         <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
                         Tanpa Department
@@ -64,7 +59,7 @@ export function PositionRow({
         }
 
         return (
-            <td className="py-3">
+            <td className="py-2">
                 <div className="flex min-w-0 items-center gap-2.5">
                     <span className="size-8 shrink-0 rounded-full ring-1 ring-border bg-brand/10 flex items-center justify-center text-brand font-medium text-xs">
                         {department.kode_department.charAt(0)}
@@ -86,14 +81,14 @@ export function PositionRow({
     const DivisiCell = () => {
         if (!division) {
             return (
-                <td className="py-3">
+                <td className="py-2">
                     <span className="text-[12.5px] text-ink-muted">—</span>
                 </td>
             );
         }
 
         return (
-            <td className="py-3">
+            <td className="py-2">
                 <p
                     className="truncate text-[12.5px] leading-relaxed text-ink-muted"
                     title={division.nama_division}
@@ -106,7 +101,7 @@ export function PositionRow({
 
     // Measure cell: count + 64px meter (right-aligned)
     const MeasureCell = () => (
-        <td className="py-3 pr-5">
+        <td className="py-2 pr-2">
             <Headcount
                 count={employees_count}
                 max={maxEmployees}
@@ -120,7 +115,7 @@ export function PositionRow({
 
     // Level cell: show level number and label
     const LevelCell = () => (
-        <td className="py-3 text-center">
+        <td className="py-2 text-center">
             {level !== null && level !== undefined ? (
                 <>
                     <Badge variant="secondary" className="gap-1.5">
@@ -141,7 +136,7 @@ export function PositionRow({
 
     // Primary cell: mono eyebrow (department code + position count) + name link
     const PrimaryCell = () => (
-        <td className="relative py-3 pl-5">
+        <td className="relative py-2 pl-5">
             {/* Brand rail on hover/focus */}
             <span
                 aria-hidden="true"
@@ -158,7 +153,7 @@ export function PositionRow({
             </p>
             <p className="mt-1 truncate text-[15px] leading-tight font-semibold tracking-[-0.01em] group-hover/row:text-brand transition-colors">
                 <Link
-                    href={show({ tenant, position: id })}
+                    href={detailUrl}
                     className={cn(
                         "text-ink transition-colors",
                         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-inset rounded-sm",
@@ -173,9 +168,10 @@ export function PositionRow({
     return (
         <tr
             key={id}
+            onClick={(event) => handleTableRowClick(event, detailUrl)}
             className={cn(
-                "group/row border-border last:border-0 transition-colors",
-                "hover:bg-surface-raised focus-within:bg-surface-raised",
+                "group/row cursor-pointer border-b border-border/75 last:border-0 transition-colors",
+                "hover:bg-surface-raised/85 focus-within:bg-surface-raised/85",
                 className,
             )}
         >
@@ -184,6 +180,12 @@ export function PositionRow({
             {DepartmentCell()}
             {DivisiCell()}
             {MeasureCell()}
+            <td className="w-9 py-2 pr-4 text-right">
+                <ChevronRight
+                    aria-hidden="true"
+                    className="ml-auto size-4 text-ink-subtle/60 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-brand"
+                />
+            </td>
         </tr>
     );
 }

@@ -546,8 +546,10 @@ function EmployeeRow({
     onBanToggle: (employee: Employee) => void;
     canBan: boolean;
 }) {
+    const detailUrl = show({ tenant, employee: employee.id }).url;
+
     return (
-        <TableRow key={employee.id}>
+        <TableRow key={employee.id} href={detailUrl}>
             {visibleColumns.includes("nik") && (
                 <TableCell className="font-mono text-sm">
                     {employee.nik_employee ?? "—"}
@@ -623,19 +625,8 @@ function EmployeeRow({
                     />
                 </TableCell>
             )}
-            <TableCell className="w-28">
+            <TableCell className="w-20 pr-4">
                 <div className="flex items-center justify-end gap-1">
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        asChild
-                        className="h-8 w-8"
-                        aria-label={`Lihat ${employee.nama_employee}`}
-                    >
-                        <Link href={show({ tenant, employee: employee.id })}>
-                            <Eye className="size-4" />
-                        </Link>
-                    </Button>
                     {canBan && (
                         <Button
                             variant="ghost"
@@ -660,6 +651,10 @@ function EmployeeRow({
                             )}
                         </Button>
                     )}
+                    <ChevronRight
+                        aria-hidden="true"
+                        className="size-4 text-ink-subtle/60 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-brand"
+                    />
                 </div>
             </TableCell>
         </TableRow>
@@ -1320,7 +1315,7 @@ export default function Employees({
                                         </span>
                                     </TableHead>
                                 )}
-                                <TableHead className="w-28">
+                                <TableHead className="w-20 pr-4">
                                     <span className="sr-only">Aksi</span>
                                 </TableHead>
                             </TableRow>

@@ -1,5 +1,5 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { GitBranch, LoaderCircle, RefreshCw } from 'lucide-react';
+import { ChevronRight, GitBranch, LoaderCircle, RefreshCw } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { show, sync } from '@/routes/divisions';
 import { EmptyState } from '@/components/enterprise/empty-state';
@@ -155,35 +155,51 @@ export default function Divisions(props: PageProps) {
                                 <TableRow>
                                     <TableHead className="pl-5">Kode</TableHead>
                                     <TableHead>Nama Divisi</TableHead>
-                                    <TableHead className="pr-5">Department Induk</TableHead>
+                                    <TableHead>Department Induk</TableHead>
+                                    <TableHead className="w-9 pr-4 text-right">
+                                        <span className="sr-only">Detail</span>
+                                    </TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {divisions.data.map((division) => (
-                                    <TableRow key={division.id}>
-                                        <TableCell className="pl-5 font-mono text-sm">
-                                            {division.kode_division ?? '…'}
-                                        </TableCell>
-                                        <TableCell className="font-semibold">
-                                            <Link
-                                                href={show({
-                                                    tenant,
-                                                    division: division.id,
-                                                })}
-                                                className="hover:underline"
-                                            >
-                                                {division.nama_division}
-                                            </Link>
-                                        </TableCell>
-                                        <TableCell className="pr-5 text-muted-foreground">
-                                            {division.department
-                                                ?.nama_department ??
-                                                (division.is_direct
-                                                    ? 'Direct (GM)'
-                                                    : 'Belum dipetakan')}
-                                        </TableCell>
-                                    </TableRow>
-                                ))}
+                                {divisions.data.map((division) => {
+                                    const detailUrl = show({
+                                        tenant,
+                                        division: division.id,
+                                    }).url;
+
+                                    return (
+                                        <TableRow
+                                            key={division.id}
+                                            href={detailUrl}
+                                        >
+                                            <TableCell className="pl-5 font-mono text-sm">
+                                                {division.kode_division ?? '…'}
+                                            </TableCell>
+                                            <TableCell className="font-semibold">
+                                                <Link
+                                                    href={detailUrl}
+                                                    className="group-hover/row:text-brand hover:underline"
+                                                >
+                                                    {division.nama_division}
+                                                </Link>
+                                            </TableCell>
+                                            <TableCell className="text-muted-foreground">
+                                                {division.department
+                                                    ?.nama_department ??
+                                                    (division.is_direct
+                                                        ? 'Direct (GM)'
+                                                        : 'Belum dipetakan')}
+                                            </TableCell>
+                                            <TableCell className="w-9 pr-4 text-right">
+                                                <ChevronRight
+                                                    aria-hidden="true"
+                                                    className="ml-auto size-4 text-ink-subtle/60 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-brand"
+                                                />
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })}
                             </TableBody>
                         </Table>
                     )}

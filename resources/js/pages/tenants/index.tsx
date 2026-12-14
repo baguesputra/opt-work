@@ -2,8 +2,8 @@ import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     ArrowLeft,
     ArrowRight,
-    ArrowUpRight,
     Building2,
+    ChevronRight,
     LoaderCircle,
     RefreshCw,
     Search,
@@ -315,8 +315,8 @@ export default function Tenants({ tenants, filters, errors }: PageProps) {
                                         <TableHead className="w-[150px] text-[11px] font-semibold tracking-[0.05em] uppercase">
                                             Diarsipkan
                                         </TableHead>
-                                        <TableHead className="w-[110px] text-right text-[11px] font-semibold tracking-[0.05em] uppercase">
-                                            Aksi
+                                        <TableHead className="w-9 pr-4 text-right">
+                                            <span className="sr-only">Detail</span>
                                         </TableHead>
                                     </TableRow>
                                 </TableHeader>
@@ -324,6 +324,7 @@ export default function Tenants({ tenants, filters, errors }: PageProps) {
                                     {tenants.data.map((branch, idx) => (
                                         <TableRow
                                             key={branch.id}
+                                            href={show(branch.code).url}
                                             className={cn(
                                                 !branch.is_active && 'opacity-70',
                                             )}
@@ -355,25 +356,11 @@ export default function Tenants({ tenants, filters, errors }: PageProps) {
                                             <TableCell className="font-mono text-xs text-ink-subtle">
                                                 {branch.deactivated_at ?? '—'}
                                             </TableCell>
-                                            <TableCell className="text-right">
-                                                <Button
-                                                    asChild
-                                                    variant="outline"
-                                                    size="sm"
-                                                    className="h-7 px-2.5 text-xs"
-                                                >
-                                                    <Link
-                                                        href={show(branch.code)}
-                                                    >
-                                                        {branch.is_active
-                                                            ? 'Kelola'
-                                                            : 'Detail'}
-                                                        <ArrowUpRight
-                                                            aria-hidden
-                                                            className="size-3"
-                                                        />
-                                                    </Link>
-                                                </Button>
+                                            <TableCell className="w-9 pr-4 text-right">
+                                                <ChevronRight
+                                                    aria-hidden="true"
+                                                    className="ml-auto size-4 text-ink-subtle/60 transition-transform group-hover/row:translate-x-0.5 group-hover/row:text-brand"
+                                                />
                                             </TableCell>
                                         </TableRow>
                                     ))}

@@ -264,10 +264,11 @@ function SkeletonRow() {
             <TableCell className="py-3">
                 <Skeleton className="h-4 w-28" />
             </TableCell>
-            <TableCell className="py-3 pr-5">
+            <TableCell className="py-2 pr-2">
                 <Skeleton className="h-5 w-16" />
                 <Skeleton className="mt-1 h-1 w-16" />
             </TableCell>
+            <TableCell className="w-9 py-2 pr-4" />
         </TableRow>
     );
 }
@@ -474,6 +475,7 @@ export default function Positions(props: PageProps) {
                                     <col className="w-[15rem]" />
                                     <col />
                                     <col className="w-[8rem]" />
+                                    <col className="w-9" />
                                 </colgroup>
                                 <TableHeader>
                                     <TableRow>
@@ -489,8 +491,11 @@ export default function Positions(props: PageProps) {
                                         <TableHead scope="col">
                                             Divisi
                                         </TableHead>
-                                        <TableHead scope="col" className="pr-5 text-right">
+                                        <TableHead scope="col" className="pr-2 text-right">
                                             Karyawan
+                                        </TableHead>
+                                        <TableHead scope="col" className="w-9 pr-4 text-right">
+                                            <span className="sr-only">Detail</span>
                                         </TableHead>
                                     </TableRow>
                                 </TableHeader>
