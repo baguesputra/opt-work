@@ -381,7 +381,7 @@ it('does not serve another tenant\'s work order by id inside a member branch', f
 });
 
 it('defines hod_approved as the reviewed-but-unassigned state', function () {
-    expect(WorkOrderStatus::from('hod_approved')->label())->toBe('Disetujui HOD');
+    expect(WorkOrderStatus::from('hod_approved')->label())->toBe('Diterima Unit Tujuan');
 });
 
 it('serves an attachment only to users of the owning branch', function () {
