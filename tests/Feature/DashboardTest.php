@@ -8,6 +8,10 @@ use App\WorkOrderStatus;
 use Inertia\Testing\AssertableInertia as Assert;
 
 test('guests are redirected to the sso portal', function () {
+    config()->set('auth.mode', 'sso');
+    config()->set('auth.sso.enabled', true);
+    config()->set('services.saml2.metadata', 'https://gate.example.test/saml/metadata');
+
     $response = $this->get(route('dashboard', ['tenant' => 'hq']));
     $response->assertRedirect(route('sso.redirect'));
 });
@@ -104,7 +108,7 @@ test('dashboard provides calendar, executive summary, and 7-day default operatio
                 ->has('calendar.events', 2)
                 ->has('departmentSummary', 1)
                 ->where('composition.total', 2)
-                ->has('composition.byStatus', 4)
+                ->has('composition.byStatus', 5)
                 ->has('composition.byCategory', 3)
                 ->has('actionAlerts.escalatedOrOverdue')
                 ->where('operationalTrend.days', 7)
