@@ -1,0 +1,630 @@
+import { router, useForm } from '@inertiajs/react';
+import {
+    CheckCircle2,
+    ImagePlus,
+    MessageSquarePlus,
+    Search,
+    Send,
+    Trash2,
+    TriangleAlert,
+    UserCheck,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { LiveTimer } from '@/components/live-timer';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import type {
+    EmployeeOption,
+    ShowPageProps,
+} from '@/components/work-orders/wo-types';
+import { useRequiredTenant } from '@/lib/tenant';
+import { cn } from '@/lib/utils';
+import { assign as assignWorkOrder, submit } from '@/routes/work-orders';
+import workTime from '@/routes/work-orders/work-time';
+
+type ResultPreview = {
+    id: string;
+    file: File;
+    url: string;
+};
+
+/**
+ * Modal serah hasil final (100% tuntas) — dipakai dari halaman Detail WO maupun
+ * kartu Tugasan Saya agar form besar tidak selalu menganga di panel samping.
+ */
+export function SubmitResultDialog({
+    open,
+    onOpenChange,
+    workOrderId,
+    nomorWo,
+    tenant,
+    fromMy = false,
+}: {
+    open: boolean;
+    onOpenChange: (next: boolean) => void;
+    workOrderId: string;
+    nomorWo?: string;
+    tenant: string;
+    fromMy?: boolean;
+}) {
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [previews, setPreviews] = useState<ResultPreview[]>([]);
+    const previewsRef = useRef<ResultPreview[]>([]);
+
+    const form = useForm<{
+        result_notes: string;
+        result_attachments: File[];
+        from_my?: boolean;
+    }>({
+        result_notes: '',
+        result_attachments: [],
+        ...(fromMy ? { from_my: true } : {}),
+    });
+
+    useEffect(() => {
+        previewsRef.current = previews;
+    }, [previews]);
+
+    useEffect(() => {
+        return () => {
+            previewsRef.current.forEach((p) => URL.revokeObjectURL(p.url));
+        };
+    }, []);
+
+    const handleFiles = (incoming: File[]) => {
+        if (incoming.length === 0) return;
+        const remaining = 3 - previews.length;
+        if (remaining <= 0) return;
+
+        const accepted = incoming.slice(0, remaining);
+        const added = accepted.map((file, idx) => ({
+            id: `${file.name}-${Date.now()}-${idx}`,
+            file,
+            url: URL.createObjectURL(file),
+        }));
+        const next = [...previews, ...added];
+        setPreviews(next);
+        form.setData(
+            'result_attachments',
+            next.map((item) => item.file),
+        );
+    };
+
+    const removePreview = (id: string) => {
+        const target = previews.find((p) => p.id === id);
+        if (target) URL.revokeObjectURL(target.url);
+        const next = previews.filter((p) => p.id !== id);
+        setPreviews(next);
+        form.setData(
+            'result_attachments',
+            next.map((item) => item.file),
+        );
+    };
+
+    const resetAndClose = () => {
+        previews.forEach((p) => URL.revokeObjectURL(p.url));
+        setPreviews([]);
+        form.reset();
+        onOpenChange(false);
+    };
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(next) => {
+                if (!next) resetAndClose();
+                else onOpenChange(true);
+            }}
+        >
+            <DialogContent className="sm:max-w-lg">
+                <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2">
+                        <CheckCircle2
+                            className="size-4 text-success"
+                            aria-hidden="true"
+                        />
+                        Serahkan Hasil Final (100%)
+                        {nomorWo && (
+                            <span className="font-mono text-xs font-medium text-ink-muted">
+                                {nomorWo}
+                            </span>
+                        )}
+                    </DialogTitle>
+                    <DialogDescription>
+                        Menyerahkan hasil final otomatis mengakhiri timer kerja
+                        dan meneruskan WO ke tahap verifikasi HOD/Atasan. Jika
+                        pekerjaan belum tuntas, gunakan{' '}
+                        <strong>Selesai Shift / Catat Progres</strong>.
+                    </DialogDescription>
+                </DialogHeader>
+
+                <form
+                    className="space-y-3.5"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        form.transform((data) => ({
+                            ...data,
+                            ...(fromMy ? { from_my: true } : {}),
+                        }));
+                        form.post(submit({ tenant, workOrder: workOrderId }).url, {
+                            forceFormData: true,
+                            preserveScroll: true,
+                            onSuccess: resetAndClose,
+                        });
+                    }}
+                >
+                    <div className="space-y-1.5">
+                        <Label htmlFor="final_result_notes" className="text-xs">
+                            Ringkasan Penyelesaian Pekerjaan{' '}
+                            <span className="text-danger">*</span>
+                        </Label>
+                        <Textarea
+                            id="final_result_notes"
+                            rows={3}
+                            required
+                            placeholder="Jelaskan tindakan perbaikan final & hasil pengujian di lapangan..."
+                            value={form.data.result_notes}
+                            onChange={(event) =>
+                                form.setData('result_notes', event.target.value)
+                            }
+                            aria-invalid={Boolean(form.errors.result_notes)}
+                        />
+                        {form.errors.result_notes && (
+                            <p className="text-xs text-danger">
+                                {form.errors.result_notes}
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="space-y-2">
+                        <Label htmlFor="final_result_attachments" className="text-xs">
+                            Foto Bukti Sesudah Perbaikan (opsional, maks. 3)
+                        </Label>
+                        <div className="flex items-center gap-2">
+                            <input
+                                ref={fileInputRef}
+                                id="final_result_attachments"
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                multiple
+                                onChange={(e) => {
+                                    handleFiles(Array.from(e.target.files ?? []));
+                                    if (fileInputRef.current) {
+                                        fileInputRef.current.value = '';
+                                    }
+                                }}
+                                className="sr-only"
+                            />
+                            <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                disabled={previews.length >= 3}
+                                onClick={() => fileInputRef.current?.click()}
+                                className="h-8 text-xs"
+                            >
+                                <ImagePlus className="size-3.5" aria-hidden="true" />
+                                Pilih Foto ({previews.length}/3)
+                            </Button>
+                            <span className="text-[11px] text-ink-subtle">
+                                JPG, PNG, WEBP · maks 2 MB/file
+                            </span>
+                        </div>
+
+                        {previews.length > 0 && (
+                            <div className="grid grid-cols-3 gap-2 pt-1">
+                                {previews.map((item) => (
+                                    <div
+                                        key={item.id}
+                                        className="group relative overflow-hidden rounded-lg border border-border bg-surface-raised"
+                                    >
+                                        <img
+                                            src={item.url}
+                                            alt={item.file.name}
+                                            className="aspect-video w-full object-cover"
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={() => removePreview(item.id)}
+                                            aria-label={`Hapus ${item.file.name}`}
+                                            className="absolute top-1 right-1 cursor-pointer rounded bg-black/70 p-1 text-white opacity-90 hover:bg-danger"
+                                        >
+                                            <Trash2 className="size-3" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        {form.errors.result_attachments && (
+                            <p className="text-xs text-danger">
+                                {form.errors.result_attachments}
+                            </p>
+                        )}
+                    </div>
+
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={resetAndClose}
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="submit"
+                            disabled={form.processing}
+                            className="bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                        >
+                            <Send className="size-3.5" aria-hidden="true" />
+                            {form.processing
+                                ? 'Mengirim…'
+                                : 'Serahkan Hasil Final'}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+/**
+ * Panel eksekusi pelaksana 1-kartu terpadu (2A + 3A):
+ * Timer + progress bar + tombol jelas sesuai tahap + trigger modal Serahkan Hasil Final.
+ */
+export function MyExecutionPanel({
+    workOrderId,
+    workOrderStatus,
+    progressPercent,
+    myTimeLog,
+    canAccept,
+    canStart,
+    canPause,
+    canResume,
+    canLogWork,
+    canPlaceHold,
+    canSubmitFinal,
+    deadlineDate,
+    onOpenShiftDone,
+    onOpenQuickLog,
+    onOpenPlaceHold,
+    onOpenSubmitFinal,
+}: {
+    workOrderId: string;
+    workOrderStatus: ShowPageProps['workOrder']['status'];
+    progressPercent: number;
+    myTimeLog: ShowPageProps['my_time_log'];
+    canAccept: boolean;
+    canStart: boolean;
+    canPause: boolean;
+    canResume: boolean;
+    canLogWork: boolean;
+    canPlaceHold: boolean;
+    canSubmitFinal: boolean;
+    deadlineDate: string | null;
+    onOpenShiftDone: () => void;
+    onOpenQuickLog: () => void;
+    onOpenPlaceHold: () => void;
+    onOpenSubmitFinal: () => void;
+}) {
+    const tenant = useRequiredTenant('work-orders.work-time.accept');
+    const state = myTimeLog?.state ?? 'not_started';
+    const elapsed = myTimeLog?.elapsed_seconds ?? 0;
+
+    const remainingDays =
+        deadlineDate === null
+            ? null
+            : Math.round(
+                  (new Date(deadlineDate).getTime() -
+                      new Date().setHours(0, 0, 0, 0)) /
+                      86_400_000,
+              );
+
+    const act = (action: 'accept' | 'start' | 'pause' | 'resume'): void => {
+        router.post(
+            workTime[action]({ tenant, workOrder: workOrderId }).url,
+            {},
+            { preserveScroll: true },
+        );
+    };
+
+    const isHeld = workOrderStatus === 'on_hold';
+    const isRunningOrPaused = state === 'running' || state === 'paused';
+
+    return (
+        <section className="space-y-3 rounded-xl border border-blue-200 bg-info-subtle/30 p-4 shadow-card dark:border-blue-500/30 sm:p-5">
+            <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <UserCheck aria-hidden="true" className="size-4 text-info" />
+                    <h2 className="text-sm font-semibold text-ink">
+                        Tugasan Saya
+                    </h2>
+                </div>
+                {deadlineDate !== null && remainingDays !== null && !isHeld && (
+                    <span
+                        className={cn(
+                            'text-xs font-semibold tabular-nums',
+                            remainingDays < 0
+                                ? 'text-danger'
+                                : remainingDays <= 1
+                                  ? 'text-warning-ink'
+                                  : 'text-ink-muted',
+                        )}
+                    >
+                        {remainingDays < 0
+                            ? `Lewat ${Math.abs(remainingDays)} hari`
+                            : remainingDays === 0
+                              ? 'Deadline hari ini'
+                              : `Sisa ${remainingDays} hari`}
+                    </span>
+                )}
+            </div>
+
+            {!isHeld && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <LiveTimer elapsedSeconds={elapsed} state={state} />
+                    <span className="font-mono text-xs font-semibold text-ink-muted tabular-nums">
+                        Progres {progressPercent}%
+                    </span>
+                </div>
+            )}
+
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
+                <div
+                    className="h-full rounded-full bg-brand transition-[width] duration-300"
+                    style={{
+                        width: `${Math.min(100, Math.max(0, progressPercent))}%`,
+                    }}
+                />
+            </div>
+
+            {isHeld ? (
+                <p className="text-xs text-warning-ink">
+                    Work Order sedang Tertunda (Kendala). Klik{' '}
+                    <strong>Lanjutkan Pengerjaan</strong> di banner kendala bila
+                    sudah siap diteruskan.
+                </p>
+            ) : state === 'not_started' ? (
+                <p className="text-xs text-ink-muted">
+                    Terima penugasan lalu mulai bekerja agar durasi tercatat
+                    otomatis.
+                </p>
+            ) : state === 'paused' ? (
+                <p className="text-xs text-ink-muted">
+                    Timer sedang dijeda. Lanjutkan atau klik{' '}
+                    <strong>Selesai Shift</strong> bila berakhir untuk hari ini.
+                </p>
+            ) : state === 'finished' ? (
+                <p className="text-xs text-ink-muted">
+                    Timer selesai — hasil telah diserahkan untuk verifikasi.
+                </p>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2">
+                {canAccept && (
+                    <Button className="flex-1" onClick={() => act('accept')}>
+                        Terima Penugasan
+                    </Button>
+                )}
+                {canStart && (
+                    <Button className="flex-1" onClick={() => act('start')}>
+                        Mulai Bekerja
+                    </Button>
+                )}
+                {canPause && (
+                    <Button
+                        variant="outline"
+                        className="bg-card"
+                        onClick={() => act('pause')}
+                    >
+                        Jeda
+                    </Button>
+                )}
+                {canResume && (
+                    <Button className="flex-1" onClick={() => act('resume')}>
+                        Lanjutkan
+                    </Button>
+                )}
+                {isRunningOrPaused && canLogWork && (
+                    <Button className="flex-1" onClick={onOpenShiftDone}>
+                        Selesai Shift
+                    </Button>
+                )}
+                {!isRunningOrPaused && canLogWork && (
+                    <Button
+                        variant="outline"
+                        className="flex-1 bg-card"
+                        onClick={onOpenQuickLog}
+                    >
+                        <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+                        Catat Progres
+                    </Button>
+                )}
+                {canPlaceHold && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        className="border-amber-300 bg-card text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200"
+                        onClick={onOpenPlaceHold}
+                    >
+                        <TriangleAlert className="size-3.5" aria-hidden="true" />
+                        Kendala
+                    </Button>
+                )}
+            </div>
+
+            {canSubmitFinal && (
+                <div className="space-y-1.5 border-t border-blue-200/70 pt-3 dark:border-blue-500/20">
+                    <Button
+                        type="button"
+                        onClick={onOpenSubmitFinal}
+                        className="w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                    >
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                        Serahkan Hasil Final (100%)
+                    </Button>
+                    <p className="text-[11px] text-ink-muted">
+                        Gunakan <strong>Selesai Shift</strong> untuk estafet
+                        harian; <strong>Serahkan Hasil Final</strong> menutup
+                        sesi dan mengirim ke verifikasi.
+                    </p>
+                </div>
+            )}
+        </section>
+    );
+}
+
+export function ManageTeamDialog({
+    open,
+    onOpenChange,
+    workOrderId,
+    tenant,
+    employees,
+    initialSelected,
+    initialNotes,
+}: {
+    open: boolean;
+    onOpenChange: (next: boolean) => void;
+    workOrderId: string;
+    tenant: string;
+    employees: EmployeeOption[];
+    initialSelected: string[];
+    initialNotes: string;
+}) {
+    const [search, setSearch] = useState('');
+    const form = useForm<{
+        employees: string[];
+        assignment_notes: string;
+    }>({
+        employees: initialSelected,
+        assignment_notes: initialNotes,
+    });
+
+    const filtered = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        if (!q) return employees;
+        return employees.filter(
+            (e) =>
+                e.nama_employee.toLowerCase().includes(q) ||
+                (e.nik_employee ?? '').toLowerCase().includes(q) ||
+                (e.division_name ?? '').toLowerCase().includes(q),
+        );
+    }, [employees, search]);
+
+    const toggle = (id: string, checked: boolean) => {
+        const next = checked
+            ? Array.from(new Set([...form.data.employees, id]))
+            : form.data.employees.filter((x) => x !== id);
+        form.setData('employees', next);
+    };
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Kelola Tim &amp; Tambah Pelaksana Shift</DialogTitle>
+                    <DialogDescription>
+                        Tambah atau perbarui staf pelaksana lintas shift tanpa
+                        mengubah tenggat SLA. Histori sesi pelaksana lama tetap
+                        tersimpan.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    className="space-y-3"
+                    onSubmit={(e) => {
+                        e.preventDefault();
+                        form.post(
+                            assignWorkOrder({ tenant, workOrder: workOrderId }).url,
+                            {
+                                preserveScroll: true,
+                                onSuccess: () => onOpenChange(false),
+                            },
+                        );
+                    }}
+                >
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle" />
+                        <Input
+                            placeholder="Cari nama atau NIK karyawan..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className="h-8 pl-8 text-xs"
+                        />
+                    </div>
+                    <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg border border-border p-1.5">
+                        {filtered.map((emp) => {
+                            const checked = form.data.employees.includes(emp.id);
+                            return (
+                                <label
+                                    key={emp.id}
+                                    className={cn(
+                                        'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs',
+                                        checked
+                                            ? 'bg-brand-soft/60'
+                                            : 'hover:bg-surface-raised',
+                                    )}
+                                >
+                                    <Checkbox
+                                        checked={checked}
+                                        onCheckedChange={(v) =>
+                                            toggle(emp.id, v === true)
+                                        }
+                                    />
+                                    <span className="truncate font-medium text-ink">
+                                        {emp.nama_employee}
+                                    </span>
+                                    {emp.division_name && (
+                                        <span className="ml-auto shrink-0 text-[10px] text-ink-subtle">
+                                            {emp.division_name}
+                                        </span>
+                                    )}
+                                </label>
+                            );
+                        })}
+                    </div>
+                    <div className="space-y-1">
+                        <Label htmlFor="manage-team-notes" className="text-xs">
+                            Catatan Penugasan (opsional)
+                        </Label>
+                        <Textarea
+                            id="manage-team-notes"
+                            rows={2}
+                            value={form.data.assignment_notes}
+                            onChange={(e) =>
+                                form.setData('assignment_notes', e.target.value)
+                            }
+                            className="text-xs"
+                        />
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => onOpenChange(false)}
+                        >
+                            Batal
+                        </Button>
+                        <Button
+                            type="submit"
+                            disabled={
+                                form.processing || form.data.employees.length === 0
+                            }
+                        >
+                            Simpan Tim ({form.data.employees.length})
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
+    );
+}

@@ -11,6 +11,7 @@ import {
     Hammer,
     Hourglass,
     Inbox,
+    PauseCircle,
     RotateCcw,
     ShieldAlert,
     TimerOff,
@@ -31,6 +32,7 @@ export type WoStatus =
     | 'scheduled'
     | 'assigned'
     | 'in_progress'
+    | 'on_hold'
     | 'pending_verify'
     | 'revision'
     | 'closed'
@@ -83,6 +85,11 @@ const statusSpec: Record<
         icon: Hammer,
         className: 'bg-warning-subtle text-warning border-warning/25',
     },
+    on_hold: {
+        label: 'Tertunda (Kendala)',
+        icon: PauseCircle,
+        className: 'bg-amber-50 text-amber-800 border-amber-300 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-500/40',
+    },
     pending_verify: {
         label: 'Menunggu Verifikasi Hasil',
         icon: Eye,
@@ -128,6 +135,7 @@ const compactLabel: Partial<Record<WoStatus, string>> = {
     hod_approved: 'Diterima',
     pending_verify: 'Verifikasi',
     in_progress: 'Dikerjakan',
+    on_hold: 'Tertunda',
     merged: 'Digabung',
 };
 

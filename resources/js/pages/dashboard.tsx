@@ -44,6 +44,7 @@ type DashboardProps = {
             accident: number;
             owner: number;
             normal: number;
+            onHold?: number;
             deltaVsYesterday: number;
         };
         dailyWork: {
@@ -278,6 +279,9 @@ export default function Dashboard({
                                     {kpis.activeOrders.accident} Kritis ·{' '}
                                     {kpis.activeOrders.owner} Owner ·{' '}
                                     {kpis.activeOrders.normal} Normal
+                                    {(kpis.activeOrders.onHold ?? 0) > 0
+                                        ? ` · ${kpis.activeOrders.onHold} Tertunda`
+                                        : ''}
                                 </p>
                             </div>
                         </Link>

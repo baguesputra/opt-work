@@ -9,6 +9,7 @@ import {
     FileClock,
     HelpCircle,
     Hourglass,
+    Inbox,
     LayoutDashboard,
     ListChecks,
     ListTree,
@@ -365,7 +366,11 @@ export function AppTopNavbar() {
     const pendingApprovalsCount = navCounts?.pendingApprovals ?? 0;
     const pendingExtendsCount = navCounts?.pendingExtends ?? 0;
     const pendingDailyVerifications = navCounts?.pendingDailyVerifications ?? 0;
-    const dispatchBadgeCount = pendingApprovalsCount + pendingExtendsCount;
+    const myAssignmentsCount = navCounts?.myAssignments ?? 0;
+    const pendingUnitActions = navCounts?.pendingUnitActions ?? 0;
+    const hasUnitInbox = Boolean(navCounts?.hasUnitInbox);
+    const dispatchBadgeCount =
+        pendingApprovalsCount + pendingExtendsCount + pendingUnitActions;
 
     const brandHref = activeTenant ? dashboard({ tenant: activeTenant }) : '/admin/dashboard';
 
@@ -429,6 +434,21 @@ export function AppTopNavbar() {
                             description: 'WO yang ditugaskan kepada Anda',
                             href: workOrdersMy({ tenant: activeTenant }),
                             icon: Wrench,
+                            badge: myAssignmentsCount,
+                        },
+                    ]
+                  : []),
+              ...(hasUnitInbox || pendingUnitActions > 0
+                  ? [
+                        {
+                            title: 'Masuk Unit Saya',
+                            description: 'Terima, delegasi & verifikasi WO unit Anda',
+                            href: workOrdersIndex(
+                                { tenant: activeTenant },
+                                { query: { tab: 'unit' } },
+                            ),
+                            icon: Inbox,
+                            badge: pendingUnitActions,
                         },
                     ]
                   : []),

@@ -13,9 +13,12 @@ import {
     FilterX,
     Hammer,
     Hourglass,
+    Inbox,
     Lock,
+    PauseCircle,
     Plus,
     Search,
+    UserCheck,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
@@ -54,6 +57,9 @@ type WorkDataSummary = {
     tgl_mulai_aktual: string | null;
     tgl_selesai_aktual: string | null;
     jam_pengerjaan: string | null;
+    active_man_hours?: string | null;
+    on_hold_hours?: string | null;
+    net_lead_hours?: string | null;
     finalized_at: string | null;
     pic_lead_name: string | null;
     pekerja: string[];
@@ -76,6 +82,19 @@ type WorkOrder = {
     merged_into_work_order_id?: string | null;
     merged_requests_count?: number;
     child_work_orders_count?: number;
+    progress_percent?: number;
+    total_hold_minutes?: number;
+    active_hold?: {
+        id: string;
+        category: string;
+        category_label: string;
+        reason: string;
+        material_name: string | null;
+        eta_date: string | null;
+        started_at: string | null;
+        notified_department_name: string | null;
+        blocking_nomor_wo: string | null;
+    } | null;
     origin_tenant?: { id: string; code: string; name: string } | null;
     target_tenant?: { id: string; code: string; name: string } | null;
     requester: { id: string; name: string } | null;
@@ -109,16 +128,28 @@ type Filters = {
 
 type DepartmentOption = { id: string; nama_department: string | null };
 
+type WorkOrderTab = 'all' | 'mine' | 'unit' | 'on_hold' | 'archive';
+
 type PageProps = InertiaConfig['sharedPageProps'] & {
     workOrders: PaginatedData;
-    tab?: 'all' | 'archive';
+    tab?: WorkOrderTab;
     filters?: Filters;
     departments?: DepartmentOption[];
     tabCounts?: {
         all: number;
+        mine?: number;
+        unit?: number;
         archive: number;
+        onHold?: number;
         pendingPostMortem: number;
         pendingReceipt?: number;
+    };
+    allStats?: {
+        total: number;
+        completed: number;
+        inProgress: number;
+        onHold: number;
+        pending: number;
     };
     archiveStats?: {
         totalClosed: number;
@@ -356,6 +387,7 @@ const STATUS_OPTIONS: { value: string; label: string }[] = [
     { value: 'scheduled', label: 'Terjadwal' },
     { value: 'assigned', label: 'Ditugaskan' },
     { value: 'in_progress', label: 'Dalam Pengerjaan' },
+    { value: 'on_hold', label: 'Tertunda (Kendala)' },
     { value: 'pending_verify', label: 'Verifikasi Hasil' },
     { value: 'revision', label: 'Revisi' },
     { value: 'closed', label: 'Selesai' },
@@ -383,6 +415,7 @@ export default function WorkOrders({
     filters = {},
     departments = [],
     tabCounts,
+    allStats,
     archiveStats,
     auth,
 }: PageProps) {
@@ -402,7 +435,7 @@ export default function WorkOrders({
 
     const buildQuery = (overrides: Record<string, string | null | undefined>) => {
         const merged: Record<string, string | null | undefined> = {
-            tab: isArchiveTab ? 'archive' : undefined,
+            tab: tab !== 'all' ? tab : undefined,
             search: filters.search || undefined,
             direction:
                 filters.direction && filters.direction !== 'all'
@@ -456,28 +489,33 @@ export default function WorkOrders({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [search, tenant, isArchiveTab]);
 
-    const switchTab = (nextTab: 'all' | 'archive') => {
+    const switchTab = (nextTab: WorkOrderTab) => {
         if (nextTab === tab) return;
         router.get(
             index({ tenant }),
-            nextTab === 'archive' ? { tab: 'archive' } : {},
+            nextTab === 'all' ? {} : { tab: nextTab },
             { preserveState: false, preserveScroll: true },
         );
     };
 
     const statsAll = {
-        total: tabCounts?.all ?? workOrders.total ?? data.length,
+        total: allStats?.total ?? tabCounts?.all ?? workOrders.total ?? data.length,
         completed:
+            allStats?.completed ??
             tabCounts?.archive ??
             data.filter((w) => w.status === 'closed').length,
-        inProgress: data.filter((w) => w.status === 'in_progress').length,
-        pending: data.filter(
-            (w) =>
-                w.status !== 'closed' &&
-                w.status !== 'cancelled' &&
-                w.status !== 'revision' &&
-                w.status !== 'in_progress',
-        ).length,
+        inProgress:
+            allStats?.inProgress ??
+            data.filter((w) => w.status === 'in_progress').length,
+        pending:
+            allStats?.pending ??
+            data.filter(
+                (w) =>
+                    w.status !== 'closed' &&
+                    w.status !== 'cancelled' &&
+                    w.status !== 'revision' &&
+                    w.status !== 'in_progress',
+            ).length,
     };
 
     const hasActiveFilters = Boolean(
@@ -494,7 +532,7 @@ export default function WorkOrders({
         setSearch('');
         router.get(
             index({ tenant }),
-            isArchiveTab ? { tab: 'archive' } : {},
+            tab === 'all' ? {} : { tab },
             { preserveState: true, preserveScroll: true, replace: true },
         );
     };
@@ -519,7 +557,7 @@ export default function WorkOrders({
             />
 
             <div className="space-y-5">
-                {/* 2-Tab Underline Bar: Operational Queue vs Archive & Post-Mortem */}
+                {/* Role-Aware Procore Underline Tab Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border">
                     <nav
                         aria-label="Tampilan Work Order"
@@ -528,28 +566,106 @@ export default function WorkOrders({
                         <button
                             type="button"
                             onClick={() => switchTab('all')}
-                            aria-current={!isArchiveTab ? 'page' : undefined}
+                            aria-current={tab === 'all' ? 'page' : undefined}
                             className={cn(
                                 'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
-                                !isArchiveTab
+                                tab === 'all'
                                     ? 'font-semibold text-ink'
                                     : 'font-medium text-ink-muted hover:text-ink',
                             )}
                         >
                             <ClipboardList aria-hidden className="size-3.5" />
-                            <span>Daftar Work Order</span>
+                            <span>Semua WO</span>
                             {typeof tabCounts?.all === 'number' && (
                                 <span className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums">
                                     {tabCounts.all}
                                 </span>
                             )}
-                            {!isArchiveTab && (
+                            {tab === 'all' && (
                                 <span
                                     aria-hidden="true"
                                     className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
                                 />
                             )}
                         </button>
+
+                        {(tabCounts?.mine ?? 0) > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => switchTab('mine')}
+                                aria-current={tab === 'mine' ? 'page' : undefined}
+                                className={cn(
+                                    'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                    tab === 'mine'
+                                        ? 'font-semibold text-ink'
+                                        : 'font-medium text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                <UserCheck aria-hidden className="size-3.5" />
+                                <span>Pengajuan Saya</span>
+                                <span className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums">
+                                    {tabCounts?.mine}
+                                </span>
+                                {tab === 'mine' && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
+                                    />
+                                )}
+                            </button>
+                        )}
+
+                        {(tabCounts?.unit ?? 0) > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => switchTab('unit')}
+                                aria-current={tab === 'unit' ? 'page' : undefined}
+                                className={cn(
+                                    'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                    tab === 'unit'
+                                        ? 'font-semibold text-ink'
+                                        : 'font-medium text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                <Inbox aria-hidden className="size-3.5 text-brand" />
+                                <span>Masuk Unit Saya</span>
+                                <span className="rounded-full bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-deep tabular-nums dark:text-brand-strong">
+                                    {tabCounts?.unit}
+                                </span>
+                                {tab === 'unit' && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
+                                    />
+                                )}
+                            </button>
+                        )}
+
+                        {(tabCounts?.onHold ?? 0) > 0 && (
+                            <button
+                                type="button"
+                                onClick={() => switchTab('on_hold')}
+                                aria-current={tab === 'on_hold' ? 'page' : undefined}
+                                className={cn(
+                                    'relative inline-flex cursor-pointer items-center gap-2 px-3.5 py-2.5 text-xs transition-colors',
+                                    tab === 'on_hold'
+                                        ? 'font-semibold text-ink'
+                                        : 'font-medium text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                <PauseCircle aria-hidden className="size-3.5 text-amber-600" />
+                                <span>Tertunda</span>
+                                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-900 tabular-nums dark:bg-amber-950/70 dark:text-amber-200">
+                                    {tabCounts?.onHold}
+                                </span>
+                                {tab === 'on_hold' && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="absolute inset-x-0 -bottom-px h-[2.5px] bg-amber-600"
+                                    />
+                                )}
+                            </button>
+                        )}
 
                         <button
                             type="button"
@@ -563,7 +679,7 @@ export default function WorkOrders({
                             )}
                         >
                             <Database aria-hidden className="size-3.5" />
-                            <span>Arsip &amp; Analitik (Selesai)</span>
+                            <span>Arsip &amp; Post-Mortem</span>
                             {typeof tabCounts?.archive === 'number' && (
                                 <span className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink tabular-nums">
                                     {tabCounts.archive}
@@ -584,31 +700,6 @@ export default function WorkOrders({
                                 />
                             )}
                         </button>
-                        {!isArchiveTab && (tabCounts?.pendingReceipt ?? 0) > 0 && (
-                            <button
-                                type="button"
-                                onClick={() =>
-                                    navigateWithQuery({
-                                        status:
-                                            filters.status === 'waiting_hod'
-                                                ? null
-                                                : 'waiting_hod',
-                                        page: null,
-                                    })
-                                }
-                                className={cn(
-                                    'relative inline-flex cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors',
-                                    filters.status === 'waiting_hod'
-                                        ? 'bg-brand-soft font-semibold text-brand-deep dark:text-brand-strong'
-                                        : 'font-medium text-ink-muted hover:bg-surface-raised hover:text-ink',
-                                )}
-                            >
-                                <span>Antrean Penerimaan Unit</span>
-                                <span className="rounded-full bg-warning-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning-ink tabular-nums">
-                                    {tabCounts?.pendingReceipt}
-                                </span>
-                            </button>
-                        )}
                     </nav>
                 </div>
 
@@ -660,13 +751,13 @@ export default function WorkOrders({
                             iconColor="text-success"
                         />
                         <StatCell
-                            label="Dikerjakan (Halaman Ini)"
+                            label="Sedang Dikerjakan"
                             value={statsAll.inProgress}
                             icon={<Hammer className="size-3.5" />}
                             iconColor="text-info"
                         />
                         <StatCell
-                            label="Menunggu / Antrian"
+                            label="Menunggu / Antrean"
                             value={statsAll.pending}
                             icon={<Clock className="size-3.5" />}
                             iconColor="text-warning"
@@ -1033,9 +1124,14 @@ export default function WorkOrders({
                                                                 )}
                                                             </span>
                                                             <span className="font-mono text-[11px] text-ink-subtle tabular-nums">
-                                                                {wd?.jam_pengerjaan ??
-                                                                    '—'}{' '}
-                                                                jam pengerjaan
+                                                                {wd?.active_man_hours &&
+                                                                Number(wd.active_man_hours) > 0
+                                                                    ? `${wd.active_man_hours}j efektif`
+                                                                    : `${wd?.jam_pengerjaan ?? '—'} jam pengerjaan`}
+                                                                {wd?.on_hold_hours &&
+                                                                Number(wd.on_hold_hours) > 0
+                                                                    ? ` · tunda ${wd.on_hold_hours}j`
+                                                                    : ''}
                                                             </span>
                                                         </div>
                                                     </TableCell>
@@ -1208,6 +1304,12 @@ export default function WorkOrders({
                                                                 status={wo.status}
                                                                 compact
                                                             />
+                                                            {(wo.progress_percent ?? 0) > 0 &&
+                                                                wo.status !== 'closed' && (
+                                                                    <span className="rounded border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted tabular-nums">
+                                                                        {wo.progress_percent}%
+                                                                    </span>
+                                                                )}
                                                             {(wo.merged_requests_count ?? 0) > 0 && (
                                                                 <span className="rounded border border-info/30 bg-info-subtle px-1.5 py-0.5 text-[10px] font-semibold text-info">
                                                                     Konsolidasi · {(wo.merged_requests_count ?? 0) + 1}

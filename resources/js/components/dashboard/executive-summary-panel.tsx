@@ -50,6 +50,7 @@ export type DashboardComposition = {
 
 export type ActionAlertsData = {
     escalatedOrOverdue: number;
+    onHold?: number;
     pendingApprovals: number;
     pendingVerify: number;
     pendingExtends: number;
@@ -64,6 +65,7 @@ const DEPT_STATUS_BADGE: Record<DepartmentSummaryItem['status'], string> = {
 const STATUS_DONUT_COLORS: Record<string, { stroke: string; dot: string }> = {
     completed: { stroke: 'var(--chart-3)', dot: 'bg-success' },
     in_progress: { stroke: 'var(--chart-4)', dot: 'bg-info' },
+    on_hold: { stroke: '#d97706', dot: 'bg-amber-500' },
     pending: { stroke: 'var(--chart-2)', dot: 'bg-brand' },
     overdue: { stroke: 'var(--chart-5)', dot: 'bg-danger' },
 };
@@ -103,6 +105,14 @@ export function ExecutiveSummaryPanel({
             href: workOrdersIndex({ tenant }),
             icon: AlertTriangle,
             badgeCls: 'bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300',
+        },
+        {
+            key: 'on_hold',
+            count: actionAlerts.onHold ?? 0,
+            label: 'WO Tertunda (Kendala)',
+            href: workOrdersIndex({ tenant }, { query: { status: 'on_hold' } }),
+            icon: AlertTriangle,
+            badgeCls: 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300',
         },
         {
             key: 'approvals',

@@ -42,6 +42,9 @@ declare module '@inertiajs/core' {
                 canApproveRequests?: boolean;
                 pendingExtends: number;
                 pendingDailyVerifications: number;
+                myAssignments?: number;
+                pendingUnitActions?: number;
+                hasUnitInbox?: boolean;
             };
             [key: string]: unknown;
         };

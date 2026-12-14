@@ -36,6 +36,12 @@ function resolveProgress(status: WoStatus): {
             return { currentIndex: 2 };
         case 'in_progress':
             return { currentIndex: 3 };
+        case 'on_hold':
+            return {
+                currentIndex: 3,
+                overrideTone: 'warning',
+                overrideLabel: 'Tertunda',
+            };
         case 'revision':
             return {
                 currentIndex: 3,
