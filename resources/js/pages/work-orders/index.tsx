@@ -72,6 +72,10 @@ type WorkOrder = {
     updated_at?: string | null;
     is_cross_branch?: boolean;
     work_type_label?: string | null;
+    parent_work_order_id?: string | null;
+    merged_into_work_order_id?: string | null;
+    merged_requests_count?: number;
+    child_work_orders_count?: number;
     origin_tenant?: { id: string; code: string; name: string } | null;
     target_tenant?: { id: string; code: string; name: string } | null;
     requester: { id: string; name: string } | null;
@@ -114,6 +118,7 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
         all: number;
         archive: number;
         pendingPostMortem: number;
+        pendingReceipt?: number;
     };
     archiveStats?: {
         totalClosed: number;
@@ -344,16 +349,17 @@ function WorkOrderMobileCard({
 const STATUS_OPTIONS: { value: string; label: string }[] = [
     { value: '__all__', label: 'Semua status' },
     { value: 'draft', label: 'Draf' },
-    { value: 'pending_dept_approval', label: 'Menunggu Dept' },
-    { value: 'rejected_by_dept', label: 'Ditolak Dept' },
-    { value: 'waiting_hod', label: 'Menunggu HOD' },
-    { value: 'hod_approved', label: 'Disetujui HOD' },
+    { value: 'pending_dept_approval', label: 'Persetujuan Atasan' },
+    { value: 'rejected_by_dept', label: 'Ditolak Atasan' },
+    { value: 'waiting_hod', label: 'Penerimaan Unit' },
+    { value: 'hod_approved', label: 'Diterima Unit' },
     { value: 'scheduled', label: 'Terjadwal' },
     { value: 'assigned', label: 'Ditugaskan' },
-    { value: 'in_progress', label: 'Dikerjakan' },
-    { value: 'pending_verify', label: 'Verifikasi' },
+    { value: 'in_progress', label: 'Dalam Pengerjaan' },
+    { value: 'pending_verify', label: 'Verifikasi Hasil' },
     { value: 'revision', label: 'Revisi' },
     { value: 'closed', label: 'Selesai' },
+    { value: 'merged', label: 'Digabung ke WO Induk' },
     { value: 'cancelled', label: 'Dibatalkan' },
 ];
 
@@ -578,6 +584,31 @@ export default function WorkOrders({
                                 />
                             )}
                         </button>
+                        {!isArchiveTab && (tabCounts?.pendingReceipt ?? 0) > 0 && (
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    navigateWithQuery({
+                                        status:
+                                            filters.status === 'waiting_hod'
+                                                ? null
+                                                : 'waiting_hod',
+                                        page: null,
+                                    })
+                                }
+                                className={cn(
+                                    'relative inline-flex cursor-pointer items-center gap-2 rounded-md px-3 py-1.5 text-xs transition-colors',
+                                    filters.status === 'waiting_hod'
+                                        ? 'bg-brand-soft font-semibold text-brand-deep dark:text-brand-strong'
+                                        : 'font-medium text-ink-muted hover:bg-surface-raised hover:text-ink',
+                                )}
+                            >
+                                <span>Antrean Penerimaan Unit</span>
+                                <span className="rounded-full bg-warning-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning-ink tabular-nums">
+                                    {tabCounts?.pendingReceipt}
+                                </span>
+                            </button>
+                        )}
                     </nav>
                 </div>
 
@@ -1172,10 +1203,22 @@ export default function WorkOrders({
                                                     </TableCell>
 
                                                     <TableCell className="whitespace-nowrap">
-                                                        <StatusBadge
-                                                            status={wo.status}
-                                                            compact
-                                                        />
+                                                        <div className="flex flex-wrap items-center gap-1">
+                                                            <StatusBadge
+                                                                status={wo.status}
+                                                                compact
+                                                            />
+                                                            {(wo.merged_requests_count ?? 0) > 0 && (
+                                                                <span className="rounded border border-info/30 bg-info-subtle px-1.5 py-0.5 text-[10px] font-semibold text-info">
+                                                                    Konsolidasi · {(wo.merged_requests_count ?? 0) + 1}
+                                                                </span>
+                                                            )}
+                                                            {((wo.child_work_orders_count ?? 0) > 0 || wo.parent_work_order_id) && (
+                                                                <span className="rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                                                    Multi-Unit
+                                                                </span>
+                                                            )}
+                                                        </div>
                                                     </TableCell>
 
                                                     <TableCell className="whitespace-nowrap">

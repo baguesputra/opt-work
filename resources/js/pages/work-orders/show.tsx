@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import {
     AlertCircle,
     ArrowLeft,
+    ArrowRightLeft,
     Ban,
     Calendar,
     CalendarClock,
@@ -19,15 +20,18 @@ import {
     Eye,
     FileCheck2,
     FileText,
+    GitMerge,
     History,
     Hourglass,
     ImageIcon,
     Lock,
     MapPin,
+    Plus,
     RotateCcw,
     Search,
     Send,
     ShieldCheck,
+    Trash2,
     TriangleAlert,
     UserCheck,
     Users,
@@ -65,10 +69,16 @@ import {
     finalize as finalizeWorkOrder,
     index as workOrdersIndex,
     reject,
+    reroute as rerouteWorkOrder,
     review,
+    show as showWorkOrder,
     submit,
     verifySubmit,
 } from '@/routes/work-orders';
+import {
+    ConsolidateWorkOrderForm,
+    type MergeCandidate,
+} from '@/components/work-orders/consolidate-work-order-form';
 import {
     PersonnelRequirementField,
     WorkOrderTargetPicker,
@@ -251,14 +261,53 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     can_cancel_duplicate: boolean;
     /** R19: user saat ini adalah pemohon WO ini. */
     is_requester: boolean;
-    /** OQ-4b: kandidat duplikat (id + nomor) untuk banner/dialog. */
-    duplicate_candidates: { id: string; nomor_wo: string }[];
+    /** 3A: kandidat WO Induk aktif untuk konsolidasi / deteksi double WO. */
+    duplicate_candidates: MergeCandidate[];
     /** R12: pilihan department aktif untuk dialog revisi. */
     departments: { id: string; nama_department: string | null }[];
     targetBranches?: TargetBranchOption[];
     workTypes?: WorkTypeOption[];
     can_handle_target?: boolean;
+    can_assign_target?: boolean;
+    can_review_target?: boolean;
     can_verify_target?: boolean;
+    can_consolidate?: boolean;
+    reroute_state?: {
+        allowed: boolean;
+        locked_by_limit: boolean;
+        count: number;
+        max: number;
+    };
+    merged_into?: {
+        id: string;
+        nomor_wo: string;
+        title: string;
+        status: WoStatus;
+        target_unit_label?: string | null;
+        target_tenant_name?: string | null;
+        merged_at?: string | null;
+        merged_by_name?: string | null;
+        merge_notes?: string | null;
+    } | null;
+    merged_requests?: {
+        id: string;
+        nomor_wo: string;
+        title: string;
+        description: string;
+        requester_name?: string | null;
+        merged_at?: string | null;
+        merge_notes?: string | null;
+    }[];
+    related_work_orders?: {
+        id: string;
+        nomor_wo: string;
+        title: string;
+        status: WoStatus;
+        target_unit_label?: string | null;
+        target_tenant_name?: string | null;
+        is_cross_branch?: boolean;
+        is_parent?: boolean;
+    }[];
     /** ADR-0011 R15–R17: user saat ini adalah pelaksana WO ini. */
     is_assignee: boolean;
     /** Timer milik pelaksana (server-computed), null bila belum ada. */
@@ -323,16 +372,21 @@ const PRIORITY_SPEC: Record<string, { label: string; dot: string; tone: string }
 
 const actionLabel: Record<string, string> = {
     created: 'Work Order dibuat',
-    request_approved: 'Persetujuan department pengaju — WO dirilis',
-    request_rejected: 'Ditolak department pengaju',
+    request_approved: 'Disetujui atasan — diteruskan ke unit tujuan',
+    request_rejected: 'Ditolak atasan',
     request_updated: 'Revisi permintaan oleh pemohon',
     resubmitted: 'Diajukan ulang oleh pemohon',
+    split_created: 'Dibuat sebagai WO Terkait (Multi-Unit Split)',
+    split_spawned: 'Atasan menambahkan unit tujuan tambahan (Auto-Split)',
+    merged_into: 'Dikonsolidasikan ke WO Induk',
+    request_consolidated: 'Permintaan duplikat digabungkan ke WO ini',
+    rerouted: 'Dialihkan ke unit tujuan lain',
     cancelled: 'Work Order dibatalkan',
     accepted: 'Pelaksana menerima penugasan',
     time_started: 'Pelaksana mulai bekerja',
     time_paused: 'Timer dijeda',
     time_resumed: 'Timer dilanjutkan',
-    reviewed: 'Keputusan review HOD',
+    reviewed: 'Keputusan penerimaan unit tujuan',
     assigned: 'Penugasan pelaksana',
     submitted: 'Hasil diserahkan',
     verified: 'Hasil terverifikasi — WO ditutup',
@@ -436,6 +490,7 @@ function WorkflowStepper({
         );
 
     const isCancelled = status === 'cancelled';
+    const isMerged = status === 'merged';
     const isRejectedDept = status === 'rejected_by_dept';
     const isClosed = status === 'closed';
 
@@ -449,12 +504,12 @@ function WorkflowStepper({
             ? [
                   {
                       key: 'approval',
-                      label: isRejectedDept ? 'Ditolak Dept' : 'Persetujuan Dept',
+                      label: isRejectedDept ? 'Ditolak Atasan' : 'Persetujuan Atasan',
                       state: isRejectedDept
                           ? ('danger' as const)
                           : status === 'pending_dept_approval'
                             ? ('current' as const)
-                            : isCancelled
+                            : isCancelled || isMerged
                               ? ('pending' as const)
                               : ('done' as const),
                   },
@@ -462,7 +517,7 @@ function WorkflowStepper({
             : []),
         {
             key: 'review',
-            label: 'Review HOD',
+            label: 'Penerimaan Unit',
             state: ['waiting_hod', 'hod_approved', 'scheduled'].includes(status)
                 ? ('current' as const)
                 : [
@@ -479,7 +534,7 @@ function WorkflowStepper({
         },
         {
             key: 'work',
-            label: status === 'revision' ? 'Revisi Pelaksana' : 'Dikerjakan',
+            label: status === 'revision' ? 'Revisi Pelaksana' : 'Pengerjaan',
             state:
                 status === 'revision'
                     ? ('warning' as const)
@@ -501,12 +556,18 @@ function WorkflowStepper({
         },
         {
             key: 'done',
-            label: isCancelled ? 'Dibatalkan' : 'Selesai',
-            state: isCancelled
-                ? ('muted' as const)
-                : isClosed
-                  ? ('done' as const)
-                  : ('pending' as const),
+            label: isMerged
+                ? 'Digabung ke Induk'
+                : isCancelled
+                  ? 'Dibatalkan'
+                  : 'Selesai',
+            state: isMerged
+                ? ('current' as const)
+                : isCancelled
+                  ? ('muted' as const)
+                  : isClosed
+                    ? ('done' as const)
+                    : ('pending' as const),
         },
     ];
 
@@ -627,6 +688,12 @@ function StatusFallbackCard({
                     title: 'Work Order Selesai & Ditutup',
                     body: 'Seluruh pekerjaan telah diverifikasi dan diarsipkan.',
                     tone: 'border-emerald-200 bg-success-subtle/60 text-success',
+                };
+            case 'merged':
+                return {
+                    title: 'Permintaan Digabung ke WO Induk',
+                    body: 'Tiket ini telah dikonsolidasikan ke WO Induk yang aktif. Anda tetap bisa memantau progres penyelesaian melalui tautan WO Induk.',
+                    tone: 'border-blue-200 bg-info-subtle/60 text-info',
                 };
             case 'cancelled':
                 return {
@@ -1007,8 +1074,12 @@ export default function ShowWorkOrder(props: PageProps) {
         null,
     );
 
-    const canReview = auth.can?.['work-order.review'] ?? false;
-    const canAssign = auth.can?.['work-order.assign'] ?? false;
+    const canReview =
+        props.can_review_target ??
+        (auth.can?.['work-order.review'] ?? false);
+    const canAssign =
+        props.can_assign_target ??
+        (auth.can?.['work-order.assign'] ?? false);
     const canSubmit = auth.can?.['work-order.submit'] ?? false;
     const canVerify = props.can_verify_target ?? (auth.can?.['work-order.verify'] ?? false);
     const canExtend = auth.can?.['work-order.extend'] ?? false;
@@ -1046,9 +1117,7 @@ export default function ShowWorkOrder(props: PageProps) {
                 (props.can_update_planning || props.can_decide_schedule)),
     );
 
-    const hasSecondaryAction = Boolean(
-        props.can_cancel_duplicate || props.can_cancel_request,
-    );
+    const hasSecondaryAction = Boolean(props.can_cancel_request);
 
     const hasExecutionSummary = Boolean(
         workOrder.hod_action !== null ||
@@ -1274,12 +1343,52 @@ export default function ShowWorkOrder(props: PageProps) {
                         />
                         <div>
                             <p className="font-semibold text-danger">
-                                Permintaan ditolak oleh departemen pengaju
+                                Permintaan ditolak oleh atasan pengaju
                             </p>
                             <p className="mt-0.5 text-ink-muted">
                                 {workOrder.request_rejection_reason}
                             </p>
                         </div>
+                    </div>
+                )}
+
+                {/* Consolidation Banner (when this WO is merged into a Parent WO) */}
+                {props.merged_into && (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-info/30 bg-info-subtle/70 px-4 py-3 text-xs">
+                        <div className="flex items-start gap-2.5">
+                            <GitMerge
+                                aria-hidden="true"
+                                className="mt-0.5 size-4 shrink-0 text-info"
+                            />
+                            <div>
+                                <p className="font-semibold text-info">
+                                    Permintaan ini dikonsolidasikan ke WO Induk{' '}
+                                    <span className="font-mono">
+                                        {props.merged_into.nomor_wo}
+                                    </span>
+                                </p>
+                                <p className="mt-0.5 text-ink-muted">
+                                    {props.merged_into.title}
+                                    {props.merged_into.target_unit_label
+                                        ? ` · ${props.merged_into.target_unit_label}`
+                                        : ''}
+                                    {props.merged_into.merge_notes
+                                        ? ` — Catatan: ${props.merged_into.merge_notes}`
+                                        : ''}
+                                </p>
+                            </div>
+                        </div>
+                        <Button asChild size="sm" variant="outline" className="h-8 text-xs">
+                            <Link
+                                href={showWorkOrder({
+                                    tenant,
+                                    workOrder: props.merged_into.id,
+                                })}
+                            >
+                                Buka WO Induk
+                                <ExternalLink className="size-3" aria-hidden="true" />
+                            </Link>
+                        </Button>
                     </div>
                 )}
 
@@ -1759,6 +1868,25 @@ export default function ShowWorkOrder(props: PageProps) {
                                                                     )}
                                                                 </>
                                                             )}
+                                                         {typeof event.meta
+                                                            ?.from_unit ===
+                                                            'string' &&
+                                                            typeof event.meta
+                                                                ?.to_unit ===
+                                                                'string' && (
+                                                                <>
+                                                                    {' · '}
+                                                                    {
+                                                                        event.meta
+                                                                            .from_unit as string
+                                                                    }
+                                                                    {' → '}
+                                                                    {
+                                                                        event.meta
+                                                                            .to_unit as string
+                                                                    }
+                                                                </>
+                                                            )}
                                                         {typeof event.meta
                                                             ?.notes ===
                                                             'string' && (
@@ -1794,6 +1922,96 @@ export default function ShowWorkOrder(props: PageProps) {
                                 )}
                             </ol>
                         </section>
+                    {/* LEFT COLUMN end: Consolidation & Multi-Unit Related Cards */}
+                    {props.merged_requests && props.merged_requests.length > 0 && (
+                        <section className="space-y-3 rounded-xl border border-info/25 bg-card p-4 shadow-card sm:p-5">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+                                <div className="flex items-center gap-2">
+                                    <GitMerge className="size-4 text-info" aria-hidden="true" />
+                                    <h2 className="text-sm font-semibold text-ink">
+                                        Permintaan Konsolidasi (Co-Requester)
+                                    </h2>
+                                </div>
+                                <span className="rounded-full bg-info-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-info">
+                                    Konsolidasi · {props.merged_requests.length + 1} Permintaan
+                                </span>
+                            </div>
+                            <ul className="space-y-2.5">
+                                {props.merged_requests.map((item) => (
+                                    <li
+                                        key={item.id}
+                                        className="rounded-lg border border-border/80 bg-surface-raised/60 p-3 text-xs"
+                                    >
+                                        <div className="flex flex-wrap items-center justify-between gap-2">
+                                            <Link
+                                                href={showWorkOrder({ tenant, workOrder: item.id })}
+                                                className="font-mono font-semibold text-brand-deep hover:underline dark:text-brand-strong"
+                                            >
+                                                {item.nomor_wo}
+                                            </Link>
+                                            <span className="text-[11px] text-ink-muted">
+                                                Pemohon: <strong>{item.requester_name ?? '—'}</strong>
+                                            </span>
+                                        </div>
+                                        <p className="mt-1 font-medium text-ink">{item.title}</p>
+                                        <p className="mt-0.5 text-ink-muted">{item.description}</p>
+                                        {item.merge_notes && (
+                                            <p className="mt-1 text-[11px] text-info">
+                                                Catatan konsolidasi: {item.merge_notes}
+                                            </p>
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+
+                    {props.related_work_orders && props.related_work_orders.length > 0 && (
+                        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
+                            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
+                                <div className="flex items-center gap-2">
+                                    <ClipboardCheck className="size-4 text-brand" aria-hidden="true" />
+                                    <h2 className="text-sm font-semibold text-ink">
+                                        WO Terkait (Multi-Unit Split)
+                                    </h2>
+                                </div>
+                                <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-deep dark:text-brand-strong">
+                                    {props.related_work_orders.length} unit terkait
+                                </span>
+                            </div>
+                            <ul className="space-y-2">
+                                {props.related_work_orders.map((rel) => (
+                                    <li key={rel.id}>
+                                        <Link
+                                            href={showWorkOrder({ tenant, workOrder: rel.id })}
+                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-raised/50 px-3 py-2.5 text-xs transition-colors hover:border-brand/40 hover:bg-surface-raised"
+                                        >
+                                            <div className="min-w-0 space-y-0.5">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="font-mono font-semibold text-brand-deep dark:text-brand-strong">
+                                                        {rel.nomor_wo}
+                                                    </span>
+                                                    {rel.is_parent && (
+                                                        <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                            WO Utama
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="truncate text-ink-muted">
+                                                    {rel.is_cross_branch && rel.target_tenant_name
+                                                        ? `${rel.target_tenant_name} · `
+                                                        : ''}
+                                                    {rel.target_unit_label ?? '—'}
+                                                </p>
+                                            </div>
+                                            <StatusBadge status={rel.status} compact />
+                                        </Link>
+                                    </li>
+                                ))}
+                            </ul>
+                        </section>
+                    )}
+
                     </div>
 
                     {/* RIGHT STICKY RAIL (5/12): Role-based Action Panels & SLA Control */}
@@ -1816,7 +2034,8 @@ export default function ShowWorkOrder(props: PageProps) {
 
                         {props.can_decide_request && (
                             <RequestApprovalPanel
-                                workOrderId={workOrder.id}
+                                workOrder={workOrder}
+                                targetBranches={props.targetBranches ?? []}
                                 duplicateCandidates={props.duplicate_candidates}
                             />
                         )}
@@ -1838,6 +2057,9 @@ export default function ShowWorkOrder(props: PageProps) {
                                 isAccident={isAccident}
                                 canAssign={canAssign}
                                 canReview={canReview}
+                                targetBranches={props.targetBranches ?? []}
+                                rerouteState={props.reroute_state}
+                                duplicateCandidates={props.duplicate_candidates}
                             />
                         )}
 
@@ -1880,14 +2102,6 @@ export default function ShowWorkOrder(props: PageProps) {
                                 <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
                                     Tindakan Lainnya
                                 </p>
-                                {props.can_cancel_duplicate && (
-                                    <CancelDuplicatePanel
-                                        workOrderId={workOrder.id}
-                                        duplicateCandidates={
-                                            props.duplicate_candidates
-                                        }
-                                    />
-                                )}
                                 {props.can_cancel_request && (
                                     <CancelRequestPanel workOrder={workOrder} />
                                 )}
@@ -1957,12 +2171,18 @@ function UnifiedTargetPanel({
     isAccident,
     canAssign,
     canReview,
+    targetBranches,
+    rerouteState,
+    duplicateCandidates,
 }: {
     workOrder: PageProps['workOrder'];
     employees: EmployeeOption[];
     isAccident: boolean;
     canAssign: boolean;
     canReview: boolean;
+    targetBranches: TargetBranchOption[];
+    rerouteState?: PageProps['reroute_state'];
+    duplicateCandidates: MergeCandidate[];
 }) {
     const tenant = useRequiredTenant('work-orders.show');
     const isRevision = workOrder.status === 'assigned';
@@ -1973,8 +2193,10 @@ function UnifiedTargetPanel({
         (workOrder.status === 'waiting_hod' ||
             workOrder.status === 'hod_approved' ||
             workOrder.status === 'scheduled');
+    const canRerouteOption = isWaitingHod && targetBranches.length > 0;
+    const canMergeOption = isWaitingHod;
 
-    const [activeTab, setActiveTab] = useState<'assign' | 'schedule'>(
+    const [activeTab, setActiveTab] = useState<'assign' | 'schedule' | 'reroute' | 'merge'>(
         canAssign ? 'assign' : 'schedule',
     );
     const [searchQuery, setSearchQuery] = useState('');
@@ -1998,6 +2220,31 @@ function UnifiedTargetPanel({
         scheduled_date: workOrder.scheduled_date ?? '',
         hod_notes: workOrder.hod_notes ?? '',
     });
+
+    const rerouteForm = useForm<{
+        target_tenant_id: string;
+        target_department_id: string;
+        target_division_id: string;
+        reason: string;
+    }>({
+        target_tenant_id:
+            workOrder.target_tenant_id ?? targetBranches[0]?.id ?? '',
+        target_department_id: workOrder.target_department_id ?? '',
+        target_division_id: workOrder.target_division_id ?? '',
+        reason: '',
+    });
+
+    const rerouteSameUnit =
+        rerouteForm.data.target_tenant_id ===
+            (workOrder.target_tenant_id ?? targetBranches[0]?.id ?? '') &&
+        (rerouteForm.data.target_department_id || null) ===
+            (workOrder.target_department_id ?? null) &&
+        (rerouteForm.data.target_division_id || null) ===
+            (workOrder.target_division_id ?? null);
+
+    const rerouteCount = rerouteState?.count ?? 0;
+    const rerouteMax = rerouteState?.max ?? 2;
+    const rerouteLocked = Boolean(rerouteState?.locked_by_limit);
 
     const filteredEmployees = useMemo(() => {
         const q = searchQuery.trim().toLowerCase();
@@ -2052,42 +2299,85 @@ function UnifiedTargetPanel({
                 )}
             </div>
 
-            {canAssign && canScheduleOption && (
+            {(canAssign || canScheduleOption || canRerouteOption || canMergeOption) && (
                 <div
                     role="tablist"
                     aria-label="Mode Penerimaan Work Order"
                     className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-raised p-1"
                 >
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'assign'}
-                        onClick={() => setActiveTab('assign')}
-                        className={cn(
-                            'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-                            activeTab === 'assign'
-                                ? 'bg-card font-semibold text-ink shadow-2xs'
-                                : 'text-ink-muted hover:text-ink',
-                        )}
-                    >
-                        <UserCheck className="size-3.5" aria-hidden="true" />
-                        Terima &amp; Delegasikan
-                    </button>
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={activeTab === 'schedule'}
-                        onClick={() => setActiveTab('schedule')}
-                        className={cn(
-                            'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors',
-                            activeTab === 'schedule'
-                                ? 'bg-card font-semibold text-ink shadow-2xs'
-                                : 'text-ink-muted hover:text-ink',
-                        )}
-                    >
-                        <Calendar className="size-3.5" aria-hidden="true" />
-                        Jadwalkan
-                    </button>
+                    {canAssign && (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'assign'}
+                            onClick={() => setActiveTab('assign')}
+                            className={cn(
+                                'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                                activeTab === 'assign'
+                                    ? 'bg-card font-semibold text-ink shadow-2xs'
+                                    : 'text-ink-muted hover:text-ink',
+                            )}
+                        >
+                            <UserCheck className="size-3.5" aria-hidden="true" />
+                            Terima &amp; Delegasikan
+                        </button>
+                    )}
+                    {canScheduleOption && (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'schedule'}
+                            onClick={() => setActiveTab('schedule')}
+                            className={cn(
+                                'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                                activeTab === 'schedule'
+                                    ? 'bg-card font-semibold text-ink shadow-2xs'
+                                    : 'text-ink-muted hover:text-ink',
+                            )}
+                        >
+                            <Calendar className="size-3.5" aria-hidden="true" />
+                            Jadwalkan
+                        </button>
+                    )}
+                    {canRerouteOption && (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'reroute'}
+                            onClick={() => setActiveTab('reroute')}
+                            className={cn(
+                                'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                                activeTab === 'reroute'
+                                    ? 'bg-card font-semibold text-ink shadow-2xs'
+                                    : 'text-ink-muted hover:text-ink',
+                            )}
+                        >
+                            <ArrowRightLeft className="size-3.5" aria-hidden="true" />
+                            Alihkan Unit
+                        </button>
+                    )}
+                    {canMergeOption && (
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === 'merge'}
+                            onClick={() => setActiveTab('merge')}
+                            className={cn(
+                                'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                                activeTab === 'merge'
+                                    ? 'bg-card font-semibold text-ink shadow-2xs'
+                                    : 'text-ink-muted hover:text-ink',
+                            )}
+                        >
+                            <GitMerge className="size-3.5" aria-hidden="true" />
+                            Gabung Duplikat
+                            {duplicateCandidates.length > 0 && (
+                                <span className="rounded-full bg-warning-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning-ink">
+                                    {duplicateCandidates.length}
+                                </span>
+                            )}
+                        </button>
+                    )}
                 </div>
             )}
 
@@ -2369,6 +2659,133 @@ function UnifiedTargetPanel({
                             : 'Simpan sebagai Terjadwal'}
                     </Button>
                 </form>
+            )}
+
+            {activeTab === 'reroute' && canRerouteOption && (
+                <form
+                    className="space-y-3.5"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        rerouteForm.post(
+                            rerouteWorkOrder({
+                                tenant,
+                                workOrder: workOrder.id,
+                            }).url,
+                            { preserveScroll: true },
+                        );
+                    }}
+                >
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-surface-raised/70 px-3 py-2 text-[11px]">
+                        <span className="text-ink-muted">
+                            Alihkan jika bukan lingkup unit Anda (tanpa ulang
+                            persetujuan atasan).
+                        </span>
+                        <span className="shrink-0 rounded-full bg-card px-2 py-0.5 font-mono text-[10px] font-semibold text-ink">
+                            {rerouteCount}/{rerouteMax}
+                        </span>
+                    </div>
+
+                    {rerouteLocked ? (
+                        <div className="rounded-lg border border-danger/30 bg-danger-subtle px-3 py-2.5 text-xs text-danger">
+                            Batas pengalihan antar-departemen ({rerouteMax}x) telah
+                            tercapai. Hubungi{' '}
+                            <strong>GM / DGM / Admin Cabang</strong> untuk
+                            penentuan unit pelaksana final.
+                        </div>
+                    ) : (
+                        <>
+                            <WorkOrderTargetPicker
+                                branches={targetBranches}
+                                activeTenantId={workOrder.tenant?.id ?? null}
+                                targetTenantId={rerouteForm.data.target_tenant_id}
+                                targetDepartmentId={
+                                    rerouteForm.data.target_department_id
+                                }
+                                targetDivisionId={
+                                    rerouteForm.data.target_division_id
+                                }
+                                onChange={(next) =>
+                                    rerouteForm.setData({
+                                        ...rerouteForm.data,
+                                        target_tenant_id: next.target_tenant_id,
+                                        target_department_id:
+                                            next.target_department_id,
+                                        target_division_id:
+                                            next.target_division_id,
+                                    })
+                                }
+                                errors={{
+                                    target_tenant_id:
+                                        rerouteForm.errors.target_tenant_id,
+                                    target_department_id:
+                                        rerouteForm.errors.target_department_id,
+                                    target_division_id:
+                                        rerouteForm.errors.target_division_id,
+                                }}
+                                idPrefix="wo-reroute"
+                                compact
+                            />
+
+                            {rerouteSameUnit && (
+                                <p className="text-[11px] text-warning-ink">
+                                    Pilih unit atau cabang yang berbeda dari
+                                    tujuan saat ini.
+                                </p>
+                            )}
+
+                            <div className="space-y-1.5">
+                                <Label htmlFor="reroute_reason" className="text-xs">
+                                    Alasan Pengalihan Unit{' '}
+                                    <span className="text-danger">*</span>
+                                </Label>
+                                <Textarea
+                                    id="reroute_reason"
+                                    rows={2}
+                                    required
+                                    minLength={5}
+                                    placeholder="Contoh: Pekerjaan ini menyangkut instalasi jaringan CCTV, bukan kelistrikan Engineering."
+                                    value={rerouteForm.data.reason}
+                                    onChange={(e) =>
+                                        rerouteForm.setData('reason', e.target.value)
+                                    }
+                                    aria-invalid={Boolean(
+                                        rerouteForm.errors.reason,
+                                    )}
+                                />
+                                {rerouteForm.errors.reason && (
+                                    <p className="text-xs text-danger">
+                                        {rerouteForm.errors.reason}
+                                    </p>
+                                )}
+                            </div>
+
+                            <Button
+                                type="submit"
+                                className="w-full"
+                                disabled={
+                                    rerouteForm.processing ||
+                                    rerouteSameUnit ||
+                                    rerouteForm.data.reason.trim().length < 5
+                                }
+                            >
+                                <ArrowRightLeft
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                                {rerouteForm.processing
+                                    ? 'Mengalihkan…'
+                                    : 'Alihkan ke Unit Ini'}
+                            </Button>
+                        </>
+                    )}
+                </form>
+            )}
+
+            {activeTab === 'merge' && canMergeOption && (
+                <ConsolidateWorkOrderForm
+                    workOrderId={workOrder.id}
+                    initialCandidates={duplicateCandidates}
+                />
             )}
         </section>
     );
@@ -3103,19 +3520,122 @@ function PlanningPanel({
     );
 }
 
+type AdditionalTargetDraft = {
+    key: string;
+    target_tenant_id: string;
+    target_department_id: string;
+    target_division_id: string;
+    notes: string;
+};
+
 /**
- * R2/R3: keputusan approver department pengaju.
+ * Tahap 1: Persetujuan Atasan Pengirim (setujui, ubah tujuan, tambah multi-unit
+ * split, konsolidasi ke WO Induk, atau tolak).
  */
 function RequestApprovalPanel({
-    workOrderId,
+    workOrder,
+    targetBranches,
     duplicateCandidates,
 }: {
-    workOrderId: string;
-    duplicateCandidates: { id: string; nomor_wo: string }[];
+    workOrder: PageProps['workOrder'];
+    targetBranches: TargetBranchOption[];
+    duplicateCandidates: MergeCandidate[];
 }) {
     const tenant = useRequiredTenant('work-orders.request.approve');
+    const [activeTab, setActiveTab] = useState<'approve' | 'merge'>('approve');
+    const [showTargetOptions, setShowTargetOptions] = useState(false);
     const [rejectOpen, setRejectOpen] = useState(false);
+
+    const initialBranchId =
+        workOrder.target_tenant_id ?? targetBranches[0]?.id ?? '';
+    const initialDeptId = workOrder.target_department_id ?? '';
+    const initialDivId = workOrder.target_division_id ?? '';
+
+    const [primaryTarget, setPrimaryTarget] = useState({
+        target_tenant_id: initialBranchId,
+        target_department_id: initialDeptId,
+        target_division_id: initialDivId,
+    });
+    const [adjustmentNotes, setAdjustmentNotes] = useState('');
+    const [additionalTargets, setAdditionalTargets] = useState<
+        AdditionalTargetDraft[]
+    >([]);
+    const [approving, setApproving] = useState(false);
+    const [approveErrors, setApproveErrors] = useState<Record<string, string>>(
+        {},
+    );
+
     const rejectForm = useForm<{ reason: string }>({ reason: '' });
+
+    const targetModified =
+        primaryTarget.target_tenant_id !== initialBranchId ||
+        (primaryTarget.target_department_id || null) !==
+            (initialDeptId || null) ||
+        (primaryTarget.target_division_id || null) !== (initialDivId || null);
+
+    const addExtraUnit = () => {
+        if (additionalTargets.length >= 5) return;
+        const branch =
+            targetBranches.find(
+                (b) => b.id === primaryTarget.target_tenant_id,
+            ) ?? targetBranches[0];
+        if (!branch) return;
+
+        const firstOtherDept = branch.departments.find(
+            (d) =>
+                d.id !== primaryTarget.target_department_id &&
+                !additionalTargets.some((t) => t.target_department_id === d.id),
+        );
+        const fallbackDept = firstOtherDept ?? branch.departments[0];
+
+        setAdditionalTargets((prev) => [
+            ...prev,
+            {
+                key: `${Date.now()}-${prev.length}`,
+                target_tenant_id: branch.id,
+                target_department_id: fallbackDept?.id ?? '',
+                target_division_id: fallbackDept
+                    ? ''
+                    : (branch.standalone_divisions[0]?.id ?? ''),
+                notes: '',
+            },
+        ]);
+    };
+
+    const submitApprove = () => {
+        setApproving(true);
+        setApproveErrors({});
+
+        const payload: Record<string, unknown> = {};
+        if (targetModified) {
+            payload.target_tenant_id = primaryTarget.target_tenant_id;
+            payload.target_department_id =
+                primaryTarget.target_department_id || null;
+            payload.target_division_id =
+                primaryTarget.target_division_id || null;
+            if (adjustmentNotes.trim() !== '') {
+                payload.adjustment_notes = adjustmentNotes.trim();
+            }
+        }
+        if (additionalTargets.length > 0) {
+            payload.additional_targets = additionalTargets.map((item) => ({
+                target_tenant_id: item.target_tenant_id,
+                target_department_id: item.target_department_id || null,
+                target_division_id: item.target_division_id || null,
+                notes: item.notes.trim() !== '' ? item.notes.trim() : null,
+            }));
+        }
+
+        router.post(
+            approveRequestAction({ tenant, workOrder: workOrder.id }).url,
+            payload as never,
+            {
+                preserveScroll: true,
+                onError: (errors) => setApproveErrors(errors),
+                onFinish: () => setApproving(false),
+            },
+        );
+    };
 
     return (
         <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
@@ -3123,54 +3643,309 @@ function RequestApprovalPanel({
                 <ShieldCheck aria-hidden="true" className="size-4 text-info" />
                 <div>
                     <h2 className="text-sm font-semibold text-ink">
-                        Keputusan Departemen Pengaju
+                        Persetujuan Atasan
                     </h2>
                     <p className="text-[11px] text-ink-muted">
-                        Rilis permintaan ini ke departemen tujuan atau tolak.
+                        Otorisasi permintaan sebelum diteruskan ke unit tujuan.
                     </p>
                 </div>
             </div>
 
-            {duplicateCandidates.length > 0 && (
-                <p className="flex items-start gap-1.5 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-xs text-warning-ink">
-                    <TriangleAlert
-                        aria-hidden="true"
-                        className="mt-0.5 size-3.5 shrink-0"
-                    />
-                    <span>
-                        Kemungkinan duplikat:{' '}
-                        <span className="font-mono font-semibold">
-                            {duplicateCandidates
-                                .map((candidate) => candidate.nomor_wo)
-                                .join(', ')}
-                        </span>{' '}
-                        — pastikan sebelum memutuskan.
-                    </span>
-                </p>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-                <Button
-                    onClick={() =>
-                        router.post(
-                            approveRequestAction({
-                                tenant,
-                                workOrder: workOrderId,
-                            }).url,
-                            {},
-                            { preserveScroll: true },
-                        )
-                    }
+            <div
+                role="tablist"
+                aria-label="Keputusan Persetujuan Atasan"
+                className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-raised p-1"
+            >
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'approve'}
+                    onClick={() => setActiveTab('approve')}
+                    className={cn(
+                        'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                        activeTab === 'approve'
+                            ? 'bg-card font-semibold text-ink shadow-2xs'
+                            : 'text-ink-muted hover:text-ink',
+                    )}
                 >
-                    Setujui &amp; Rilis
-                </Button>
-                <Button
-                    variant="destructive"
-                    onClick={() => setRejectOpen(true)}
+                    <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                    Setujui / Tolak
+                </button>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === 'merge'}
+                    onClick={() => setActiveTab('merge')}
+                    className={cn(
+                        'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
+                        activeTab === 'merge'
+                            ? 'bg-card font-semibold text-ink shadow-2xs'
+                            : 'text-ink-muted hover:text-ink',
+                    )}
                 >
-                    Tolak
-                </Button>
+                    <GitMerge className="size-3.5" aria-hidden="true" />
+                    Gabung WO Induk
+                    {duplicateCandidates.length > 0 && (
+                        <span className="rounded-full bg-warning-subtle px-1.5 py-0.5 font-mono text-[10px] font-semibold text-warning-ink">
+                            {duplicateCandidates.length}
+                        </span>
+                    )}
+                </button>
             </div>
+
+            {activeTab === 'approve' ? (
+                <div className="space-y-3">
+                    {duplicateCandidates.length > 0 && (
+                        <div className="flex items-start justify-between gap-2 rounded-md border border-warning/30 bg-warning/10 px-2.5 py-2 text-xs text-warning-ink">
+                            <div className="flex items-start gap-1.5">
+                                <TriangleAlert
+                                    aria-hidden="true"
+                                    className="mt-0.5 size-3.5 shrink-0"
+                                />
+                                <span>
+                                    Ditemukan{' '}
+                                    <strong>
+                                        {duplicateCandidates.length} WO aktif serupa
+                                    </strong>{' '}
+                                    (
+                                    <span className="font-mono font-semibold">
+                                        {duplicateCandidates
+                                            .slice(0, 3)
+                                            .map((c) => c.nomor_wo)
+                                            .join(', ')}
+                                    </span>
+                                    ). Bila double WO, gunakan tab{' '}
+                                    <strong>Gabung WO Induk</strong>.
+                                </span>
+                            </div>
+                        </div>
+                    )}
+
+                    {targetBranches.length > 0 && (
+                        <div className="rounded-lg border border-border bg-surface-raised/50">
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    setShowTargetOptions((prev) => !prev)
+                                }
+                                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-ink hover:bg-surface-raised"
+                            >
+                                <span>
+                                    Ubah Tujuan / Tambah Unit Lain
+                                    {(targetModified ||
+                                        additionalTargets.length > 0) && (
+                                        <span className="ml-1.5 rounded bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                            {[
+                                                targetModified
+                                                    ? 'Tujuan diubah'
+                                                    : null,
+                                                additionalTargets.length > 0
+                                                    ? `+${additionalTargets.length} unit`
+                                                    : null,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' · ')}
+                                        </span>
+                                    )}
+                                </span>
+                                {showTargetOptions ? (
+                                    <ChevronUp className="size-3.5 text-ink-subtle" />
+                                ) : (
+                                    <ChevronDown className="size-3.5 text-ink-subtle" />
+                                )}
+                            </button>
+
+                            {showTargetOptions && (
+                                <div className="space-y-3 border-t border-border p-3">
+                                    <div className="space-y-2">
+                                        <p className="text-[11px] font-semibold text-ink-muted">
+                                            Unit Tujuan Utama
+                                        </p>
+                                        <WorkOrderTargetPicker
+                                            branches={targetBranches}
+                                            activeTenantId={workOrder.tenant?.id ?? null}
+                                            targetTenantId={
+                                                primaryTarget.target_tenant_id
+                                            }
+                                            targetDepartmentId={
+                                                primaryTarget.target_department_id
+                                            }
+                                            targetDivisionId={
+                                                primaryTarget.target_division_id
+                                            }
+                                            onChange={(next) =>
+                                                setPrimaryTarget(next)
+                                            }
+                                            errors={{
+                                                target_tenant_id:
+                                                    approveErrors.target_tenant_id,
+                                                target_department_id:
+                                                    approveErrors.target_department_id,
+                                                target_division_id:
+                                                    approveErrors.target_division_id,
+                                            }}
+                                            idPrefix="approve-primary"
+                                            compact
+                                        />
+                                        {targetModified && (
+                                            <Input
+                                                placeholder="Catatan alasan penyesuaian tujuan (opsional)..."
+                                                value={adjustmentNotes}
+                                                onChange={(e) =>
+                                                    setAdjustmentNotes(
+                                                        e.target.value,
+                                                    )
+                                                }
+                                                className="h-8 text-xs"
+                                            />
+                                        )}
+                                    </div>
+
+                                    <div className="space-y-2 border-t border-border/80 pt-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <p className="text-[11px] font-semibold text-ink-muted">
+                                                Unit Tambahan (Auto-Split WO
+                                                Terkait)
+                                            </p>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-7 px-2 text-[11px]"
+                                                disabled={
+                                                    additionalTargets.length >= 5
+                                                }
+                                                onClick={addExtraUnit}
+                                            >
+                                                <Plus
+                                                    className="size-3"
+                                                    aria-hidden="true"
+                                                />
+                                                Tambah Unit
+                                            </Button>
+                                        </div>
+
+                                        {additionalTargets.map((extra, idx) => (
+                                            <div
+                                                key={extra.key}
+                                                className="space-y-2 rounded-lg border border-border bg-card p-2.5"
+                                            >
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-[11px] font-semibold text-ink">
+                                                        Unit Tambahan #{idx + 1}
+                                                    </span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            setAdditionalTargets(
+                                                                (prev) =>
+                                                                    prev.filter(
+                                                                        (t) =>
+                                                                            t.key !==
+                                                                            extra.key,
+                                                                    ),
+                                                            )
+                                                        }
+                                                        aria-label="Hapus unit tambahan"
+                                                        className="cursor-pointer rounded p-1 text-ink-subtle hover:bg-danger-subtle hover:text-danger"
+                                                    >
+                                                        <Trash2 className="size-3.5" />
+                                                    </button>
+                                                </div>
+                                                <WorkOrderTargetPicker
+                                                    branches={targetBranches}
+                                                    activeTenantId={
+                                                        workOrder.tenant?.id ?? null
+                                                    }
+                                                    targetTenantId={
+                                                        extra.target_tenant_id
+                                                    }
+                                                    targetDepartmentId={
+                                                        extra.target_department_id
+                                                    }
+                                                    targetDivisionId={
+                                                        extra.target_division_id
+                                                    }
+                                                    onChange={(next) =>
+                                                        setAdditionalTargets(
+                                                            (prev) =>
+                                                                prev.map((t) =>
+                                                                    t.key ===
+                                                                    extra.key
+                                                                        ? {
+                                                                              ...t,
+                                                                              ...next,
+                                                                          }
+                                                                        : t,
+                                                                ),
+                                                        )
+                                                    }
+                                                    idPrefix={`approve-extra-${idx}`}
+                                                    compact
+                                                />
+                                                <Input
+                                                    placeholder="Instruksi khusus untuk unit ini (opsional)..."
+                                                    value={extra.notes}
+                                                    onChange={(e) => {
+                                                        const val =
+                                                            e.target.value;
+                                                        setAdditionalTargets(
+                                                            (prev) =>
+                                                                prev.map((t) =>
+                                                                    t.key ===
+                                                                    extra.key
+                                                                        ? {
+                                                                              ...t,
+                                                                              notes: val,
+                                                                          }
+                                                                        : t,
+                                                                ),
+                                                        );
+                                                    }}
+                                                    className="h-8 text-xs"
+                                                />
+                                            </div>
+                                        ))}
+
+                                        {approveErrors.additional_targets && (
+                                            <p className="text-xs text-danger">
+                                                {
+                                                    approveErrors.additional_targets
+                                                }
+                                            </p>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                        <Button disabled={approving} onClick={submitApprove}>
+                            {approving
+                                ? 'Memproses…'
+                                : additionalTargets.length > 0
+                                  ? `Setujui & Kirim (${additionalTargets.length + 1} Unit)`
+                                  : targetModified
+                                    ? 'Setujui & Ubah Tujuan'
+                                    : 'Setujui & Teruskan'}
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="destructive"
+                            disabled={approving}
+                            onClick={() => setRejectOpen(true)}
+                        >
+                            Tolak
+                        </Button>
+                    </div>
+                </div>
+            ) : (
+                <ConsolidateWorkOrderForm
+                    workOrderId={workOrder.id}
+                    initialCandidates={duplicateCandidates}
+                />
+            )}
 
             <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
                 <DialogContent className="sm:max-w-md">
@@ -3188,7 +3963,7 @@ function RequestApprovalPanel({
                             rejectForm.post(
                                 rejectRequestAction({
                                     tenant,
-                                    workOrder: workOrderId,
+                                    workOrder: workOrder.id,
                                 }).url,
                                 {
                                     preserveScroll: true,
@@ -3590,157 +4365,8 @@ function CancelRequestPanel({ workOrder }: { workOrder: PageProps['workOrder'] }
 }
 
 /**
- * OQ-4b: reviewer department tujuan membatalkan WO sebagai DUPLIKAT.
+ * OQ-4b legacy helper removed: superseded by ConsolidateWorkOrderForm inside RequestApprovalPanel & UnifiedTargetPanel.
  */
-function CancelDuplicatePanel({
-    workOrderId,
-    duplicateCandidates,
-}: {
-    workOrderId: string;
-    duplicateCandidates: { id: string; nomor_wo: string }[];
-}) {
-    const tenant = useRequiredTenant('work-orders.request.cancel');
-    const [open, setOpen] = useState(false);
-    const form = useForm<{
-        duplicate_of: string;
-        reason: string;
-        is_review_duplicate: boolean;
-    }>({
-        duplicate_of: '',
-        reason: '',
-        is_review_duplicate: true,
-    });
-
-    return (
-        <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-                <p className="text-xs font-medium text-ink">
-                    Batalkan sebagai Duplikat
-                </p>
-                <p className="text-[11px] text-ink-muted">
-                    {duplicateCandidates.length > 0
-                        ? `Ditemukan ${duplicateCandidates.length} kandidat WO serupa (30 hari terakhir).`
-                        : 'Tidak ada kandidat WO serupa dalam 30 hari terakhir.'}
-                </p>
-            </div>
-
-            <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0"
-                disabled={duplicateCandidates.length === 0}
-                onClick={() => setOpen(true)}
-            >
-                <TriangleAlert className="size-3.5" aria-hidden="true" />
-                Duplikat
-            </Button>
-
-            <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="sm:max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>Batalkan sebagai duplikat</DialogTitle>
-                        <DialogDescription>
-                            Pilih Work Order asal yang diduplikasi oleh WO ini.
-                        </DialogDescription>
-                    </DialogHeader>
-                    <form
-                        className="space-y-4"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            form.post(
-                                cancelRequestAction({
-                                    tenant,
-                                    workOrder: workOrderId,
-                                }).url,
-                                {
-                                    preserveScroll: true,
-                                    onSuccess: () => {
-                                        form.reset();
-                                        setOpen(false);
-                                    },
-                                },
-                            );
-                        }}
-                    >
-                        <fieldset className="space-y-2">
-                            <legend className="text-sm font-medium">
-                                WO asal (wajib)
-                            </legend>
-                            {duplicateCandidates.map((candidate) => (
-                                <div
-                                    key={candidate.id}
-                                    className="flex items-center gap-2"
-                                >
-                                    <input
-                                        type="radio"
-                                        id={`duplicate-${candidate.id}`}
-                                        name="duplicate_of"
-                                        checked={
-                                            form.data.duplicate_of ===
-                                            candidate.id
-                                        }
-                                        onChange={() =>
-                                            form.setData(
-                                                'duplicate_of',
-                                                candidate.id,
-                                            )
-                                        }
-                                        className="accent-primary"
-                                    />
-                                    <Label
-                                        htmlFor={`duplicate-${candidate.id}`}
-                                        className="font-mono text-sm"
-                                    >
-                                        {candidate.nomor_wo}
-                                    </Label>
-                                </div>
-                            ))}
-                            {form.errors.duplicate_of && (
-                                <p className="text-xs text-danger">
-                                    {form.errors.duplicate_of}
-                                </p>
-                            )}
-                        </fieldset>
-
-                        <div className="space-y-1.5">
-                            <Label htmlFor="duplicate-reason">
-                                Alasan (opsional)
-                            </Label>
-                            <Textarea
-                                id="duplicate-reason"
-                                rows={2}
-                                value={form.data.reason}
-                                onChange={(event) =>
-                                    form.setData('reason', event.target.value)
-                                }
-                            />
-                        </div>
-
-                        <DialogFooter>
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={() => setOpen(false)}
-                            >
-                                Kembali
-                            </Button>
-                            <Button
-                                type="submit"
-                                variant="destructive"
-                                disabled={
-                                    form.processing ||
-                                    form.data.duplicate_of === ''
-                                }
-                            >
-                                Batalkan sebagai Duplikat
-                            </Button>
-                        </DialogFooter>
-                    </form>
-                </DialogContent>
-            </Dialog>
-        </div>
-    );
-}
 
 /**
  * R15–R17: panel tugas untuk pelaksana dengan timer live server-computed.

@@ -231,6 +231,11 @@ function ApprovalCard({
                     >
                         Tolak
                     </Button>
+                    <Button asChild size="sm" variant="outline">
+                        <Link href={showWorkOrder({ tenant, workOrder: request.id })}>
+                            Tinjau Detail (Ubah / Split / Gabung)
+                        </Link>
+                    </Button>
                     <span className="text-xs text-ink-subtle">
                         Setelah disetujui, permintaan diteruskan ke unit tujuan.
                     </span>
@@ -354,14 +359,14 @@ export default function WorkOrderApprovals({ requests }: PageProps) {
 
     return (
         <>
-            <Head title="Approval Permintaan" />
+            <Head title="Persetujuan Atasan" />
 
             <div className="space-y-6">
                 {requests.data.length === 0 ? (
                     <div className="rounded-2xl border border-border bg-card p-12 text-center">
                         <p className="text-ink-muted">
-                            Tidak ada permintaan Work Order yang menunggu persetujuan
-                            Anda saat ini.
+                            Tidak ada permintaan Work Order yang menunggu persetujuan atasan
+                            saat ini.
                         </p>
                     </div>
                 ) : (
@@ -395,8 +400,8 @@ export default function WorkOrderApprovals({ requests }: PageProps) {
 }
 
 WorkOrderApprovals.layout = {
-    breadcrumbs: [{ title: 'Work Order' }, { title: 'Approval Permintaan' }],
-    title: 'Approval Permintaan',
+    breadcrumbs: [{ title: 'Work Order' }, { title: 'Persetujuan Atasan' }],
+    title: 'Persetujuan Atasan',
     description:
-        'Pengajuan Work Order dari staf divisi/departemen yang menunggu persetujuan atasan atau HOD asal',
+        'Pengajuan Work Order tim Anda yang menunggu otorisasi, penyesuaian tujuan, multi-unit split, atau konsolidasi sebelum diteruskan ke unit pelaksana',
 };

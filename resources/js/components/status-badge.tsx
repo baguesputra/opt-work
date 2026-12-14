@@ -7,6 +7,7 @@ import {
     CircleX,
     ClipboardCheck,
     Eye,
+    GitMerge,
     Hammer,
     Hourglass,
     Inbox,
@@ -33,6 +34,7 @@ export type WoStatus =
     | 'pending_verify'
     | 'revision'
     | 'closed'
+    | 'merged'
     | 'cancelled'
     | 'overdue'
     | 'escalated';
@@ -47,22 +49,22 @@ const statusSpec: Record<
         className: 'bg-surface-raised text-ink-muted border-border',
     },
     pending_dept_approval: {
-        label: 'Menunggu Persetujuan Dept Pengaju',
+        label: 'Menunggu Persetujuan Atasan',
         icon: Hourglass,
         className: 'bg-warning-subtle text-warning border-warning/25',
     },
     rejected_by_dept: {
-        label: 'Ditolak Dept Pengaju',
+        label: 'Ditolak Atasan',
         icon: CircleX,
         className: 'bg-danger-subtle text-danger border-danger/25',
     },
     waiting_hod: {
-        label: 'Menunggu Keputusan HOD',
+        label: 'Menunggu Penerimaan Unit',
         icon: Inbox,
         className: 'bg-warning-subtle text-warning border-warning/25',
     },
     hod_approved: {
-        label: 'Disetujui HOD',
+        label: 'Diterima Unit Tujuan',
         icon: ClipboardCheck,
         className: 'bg-info-subtle text-info border-info/25',
     },
@@ -77,12 +79,12 @@ const statusSpec: Record<
         className: 'bg-info-subtle text-info border-info/25',
     },
     in_progress: {
-        label: 'Dikerjakan',
+        label: 'Dalam Pengerjaan',
         icon: Hammer,
         className: 'bg-warning-subtle text-warning border-warning/25',
     },
     pending_verify: {
-        label: 'Menunggu Verifikasi',
+        label: 'Menunggu Verifikasi Hasil',
         icon: Eye,
         className: 'bg-warning-subtle text-warning border-warning/25',
     },
@@ -95,6 +97,11 @@ const statusSpec: Record<
         label: 'Selesai',
         icon: CircleCheck,
         className: 'bg-success-subtle text-success border-success/25',
+    },
+    merged: {
+        label: 'Digabung ke WO Induk',
+        icon: GitMerge,
+        className: 'bg-info-subtle text-info border-info/25',
     },
     cancelled: {
         label: 'Dibatalkan',
@@ -115,11 +122,13 @@ const statusSpec: Record<
 
 /** Shorter labels for dense contexts (tables); meaning is preserved. */
 const compactLabel: Partial<Record<WoStatus, string>> = {
-    pending_dept_approval: 'Menunggu Dept',
-    rejected_by_dept: 'Ditolak Dept',
-    waiting_hod: 'Menunggu HOD',
+    pending_dept_approval: 'Persetujuan Atasan',
+    rejected_by_dept: 'Ditolak Atasan',
+    waiting_hod: 'Penerimaan Unit',
+    hod_approved: 'Diterima',
     pending_verify: 'Verifikasi',
     in_progress: 'Dikerjakan',
+    merged: 'Digabung',
 };
 
 /** Full label for a status — for text contexts without the badge (timelines). */

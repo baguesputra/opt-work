@@ -59,6 +59,7 @@ function resolveProgress(status: WoStatus): {
         case 'closed':
             return { currentIndex: 6 };
         case 'cancelled':
+        case 'merged':
             return { currentIndex: -1 };
     }
 }
@@ -70,7 +71,7 @@ export function WorkflowSteps({
     status: WoStatus;
     className?: string;
 }) {
-    if (status === 'cancelled') {
+    if (status === 'cancelled' || status === 'merged') {
         return (
             <div
                 aria-label="Tahapan siklus Work Order"
@@ -81,10 +82,14 @@ export function WorkflowSteps({
             >
                 <span className="inline-flex items-center gap-2 font-medium text-ink">
                     <Ban className="size-3.5 text-ink-subtle" aria-hidden="true" />
-                    Work Order Dibatalkan
+                    {status === 'merged'
+                        ? 'Work Order Digabung ke WO Utama'
+                        : 'Work Order Dibatalkan'}
                 </span>
                 <span className="text-[11px] text-ink-subtle">
-                    Alur pengerjaan dihentikan
+                    {status === 'merged'
+                        ? 'Penanganan berjalan di WO induk'
+                        : 'Alur pengerjaan dihentikan'}
                 </span>
             </div>
         );

@@ -39,6 +39,7 @@ declare module '@inertiajs/core' {
             navCounts?: {
                 openWorkOrders: number;
                 pendingApprovals: number;
+                canApproveRequests?: boolean;
                 pendingExtends: number;
                 pendingDailyVerifications: number;
             };

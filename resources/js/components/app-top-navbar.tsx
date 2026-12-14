@@ -352,7 +352,10 @@ export function AppTopNavbar() {
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
     const canManageDailyWork = Boolean(can?.['daily-work.create']);
     const canVerifyDailyWork = Boolean(can?.['daily-work.verify']);
-    const canApproveRequests = Boolean(can?.['work-order.approve-request']);
+    const canApproveRequests =
+        Boolean(can?.['work-order.approve-request']) ||
+        Boolean(navCounts?.canApproveRequests) ||
+        isSuperAdmin;
     const canDecideExtends =
         Boolean(can?.['work-order.extend-approve']) ||
         Boolean(can?.['work-planning.approve']) ||
@@ -432,8 +435,8 @@ export function AppTopNavbar() {
               ...(canApproveRequests
                   ? [
                         {
-                            title: 'Approval Permintaan',
-                            description: 'Persetujuan WO staf ke atasan/HOD',
+                            title: 'Persetujuan Atasan',
+                            description: 'Review & otorisasi pengajuan WO tim Anda',
                             href: workOrdersApprovals({ tenant: activeTenant }),
                             icon: FileClock,
                             badge: pendingApprovalsCount,
