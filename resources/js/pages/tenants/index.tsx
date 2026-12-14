@@ -14,11 +14,9 @@ import { index, show, sync } from '@/routes/tenants';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
-    DensityToggle,
     RegisterCard,
     RegisterFooter,
     RegisterToolbar,
-    type RegisterDensity,
 } from '@/components/enterprise/register-card';
 import { EmptyState } from '@/components/enterprise/empty-state';
 import { Input } from '@/components/ui/input';
@@ -132,7 +130,6 @@ export default function Tenants({ tenants, filters, errors }: PageProps) {
     const [searchTerm, setSearchTerm] = useState(filters.search);
     const [applied, setApplied] = useState<Filters>(filters);
     const [navigating, setNavigating] = useState(false);
-    const [density, setDensity] = useState<RegisterDensity>('normal');
     const skipFirstQuery = useRef(true);
 
     useEffect(() => {
@@ -209,8 +206,8 @@ export default function Tenants({ tenants, filters, errors }: PageProps) {
                     </Alert>
                 )}
 
-                {/* Procore Corporate Register (Reusable RegisterCard + DensityToggle) */}
-                <RegisterCard loading={navigating} density={density}>
+                {/* Procore Corporate Register */}
+                <RegisterCard loading={navigating}>
                     <RegisterToolbar>
                         <div className="group relative w-full max-w-xs">
                             <Search
@@ -269,11 +266,6 @@ export default function Tenants({ tenants, filters, errors }: PageProps) {
                                     );
                                 })}
                             </div>
-
-                            <DensityToggle
-                                value={density}
-                                onChange={setDensity}
-                            />
                         </div>
                     </RegisterToolbar>
 

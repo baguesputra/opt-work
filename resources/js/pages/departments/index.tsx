@@ -13,10 +13,8 @@ import { show, sync } from '@/routes/departments';
 import { index as employeesIndex } from '@/routes/employees';
 import { EmptyState } from '@/components/enterprise/empty-state';
 import {
-    DensityToggle,
     RegisterCard,
     RegisterToolbar,
-    type RegisterDensity,
 } from '@/components/enterprise/register-card';
 import { RegistryBand } from '@/components/registry-band';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -362,7 +360,6 @@ export default function Departments(props: PageProps) {
     const { departments, stats } = props;
     const tenant = useRequiredTenant('departments.index');
     const { flash } = usePage<FlashProps>().props as FlashProps;
-    const [density, setDensity] = useState<RegisterDensity>('normal');
 
     const { data, ...pagination } = departments;
     const isEmpty = data.length === 0;
@@ -418,7 +415,7 @@ export default function Departments(props: PageProps) {
                         />
                     </RegisterCard>
                 ) : (
-                    <RegisterCard density={density}>
+                    <RegisterCard>
                         <RegisterToolbar>
                             <span className="text-xs font-medium text-ink-muted">
                                 <span className="font-semibold text-ink tabular-nums">
@@ -426,7 +423,6 @@ export default function Departments(props: PageProps) {
                                 </span>{' '}
                                 department
                             </span>
-                            <DensityToggle value={density} onChange={setDensity} />
                         </RegisterToolbar>
 
                         {/* Below the registry breakpoint: cards keep every field

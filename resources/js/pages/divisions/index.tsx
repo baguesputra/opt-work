@@ -4,11 +4,9 @@ import { useCallback, useState } from 'react';
 import { show, sync } from '@/routes/divisions';
 import { EmptyState } from '@/components/enterprise/empty-state';
 import {
-    DensityToggle,
     RegisterCard,
     RegisterFooter,
     RegisterToolbar,
-    type RegisterDensity,
 } from '@/components/enterprise/register-card';
 import { Button } from '@/components/ui/button';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -104,7 +102,6 @@ export default function Divisions(props: PageProps) {
     const { divisions, last_synced_at } = props;
     const tenant = useRequiredTenant('divisions.index');
     const { flash } = usePage<FlashProps>().props;
-    const [density, setDensity] = useState<RegisterDensity>('normal');
     const lastSyncedLabel = last_synced_at
         ? new Date(last_synced_at).toLocaleString('id-ID', {
               dateStyle: 'medium',
@@ -129,7 +126,7 @@ export default function Divisions(props: PageProps) {
                     </Alert>
                 )}
 
-                <RegisterCard density={density}>
+                <RegisterCard>
                     <RegisterToolbar>
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
                             <span className="font-medium text-ink">
@@ -144,7 +141,6 @@ export default function Divisions(props: PageProps) {
                                 </>
                             )}
                         </div>
-                        <DensityToggle value={density} onChange={setDensity} />
                     </RegisterToolbar>
 
                     {divisions.data.length === 0 ? (

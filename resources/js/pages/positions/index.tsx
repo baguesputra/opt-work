@@ -16,10 +16,8 @@ import {
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-    DensityToggle,
     RegisterCard,
     RegisterToolbar,
-    type RegisterDensity,
 } from "@/components/enterprise/register-card";
 import { RegistryBand } from "@/components/registry-band";
 import { Headcount } from "@/components/registry/Headcount";
@@ -304,7 +302,6 @@ export default function Positions(props: PageProps) {
         page: 1,
     });
     const [navigating, setNavigating] = useState(false);
-    const [density, setDensity] = useState<RegisterDensity>("normal");
     const skipFirstQuery = useRef(true);
 
     // Debounce search
@@ -436,7 +433,7 @@ export default function Positions(props: PageProps) {
                         description="Posisi akan muncul setelah sinkronisasi dari OptiGate."
                     />
                 ) : (
-                    <RegisterCard density={density} loading={navigating && data.length > 0}>
+                    <RegisterCard loading={navigating && data.length > 0}>
                         <RegisterToolbar>
                             <span className="text-xs font-medium text-ink-muted">
                                 <span className="font-semibold text-ink tabular-nums">
@@ -444,7 +441,6 @@ export default function Positions(props: PageProps) {
                                 </span>{" "}
                                 position
                             </span>
-                            <DensityToggle value={density} onChange={setDensity} />
                         </RegisterToolbar>
 
                         {/* Mobile/Tablet: Card grid (< xl) */}

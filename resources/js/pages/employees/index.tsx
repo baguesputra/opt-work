@@ -69,10 +69,6 @@ import {
     OrganizationValue,
     TextValue,
 } from "@/components/employees/employee-display";
-import {
-    DensityToggle,
-    type RegisterDensity,
-} from "@/components/enterprise/register-card";
 import { cn } from "@/lib/utils";
 import type { InertiaConfig } from "@inertiajs/core";
 
@@ -740,7 +736,6 @@ export default function Employees({
     const [visibleColumns, setVisibleColumns] = useState<ColumnKey[]>([
         ...DEFAULT_VISIBLE_COLUMNS,
     ]);
-    const [density, setDensity] = useState<RegisterDensity>("normal");
     const { syncing, runSync } = useEmployeeSync();
     const skipFirstQuery = useRef(true);
 
@@ -964,7 +959,6 @@ export default function Employees({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2.5">
-                            <DensityToggle value={density} onChange={setDensity} />
                             <ColumnVisibilityDropdown
                                 visibleColumns={visibleColumns}
                                 setVisibleColumns={setVisibleColumns}
@@ -1202,10 +1196,7 @@ export default function Employees({
 
                 {/* Desktop table */}
                 <div
-                    className={cn(
-                        "hidden overflow-hidden rounded-lg border border-border bg-card shadow-card transition-opacity duration-150 lg:block aria-busy:pointer-events-none aria-busy:opacity-60",
-                        density === "compact" && "[&_td]:py-1.5 [&_th]:h-8",
-                    )}
+                    className="hidden overflow-hidden rounded-lg border border-border bg-card shadow-card transition-opacity duration-150 lg:block aria-busy:pointer-events-none aria-busy:opacity-60"
                     aria-busy={navigating}
                 >
                     <Table>

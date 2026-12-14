@@ -32,7 +32,7 @@ export default function AppTopNavLayout({
             >
                 {hasHeaderBand && (
                     <div className="w-full border-b border-border bg-card">
-                        <div className="mx-auto w-full max-w-[1600px] px-4 py-3.5 sm:px-6 lg:px-8">
+                        <div className="mx-auto w-full max-w-[1600px] px-4 py-2.5 sm:px-6 lg:px-8">
                             <PageHeader
                                 breadcrumbs={breadcrumbs}
                                 title={title}
@@ -44,7 +44,7 @@ export default function AppTopNavLayout({
                     </div>
                 )}
 
-                <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:pb-12">
+                <div className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col px-4 pt-3.5 pb-24 sm:px-6 lg:px-8 lg:pb-12">
                     <div className="min-w-0 flex-1">{children}</div>
                 </div>
             </main>
