@@ -4,7 +4,9 @@ import {
     ArrowLeft,
     ArrowRight,
     CheckCircle2,
+    ChevronRight,
     Circle,
+    ClipboardPaste,
     GitPullRequestArrow,
     ImagePlus,
     MapPin,
@@ -111,6 +113,7 @@ export default function CreateWorkOrder({
     const previewsRef = useRef<FilePreview[]>([]);
     const [isDragging, setIsDragging] = useState(false);
     const [fileError, setFileError] = useState<string | null>(null);
+    const [pasteFeedback, setPasteFeedback] = useState(false);
 
     useEffect(() => {
         previewsRef.current = previews;
@@ -156,11 +159,17 @@ export default function CreateWorkOrder({
           ? `${selectedStandaloneDivision.nama_division} (Divisi)`
           : '';
 
-    const addFiles = (incomingFiles: File[]) => {
+    const isCrossBranch =
+        Boolean(defaultTargetTenantId) &&
+        Boolean(selectedBranch) &&
+        selectedBranch?.id !== defaultTargetTenantId;
+
+    const addFiles = (incomingFiles: File[], fromPaste = false): void => {
         if (incomingFiles.length === 0) return;
 
         setFileError(null);
-        const remainingSlots = MAX_FILES - previews.length;
+        const currentPreviews = previewsRef.current;
+        const remainingSlots = MAX_FILES - currentPreviews.length;
         if (remainingSlots <= 0) {
             setFileError(
                 'Maksimal 3 gambar. Hapus lampiran lama untuk mengganti.',
@@ -204,14 +213,50 @@ export default function CreateWorkOrder({
                 file,
                 url: URL.createObjectURL(file),
             }));
-            const nextPreviews = [...previews, ...addedPreviews];
+            const nextPreviews = [...currentPreviews, ...addedPreviews];
             setPreviews(nextPreviews);
             form.setData(
                 'attachments',
                 nextPreviews.map((item) => item.file),
             );
+            if (fromPaste) {
+                setPasteFeedback(true);
+            }
         }
     };
+
+    const addFilesRef = useRef(addFiles);
+    addFilesRef.current = addFiles;
+
+    useEffect(() => {
+        if (!pasteFeedback) return;
+        const timer = window.setTimeout(() => setPasteFeedback(false), 2500);
+        return () => window.clearTimeout(timer);
+    }, [pasteFeedback]);
+
+    useEffect(() => {
+        const handleWindowPaste = (event: ClipboardEvent) => {
+            const items = Array.from(event.clipboardData?.items ?? []);
+            const pastedImages = items
+                .filter(
+                    (item) =>
+                        item.kind === 'file' &&
+                        item.type.startsWith('image/'),
+                )
+                .map((item) => item.getAsFile())
+                .filter((file): file is File => file !== null);
+
+            if (pastedImages.length === 0) {
+                return;
+            }
+
+            event.preventDefault();
+            addFilesRef.current(pastedImages, true);
+        };
+
+        window.addEventListener('paste', handleWindowPaste);
+        return () => window.removeEventListener('paste', handleWindowPaste);
+    }, []);
 
     const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
         const files = Array.from(event.target.files ?? []);
@@ -263,6 +308,10 @@ export default function CreateWorkOrder({
     );
     const hasDescription = form.data.description.trim().length > 0;
 
+    const targetDisplay = hasTargetUnit
+        ? `${selectedBranch?.code ? `${selectedBranch.code.toUpperCase()} · ` : ''}${targetUnitLabel}`
+        : 'Pilih unit tujuan';
+
     return (
         <>
             <Head title="Buat Work Order" />
@@ -274,8 +323,7 @@ export default function CreateWorkOrder({
                             Buat Work Order
                         </h1>
                         <p className="mt-0.5 text-xs text-ink-muted">
-                            Ajukan pekerjaan ke departemen/divisi tujuan baik
-                            internal maupun lintas Unit Bisnis
+                            Laporkan pekerjaan atau temuan di kiri, lalu tentukan unit tujuan dan prioritas di kanan
                         </p>
                     </div>
                     <Button
@@ -344,16 +392,15 @@ export default function CreateWorkOrder({
                     className="overflow-hidden rounded-xl border border-border bg-card shadow-card"
                 >
                     <div className="grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-border">
-                        {/* ── ZONA KIRI: Konten Pekerjaan & Tujuan (7/12) ── */}
+                        {/* ── ZONA KIRI: Detail Masalah & Bukti Lapangan (7/12) ── */}
                         <div className="space-y-4 p-4 sm:p-5 lg:col-span-7">
-                            <div className="flex items-center justify-between border-b border-border/70 pb-2.5">
+                            <div className="flex items-center justify-between border-b border-border/70 pb-2">
                                 <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
-                                    Detail Pekerjaan & Tujuan
+                                    1. Detail Masalah &amp; Bukti Lapangan
                                 </span>
                                 <span className="text-[11px] text-ink-subtle">
-                                    Kolom bertanda{' '}
-                                    <span className="text-danger">*</span> wajib
-                                    diisi
+                                    Kolom <span className="text-danger">*</span>{' '}
+                                    wajib diisi
                                 </span>
                             </div>
 
@@ -384,6 +431,7 @@ export default function CreateWorkOrder({
                                     onChange={(e) =>
                                         form.setData('title', e.target.value)
                                     }
+                                    className="h-10 font-medium"
                                     aria-invalid={Boolean(form.errors.title)}
                                 />
                                 {form.errors.title && (
@@ -393,147 +441,44 @@ export default function CreateWorkOrder({
                                 )}
                             </div>
 
-                            {/* Target Unit Bisnis -> Departemen -> Divisi */}
-                            <div className="space-y-2" id="target_department_id">
-                                <WorkOrderTargetPicker
-                                    branches={targetBranches}
-                                    activeTenantId={defaultTargetTenantId}
-                                    targetTenantId={form.data.target_tenant_id}
-                                    targetDepartmentId={
-                                        form.data.target_department_id
-                                    }
-                                    targetDivisionId={
-                                        form.data.target_division_id
-                                    }
-                                    onChange={(next) =>
-                                        form.setData((prev) => ({
-                                            ...prev,
-                                            ...next,
-                                        }))
-                                    }
-                                    errors={{
-                                        target_tenant_id:
-                                            form.errors.target_tenant_id,
-                                        target_department_id:
-                                            form.errors.target_department_id,
-                                        target_division_id:
-                                            form.errors.target_division_id,
-                                    }}
-                                />
-
-                                {hasTargetUnit && (
-                                    <div
-                                        className={cn(
-                                            'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] leading-snug',
-                                            willNeedOriginApproval
-                                                ? 'border-amber-200 bg-warning-subtle/70 text-warning dark:border-amber-500/30'
-                                                : 'border-emerald-200 bg-success-subtle/70 text-success dark:border-emerald-500/30',
+                            {/* Lokasi */}
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="location"
+                                    className="text-xs font-medium text-ink"
+                                >
+                                    Lokasi Kejadian / Area{' '}
+                                    <span className="font-normal text-ink-subtle">
+                                        (opsional)
+                                    </span>
+                                </Label>
+                                <div className="relative">
+                                    <MapPin
+                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                        aria-hidden="true"
+                                    />
+                                    <Input
+                                        id="location"
+                                        placeholder="mis. Lt. 2, Ruang Rapat Utama / Unit Tenant A-12"
+                                        autoComplete="off"
+                                        value={form.data.location}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'location',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="h-9 pl-8 text-sm"
+                                        aria-invalid={Boolean(
+                                            form.errors.location,
                                         )}
-                                    >
-                                        {willNeedOriginApproval ? (
-                                            <>
-                                                <GitPullRequestArrow
-                                                    className="size-3.5 shrink-0"
-                                                    aria-hidden="true"
-                                                />
-                                                <span>
-                                                    WO akan direview{' '}
-                                                    <strong>
-                                                        Atasan Divisi / HOD Anda
-                                                    </strong>{' '}
-                                                    terlebih dahulu sebelum
-                                                    diteruskan ke{' '}
-                                                    <strong>
-                                                        {selectedBranch?.code.toUpperCase()}
-                                                        {' · '}
-                                                        {targetUnitLabel}
-                                                    </strong>
-                                                    .
-                                                </span>
-                                            </>
-                                        ) : (
-                                            <>
-                                                <ArrowRight
-                                                    className="size-3.5 shrink-0"
-                                                    aria-hidden="true"
-                                                />
-                                                <span>
-                                                    Langsung diteruskan ke
-                                                    penerima{' '}
-                                                    <strong>
-                                                        {selectedBranch?.code.toUpperCase()}
-                                                        {' · '}
-                                                        {targetUnitLabel}
-                                                    </strong>
-                                                    .
-                                                </span>
-                                            </>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Lokasi & Jenis Pekerjaan */}
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                                <div className="space-y-1.5">
-                                    <Label
-                                        htmlFor="location"
-                                        className="text-xs font-medium text-ink"
-                                    >
-                                        Lokasi{' '}
-                                        <span className="font-normal text-ink-subtle">
-                                            (opsional)
-                                        </span>
-                                    </Label>
-                                    <div className="relative">
-                                        <MapPin
-                                            className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                            aria-hidden="true"
-                                        />
-                                        <Input
-                                            id="location"
-                                            placeholder="mis. Lt. 2, Ruang 204"
-                                            autoComplete="off"
-                                            value={form.data.location}
-                                            onChange={(e) =>
-                                                form.setData(
-                                                    'location',
-                                                    e.target.value,
-                                                )
-                                            }
-                                            className="pl-8"
-                                            aria-invalid={Boolean(
-                                                form.errors.location,
-                                            )}
-                                        />
-                                    </div>
-                                    {form.errors.location && (
-                                        <p className="text-xs text-danger">
-                                            {form.errors.location}
-                                        </p>
-                                    )}
-                                </div>
-
-                                <div id="work_type_id">
-                                    <WorkTypeSelector
-                                        workTypes={workTypes}
-                                        workTypeId={form.data.work_type_id}
-                                        customText={form.data.damage_type}
-                                        onChange={(next) =>
-                                            form.setData((prev) => ({
-                                                ...prev,
-                                                work_type_id: next.work_type_id,
-                                                damage_type: next.damage_type,
-                                            }))
-                                        }
-                                        errorWorkTypeId={
-                                            form.errors.work_type_id
-                                        }
-                                        errorCustomText={
-                                            form.errors.damage_type
-                                        }
                                     />
                                 </div>
+                                {form.errors.location && (
+                                    <p className="text-xs text-danger">
+                                        {form.errors.location}
+                                    </p>
+                                )}
                             </div>
 
                             {/* Keterangan */}
@@ -542,14 +487,14 @@ export default function CreateWorkOrder({
                                     htmlFor="description"
                                     className="text-xs font-medium text-ink"
                                 >
-                                    Keterangan{' '}
+                                    Keterangan Pekerjaan{' '}
                                     <span className="text-danger">*</span>
                                 </Label>
                                 <Textarea
                                     id="description"
                                     required
-                                    rows={4}
-                                    placeholder="Jelaskan lokasi detail, kondisi pekerjaan, aset terdampak, atau kebutuhan khusus agar penerima WO dapat menindaklanjuti lebih cepat..."
+                                    rows={5}
+                                    placeholder="Jelaskan kondisi di lapangan, aset terdampak, waktu kejadian, atau kebutuhan khusus agar penerima WO dapat menyiapkan teknisi & material dengan tepat..."
                                     value={form.data.description}
                                     onChange={(e) =>
                                         form.setData(
@@ -557,7 +502,7 @@ export default function CreateWorkOrder({
                                             e.target.value,
                                         )
                                     }
-                                    className="min-h-[112px] resize-y leading-relaxed"
+                                    className="min-h-[132px] resize-y leading-relaxed"
                                     aria-invalid={Boolean(
                                         form.errors.description,
                                     )}
@@ -569,25 +514,36 @@ export default function CreateWorkOrder({
                                 )}
                             </div>
 
-                            {/* Lampiran Foto */}
+                            {/* Lampiran Foto + Ctrl+V Clipboard Paste */}
                             <div className="space-y-1.5" id="attachments">
-                                <div className="flex items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
                                     <Label
                                         htmlFor="attachments-input"
                                         className="text-xs font-medium text-ink"
                                     >
-                                        Lampiran Foto{' '}
+                                        Foto Bukti{' '}
                                         <span className="font-normal text-ink-subtle">
                                             (opsional · maks. {MAX_FILES}{' '}
                                             gambar)
                                         </span>
                                     </Label>
-                                    {previews.length > 0 && (
-                                        <span className="font-mono text-[11px] font-medium text-ink-muted">
-                                            {previews.length}/{MAX_FILES}{' '}
-                                            terlampir
-                                        </span>
-                                    )}
+                                    <div className="flex items-center gap-2">
+                                        {pasteFeedback && (
+                                            <span className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-success-subtle px-2 py-0.5 text-[10px] font-semibold text-success">
+                                                <ClipboardPaste
+                                                    className="size-3"
+                                                    aria-hidden="true"
+                                                />
+                                                Foto ditempel dari clipboard
+                                            </span>
+                                        )}
+                                        {previews.length > 0 && (
+                                            <span className="font-mono text-[11px] font-medium text-ink-muted tabular-nums">
+                                                {previews.length}/{MAX_FILES}{' '}
+                                                terlampir
+                                            </span>
+                                        )}
+                                    </div>
                                 </div>
 
                                 <input
@@ -617,7 +573,7 @@ export default function CreateWorkOrder({
                                         'rounded-lg border border-dashed transition-colors duration-150',
                                         isDragging
                                             ? 'border-brand bg-brand-soft/60'
-                                            : 'border-border-strong/75 bg-slate-50/60 dark:bg-slate-900/35',
+                                            : 'border-border-strong/75 bg-surface-raised/60',
                                     )}
                                 >
                                     {previews.length === 0 ? (
@@ -634,8 +590,11 @@ export default function CreateWorkOrder({
                                                 </div>
                                                 <div className="min-w-0">
                                                     <p className="font-medium text-ink">
-                                                        Klik atau tarik foto ke
-                                                        sini
+                                                        Klik, tarik foto, atau
+                                                        tekan{' '}
+                                                        <kbd className="rounded border border-border bg-card px-1 py-0.5 font-mono text-[10px] text-ink-muted">
+                                                            Ctrl+V
+                                                        </kbd>
                                                     </p>
                                                     <p className="text-[11px] text-ink-subtle">
                                                         JPG, PNG, WEBP · maks. 2
@@ -712,15 +671,65 @@ export default function CreateWorkOrder({
                             </div>
                         </div>
 
-                        {/* ── ZONA KANAN: Tipe Prioritas & Kebutuhan Personel (5/12) ── */}
-                        <div className="space-y-4 bg-slate-50/45 p-4 sm:p-5 lg:col-span-5 dark:bg-slate-900/25">
-                            <div className="flex items-center justify-between border-b border-border/70 pb-2.5">
+                        {/* ── ZONA KANAN: Routing, Klasifikasi & SLA (5/12) ── */}
+                        <div className="space-y-3.5 bg-surface-raised/45 p-4 sm:p-5 lg:col-span-5">
+                            <div className="flex items-center justify-between border-b border-border/70 pb-2">
                                 <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
-                                    Prioritas & Personel
+                                    2. Routing, Klasifikasi &amp; SLA
                                 </span>
-                                <span className="font-mono text-[11px] text-ink-subtle">
-                                    SLA: {slaDaysLabel}
+                                <span className="rounded border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums">
+                                    SLA {slaDaysLabel}
                                 </span>
+                            </div>
+
+                            {/* Target Unit Bisnis -> Departemen -> Divisi (stacked agar lega) */}
+                            <div id="target_department_id">
+                                <WorkOrderTargetPicker
+                                    stacked
+                                    compact
+                                    branches={targetBranches}
+                                    activeTenantId={defaultTargetTenantId}
+                                    targetTenantId={form.data.target_tenant_id}
+                                    targetDepartmentId={
+                                        form.data.target_department_id
+                                    }
+                                    targetDivisionId={
+                                        form.data.target_division_id
+                                    }
+                                    onChange={(next) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            ...next,
+                                        }))
+                                    }
+                                    errors={{
+                                        target_tenant_id:
+                                            form.errors.target_tenant_id,
+                                        target_department_id:
+                                            form.errors.target_department_id,
+                                        target_division_id:
+                                            form.errors.target_division_id,
+                                    }}
+                                />
+                            </div>
+
+                            {/* Jenis Pekerjaan */}
+                            <div id="work_type_id">
+                                <WorkTypeSelector
+                                    compact
+                                    workTypes={workTypes}
+                                    workTypeId={form.data.work_type_id}
+                                    customText={form.data.damage_type}
+                                    onChange={(next) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            work_type_id: next.work_type_id,
+                                            damage_type: next.damage_type,
+                                        }))
+                                    }
+                                    errorWorkTypeId={form.errors.work_type_id}
+                                    errorCustomText={form.errors.damage_type}
+                                />
                             </div>
 
                             {/* Tipe Prioritas */}
@@ -755,11 +764,80 @@ export default function CreateWorkOrder({
                                     error={form.errors.personnel_count}
                                 />
                             </div>
+
+                            {/* Live Mini Routing Stepper */}
+                            <div className="space-y-2 rounded-lg border border-border/80 bg-card px-3 py-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink-muted">
+                                        {willNeedOriginApproval ? (
+                                            <GitPullRequestArrow
+                                                className="size-3.5 text-warning"
+                                                aria-hidden="true"
+                                            />
+                                        ) : (
+                                            <ArrowRight
+                                                className="size-3.5 text-success"
+                                                aria-hidden="true"
+                                            />
+                                        )}
+                                        Alur Tiket Otomatis
+                                    </span>
+                                    {isCrossBranch && (
+                                        <span className="rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                            Lintas Cabang
+                                        </span>
+                                    )}
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                    <span className="inline-flex items-center rounded border border-border bg-surface-raised px-2 py-0.5 font-medium text-ink">
+                                        1. Anda
+                                    </span>
+                                    <ChevronRight
+                                        className="size-3 text-ink-subtle"
+                                        aria-hidden="true"
+                                    />
+                                    {willNeedOriginApproval ? (
+                                        <>
+                                            <span className="inline-flex items-center rounded border border-amber-200 bg-warning-subtle/75 px-2 py-0.5 font-medium text-warning-ink dark:border-amber-500/30">
+                                                2. Review Atasan / HOD
+                                            </span>
+                                            <ChevronRight
+                                                className="size-3 text-ink-subtle"
+                                                aria-hidden="true"
+                                            />
+                                            <span
+                                                className={cn(
+                                                    'inline-flex max-w-[190px] items-center truncate rounded border px-2 py-0.5 font-medium',
+                                                    hasTargetUnit
+                                                        ? 'border-brand/25 bg-brand-soft text-brand-deep dark:text-brand-strong'
+                                                        : 'border-dashed border-border text-ink-subtle',
+                                                )}
+                                                title={targetDisplay}
+                                            >
+                                                3. {targetDisplay}
+                                            </span>
+                                        </>
+                                    ) : (
+                                        <span
+                                            className={cn(
+                                                'inline-flex max-w-[230px] items-center truncate rounded border px-2 py-0.5 font-medium',
+                                                hasTargetUnit
+                                                    ? 'border-emerald-200 bg-success-subtle text-success dark:border-emerald-500/30'
+                                                    : 'border-dashed border-border text-ink-subtle',
+                                            )}
+                                            title={targetDisplay}
+                                        >
+                                            2. {targetDisplay}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
                         </div>
                     </div>
 
                     {/* ── UNIFIED ACTION FOOTER BAR ── */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-slate-50/75 px-4 py-3 sm:px-5 dark:bg-slate-900/40">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-raised/80 px-4 py-2.5 sm:px-5">
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
                             <span className="text-[11px] font-medium text-ink-subtle">
                                 Kelengkapan:
@@ -797,23 +875,31 @@ export default function CreateWorkOrder({
                             ))}
                         </div>
 
-                        <div className="flex items-center gap-2">
-                            <Button asChild variant="outline" size="sm">
-                                <Link href={workOrdersIndex({ tenant })}>
-                                    Batal
-                                </Link>
-                            </Button>
-                            <Button
-                                type="submit"
-                                size="sm"
-                                disabled={form.processing}
-                                data-test="create-work-order-button"
-                                title="Shortcut: Ctrl + Enter"
-                            >
-                                {form.processing
-                                    ? 'Menyimpan…'
-                                    : 'Buat Work Order'}
-                            </Button>
+                        <div className="flex items-center gap-3">
+                            <span className="hidden text-[11px] text-ink-subtle xl:inline">
+                                <kbd className="rounded border border-border bg-card px-1 py-0.5 font-mono text-[10px]">
+                                    Ctrl+Enter
+                                </kbd>{' '}
+                                kirim
+                            </span>
+                            <div className="flex items-center gap-2">
+                                <Button asChild variant="outline" size="sm">
+                                    <Link href={workOrdersIndex({ tenant })}>
+                                        Batal
+                                    </Link>
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    disabled={form.processing}
+                                    data-test="create-work-order-button"
+                                    title="Shortcut: Ctrl + Enter"
+                                >
+                                    {form.processing
+                                        ? 'Menyimpan…'
+                                        : 'Buat Work Order'}
+                                </Button>
+                            </div>
                         </div>
                     </div>
                 </form>

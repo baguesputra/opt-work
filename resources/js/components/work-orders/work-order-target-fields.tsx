@@ -58,6 +58,7 @@ export function WorkOrderTargetPicker({
     errors = {},
     idPrefix = 'wo-target',
     compact = false,
+    stacked = false,
 }: {
     branches: TargetBranchOption[];
     activeTenantId?: string | null;
@@ -76,6 +77,7 @@ export function WorkOrderTargetPicker({
     };
     idPrefix?: string;
     compact?: boolean;
+    stacked?: boolean;
 }) {
     const selectedBranch =
         branches.find((b) => b.id === targetTenantId) ?? branches[0] ?? null;
@@ -145,6 +147,185 @@ export function WorkOrderTargetPicker({
 
     const triggerHeight = compact ? 'h-9 text-xs' : 'h-10 text-sm';
 
+    const branchField = (
+        <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+                <Label
+                    htmlFor={`${idPrefix}-tenant`}
+                    className="text-xs font-medium text-ink"
+                >
+                    Unit Bisnis Tujuan <span className="text-danger">*</span>
+                </Label>
+                {isCrossBranch && (
+                    <span className="inline-flex items-center gap-1 rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                        Lintas Cabang
+                    </span>
+                )}
+            </div>
+            <Select
+                value={selectedBranch?.id ?? ''}
+                onValueChange={handleBranchChange}
+            >
+                <SelectTrigger
+                    id={`${idPrefix}-tenant`}
+                    aria-invalid={Boolean(errors.target_tenant_id)}
+                    className={cn(
+                        'w-full rounded-lg border-border bg-surface-raised',
+                        triggerHeight,
+                    )}
+                >
+                    <Building2
+                        className="mr-1.5 size-3.5 shrink-0 text-ink-subtle"
+                        aria-hidden="true"
+                    />
+                    <SelectValue placeholder="Pilih Unit Bisnis" />
+                </SelectTrigger>
+                <SelectContent>
+                    {branches.map((branch) => (
+                        <SelectItem key={branch.id} value={branch.id}>
+                            {branch.name} ({branch.code.toUpperCase()})
+                            {activeTenantId && branch.id === activeTenantId
+                                ? ' · Cabang ini'
+                                : ''}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            {errors.target_tenant_id && (
+                <p className="text-xs text-danger">
+                    {errors.target_tenant_id}
+                </p>
+            )}
+        </div>
+    );
+
+    const departmentField = (
+        <div className="space-y-1.5">
+            <Label
+                htmlFor={`${idPrefix}-department`}
+                className="text-xs font-medium text-ink"
+            >
+                Departemen / Unit Tujuan{' '}
+                <span className="text-danger">*</span>
+            </Label>
+            <Select
+                value={unitSelectValue}
+                onValueChange={handleUnitChange}
+                disabled={!selectedBranch}
+            >
+                <SelectTrigger
+                    id={`${idPrefix}-department`}
+                    aria-invalid={Boolean(errors.target_department_id)}
+                    className={cn(
+                        'w-full rounded-lg border-border bg-surface-raised',
+                        triggerHeight,
+                    )}
+                >
+                    <SelectValue placeholder="Pilih departemen / unit" />
+                </SelectTrigger>
+                <SelectContent>
+                    {(selectedBranch?.departments.length ?? 0) > 0 && (
+                        <SelectGroup>
+                            <SelectLabel>Departemen</SelectLabel>
+                            {selectedBranch?.departments.map((dept) => (
+                                <SelectItem key={dept.id} value={dept.id}>
+                                    {dept.nama_department}
+                                </SelectItem>
+                            ))}
+                        </SelectGroup>
+                    )}
+                    {(selectedBranch?.standalone_divisions.length ?? 0) > 0 && (
+                        <SelectGroup>
+                            <SelectLabel>Divisi Independen</SelectLabel>
+                            {selectedBranch?.standalone_divisions.map((div) => (
+                                <SelectItem
+                                    key={div.id}
+                                    value={`${STANDALONE_PREFIX}${div.id}`}
+                                >
+                                    {div.nama_division} (Divisi)
+                                </SelectItem>
+                            ))}
+                        </SelectGroup>
+                    )}
+                </SelectContent>
+            </Select>
+            {errors.target_department_id && (
+                <p className="text-xs text-danger">
+                    {errors.target_department_id}
+                </p>
+            )}
+        </div>
+    );
+
+    const subDivisionField =
+        subDivisions.length > 0 ? (
+            <div className="space-y-1.5">
+                <Label
+                    htmlFor={`${idPrefix}-division`}
+                    className="text-xs font-medium text-ink"
+                >
+                    Divisi Tujuan{' '}
+                    <span className="font-normal text-ink-subtle">
+                        (opsional)
+                    </span>
+                </Label>
+                <Select
+                    value={targetDivisionId || '__all__'}
+                    onValueChange={(val) =>
+                        onChange({
+                            target_tenant_id:
+                                selectedBranch?.id ?? targetTenantId,
+                            target_department_id: targetDepartmentId,
+                            target_division_id: val === '__all__' ? '' : val,
+                        })
+                    }
+                >
+                    <SelectTrigger
+                        id={`${idPrefix}-division`}
+                        aria-invalid={Boolean(errors.target_division_id)}
+                        className={cn(
+                            'w-full rounded-lg border-border bg-surface-raised',
+                            triggerHeight,
+                        )}
+                    >
+                        <SelectValue placeholder="Semua divisi departemen" />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="__all__">
+                            Semua divisi di departemen
+                        </SelectItem>
+                        {subDivisions.map((div) => (
+                            <SelectItem key={div.id} value={div.id}>
+                                {div.nama_division}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                {errors.target_division_id && (
+                    <p className="text-xs text-danger">
+                        {errors.target_division_id}
+                    </p>
+                )}
+            </div>
+        ) : null;
+
+    if (stacked) {
+        return (
+            <div className="space-y-2.5">
+                {branchField}
+                <div
+                    className={cn(
+                        'grid grid-cols-1 gap-2.5',
+                        subDivisions.length > 0 && 'sm:grid-cols-2',
+                    )}
+                >
+                    {departmentField}
+                    {subDivisionField}
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="space-y-3">
             <div
@@ -153,169 +334,9 @@ export function WorkOrderTargetPicker({
                     subDivisions.length > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
                 )}
             >
-                {/* 1. Unit Bisnis (Cabang) */}
-                <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                        <Label
-                            htmlFor={`${idPrefix}-tenant`}
-                            className="text-xs font-medium text-ink"
-                        >
-                            Unit Bisnis Tujuan <span className="text-danger">*</span>
-                        </Label>
-                        {isCrossBranch && (
-                            <span className="inline-flex items-center gap-1 rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
-                                Lintas Cabang
-                            </span>
-                        )}
-                    </div>
-                    <Select
-                        value={selectedBranch?.id ?? ''}
-                        onValueChange={handleBranchChange}
-                    >
-                        <SelectTrigger
-                            id={`${idPrefix}-tenant`}
-                            aria-invalid={Boolean(errors.target_tenant_id)}
-                            className={cn(
-                                'w-full rounded-lg border-border bg-surface-raised',
-                                triggerHeight,
-                            )}
-                        >
-                            <Building2
-                                className="mr-1.5 size-3.5 shrink-0 text-ink-subtle"
-                                aria-hidden="true"
-                            />
-                            <SelectValue placeholder="Pilih Unit Bisnis" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {branches.map((branch) => (
-                                <SelectItem key={branch.id} value={branch.id}>
-                                    {branch.name} ({branch.code.toUpperCase()})
-                                    {activeTenantId && branch.id === activeTenantId
-                                        ? ' · Cabang ini'
-                                        : ''}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                    {errors.target_tenant_id && (
-                        <p className="text-xs text-danger">
-                            {errors.target_tenant_id}
-                        </p>
-                    )}
-                </div>
-
-                {/* 2. Departemen atau Divisi Independen */}
-                <div className="space-y-1.5">
-                    <Label
-                        htmlFor={`${idPrefix}-department`}
-                        className="text-xs font-medium text-ink"
-                    >
-                        Departemen / Unit Tujuan{' '}
-                        <span className="text-danger">*</span>
-                    </Label>
-                    <Select
-                        value={unitSelectValue}
-                        onValueChange={handleUnitChange}
-                        disabled={!selectedBranch}
-                    >
-                        <SelectTrigger
-                            id={`${idPrefix}-department`}
-                            aria-invalid={Boolean(errors.target_department_id)}
-                            className={cn(
-                                'w-full rounded-lg border-border bg-surface-raised',
-                                triggerHeight,
-                            )}
-                        >
-                            <SelectValue placeholder="Pilih departemen / unit" />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {(selectedBranch?.departments.length ?? 0) > 0 && (
-                                <SelectGroup>
-                                    <SelectLabel>Departemen</SelectLabel>
-                                    {selectedBranch?.departments.map((dept) => (
-                                        <SelectItem key={dept.id} value={dept.id}>
-                                            {dept.nama_department}
-                                        </SelectItem>
-                                    ))}
-                                </SelectGroup>
-                            )}
-                            {(selectedBranch?.standalone_divisions.length ?? 0) >
-                                0 && (
-                                <SelectGroup>
-                                    <SelectLabel>Divisi Independen</SelectLabel>
-                                    {selectedBranch?.standalone_divisions.map(
-                                        (div) => (
-                                            <SelectItem
-                                                key={div.id}
-                                                value={`${STANDALONE_PREFIX}${div.id}`}
-                                            >
-                                                {div.nama_division} (Divisi)
-                                            </SelectItem>
-                                        ),
-                                    )}
-                                </SelectGroup>
-                            )}
-                        </SelectContent>
-                    </Select>
-                    {errors.target_department_id && (
-                        <p className="text-xs text-danger">
-                            {errors.target_department_id}
-                        </p>
-                    )}
-                </div>
-
-                {/* 3. Sub-Divisi (opsional, muncul jika departemen memiliki divisi) */}
-                {subDivisions.length > 0 && (
-                    <div className="space-y-1.5">
-                        <Label
-                            htmlFor={`${idPrefix}-division`}
-                            className="text-xs font-medium text-ink"
-                        >
-                            Divisi Tujuan{' '}
-                            <span className="font-normal text-ink-subtle">
-                                (opsional)
-                            </span>
-                        </Label>
-                        <Select
-                            value={targetDivisionId || '__all__'}
-                            onValueChange={(val) =>
-                                onChange({
-                                    target_tenant_id:
-                                        selectedBranch?.id ?? targetTenantId,
-                                    target_department_id: targetDepartmentId,
-                                    target_division_id:
-                                        val === '__all__' ? '' : val,
-                                })
-                            }
-                        >
-                            <SelectTrigger
-                                id={`${idPrefix}-division`}
-                                aria-invalid={Boolean(errors.target_division_id)}
-                                className={cn(
-                                    'w-full rounded-lg border-border bg-surface-raised',
-                                    triggerHeight,
-                                )}
-                            >
-                                <SelectValue placeholder="Semua divisi departemen" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="__all__">
-                                    Semua divisi di departemen
-                                </SelectItem>
-                                {subDivisions.map((div) => (
-                                    <SelectItem key={div.id} value={div.id}>
-                                        {div.nama_division}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                        {errors.target_division_id && (
-                            <p className="text-xs text-danger">
-                                {errors.target_division_id}
-                            </p>
-                        )}
-                    </div>
-                )}
+                {branchField}
+                {departmentField}
+                {subDivisionField}
             </div>
         </div>
     );

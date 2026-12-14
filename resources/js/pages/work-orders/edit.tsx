@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { useState } from 'react';
+import { AlertCircle, ArrowLeft, MapPin } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import WorkOrderController from '@/actions/App/Http/Controllers/WorkOrderController';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -57,6 +58,7 @@ export default function EditWorkOrder({
     categories,
 }: PageProps) {
     const tenant = useRequiredTenant('work-orders.edit');
+    const formRef = useRef<HTMLFormElement>(null);
 
     const [specifyPersonnel, setSpecifyPersonnel] = useState(
         workOrder.personnel_count !== null,
@@ -89,94 +91,169 @@ export default function EditWorkOrder({
         personnel_count: workOrder.personnel_count ?? null,
     });
 
+    const isUrgentCategory = form.data.category !== 'normal';
+    const slaDaysLabel = isUrgentCategory ? '3 Hari Kerja' : '6 Hari Kerja';
+
+    const errorEntries = useMemo(
+        () => Object.entries(form.errors),
+        [form.errors],
+    );
+
+    const detailUrl = show({ tenant, workOrder: workOrder.id }).url;
+
     return (
         <>
             <Head title={`Edit — ${workOrder.nomor_wo}`} />
 
-            <div className="mx-auto w-full max-w-3xl space-y-6">
-                <div className="flex items-center gap-2">
-                    <Link
-                        href={show({ tenant, workOrder: workOrder.id }).url}
-                        className="inline-flex items-center gap-1 text-sm text-ink-muted transition-colors hover:text-brand"
+            <div className="mx-auto w-full max-w-[1360px] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Button
+                        asChild
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs"
                     >
-                        <span aria-hidden>←</span>
-                        Kembali ke detail {workOrder.nomor_wo}
-                    </Link>
+                        <Link href={detailUrl}>
+                            <ArrowLeft
+                                className="size-3.5"
+                                aria-hidden="true"
+                            />
+                            Kembali ke {workOrder.nomor_wo}
+                        </Link>
+                    </Button>
                 </div>
 
-                <div className="rounded-2xl border border-border bg-card p-6 shadow-card">
-                    <form
-                        action={
+                {errorEntries.length > 0 && (
+                    <div
+                        role="alert"
+                        className="flex flex-wrap items-start gap-2.5 rounded-lg border border-danger/30 bg-danger-subtle px-3.5 py-2.5 text-xs text-danger"
+                    >
+                        <AlertCircle
+                            className="mt-0.5 size-4 shrink-0"
+                            aria-hidden="true"
+                        />
+                        <div className="min-w-0 flex-1">
+                            <p className="font-semibold">
+                                Terdapat {errorEntries.length} kolom yang perlu
+                                diperbaiki:
+                            </p>
+                            <ul className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                                {errorEntries.map(([field, message]) => (
+                                    <li key={field}>
+                                        <a
+                                            href={`#${field.split('.')[0]}`}
+                                            className="underline decoration-danger/50 underline-offset-2 hover:decoration-danger"
+                                        >
+                                            {message}
+                                        </a>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    </div>
+                )}
+
+                <form
+                    ref={formRef}
+                    action={
+                        WorkOrderController.update({
+                            tenant,
+                            workOrder: workOrder.id,
+                        }).url
+                    }
+                    method="post"
+                    onKeyDown={(event) => {
+                        if (
+                            (event.ctrlKey || event.metaKey) &&
+                            event.key === 'Enter'
+                        ) {
+                            event.preventDefault();
+                            formRef.current?.requestSubmit();
+                        }
+                    }}
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        form.put(
                             WorkOrderController.update({
                                 tenant,
                                 workOrder: workOrder.id,
-                            }).url
-                        }
-                        method="post"
-                        className="space-y-5"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            form.put(
-                                WorkOrderController.update({
-                                    tenant,
-                                    workOrder: workOrder.id,
-                                }).url,
-                            );
-                        }}
-                    >
-                        <div className="space-y-1.5">
-                            <Label htmlFor="title">
-                                Judul Work Order{' '}
-                                <span className="text-danger">*</span>
-                            </Label>
-                            <Input
-                                id="title"
-                                required
-                                placeholder="mis. Perbaikan AC ruang rapat"
-                                autoComplete="off"
-                                value={form.data.title}
-                                onChange={(e) =>
-                                    form.setData('title', e.target.value)
-                                }
-                                aria-invalid={Boolean(form.errors.title)}
-                            />
-                            {form.errors.title && (
-                                <p className="text-xs text-danger">
-                                    {form.errors.title}
-                                </p>
-                            )}
-                        </div>
+                            }).url,
+                        );
+                    }}
+                    className="overflow-hidden rounded-xl border border-border bg-card shadow-card"
+                >
+                    <div className="grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-border">
+                        {/* ── ZONA KIRI: Detail Masalah (7/12) ── */}
+                        <div className="space-y-4 p-4 sm:p-5 lg:col-span-7">
+                            <div className="flex items-center justify-between border-b border-border/70 pb-2">
+                                <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                    1. Detail Masalah
+                                </span>
+                                <span className="font-mono text-[11px] text-ink-subtle">
+                                    {workOrder.nomor_wo}
+                                </span>
+                            </div>
 
-                        <WorkOrderTargetPicker
-                            branches={targetBranches}
-                            targetTenantId={form.data.target_tenant_id}
-                            targetDepartmentId={form.data.target_department_id}
-                            targetDivisionId={form.data.target_division_id}
-                            onChange={(next) =>
-                                form.setData((prev) => ({ ...prev, ...next }))
-                            }
-                            errors={{
-                                target_tenant_id: form.errors.target_tenant_id,
-                                target_department_id:
-                                    form.errors.target_department_id,
-                                target_division_id:
-                                    form.errors.target_division_id,
-                            }}
-                        />
-
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                             <div className="space-y-1.5">
-                                <Label htmlFor="location">Lokasi</Label>
+                                <Label
+                                    htmlFor="title"
+                                    className="text-xs font-medium text-ink"
+                                >
+                                    Judul Work Order{' '}
+                                    <span className="text-danger">*</span>
+                                </Label>
                                 <Input
-                                    id="location"
-                                    placeholder="mis. Lt. 2, Ruang 204"
+                                    id="title"
+                                    required
+                                    maxLength={255}
+                                    placeholder="mis. Perbaikan AC ruang rapat"
                                     autoComplete="off"
-                                    value={form.data.location}
+                                    value={form.data.title}
                                     onChange={(e) =>
-                                        form.setData('location', e.target.value)
+                                        form.setData('title', e.target.value)
                                     }
-                                    aria-invalid={Boolean(form.errors.location)}
+                                    className="h-10 font-medium"
+                                    aria-invalid={Boolean(form.errors.title)}
                                 />
+                                {form.errors.title && (
+                                    <p className="text-xs text-danger">
+                                        {form.errors.title}
+                                    </p>
+                                )}
+                            </div>
+
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="location"
+                                    className="text-xs font-medium text-ink"
+                                >
+                                    Lokasi Kejadian / Area{' '}
+                                    <span className="font-normal text-ink-subtle">
+                                        (opsional)
+                                    </span>
+                                </Label>
+                                <div className="relative">
+                                    <MapPin
+                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                        aria-hidden="true"
+                                    />
+                                    <Input
+                                        id="location"
+                                        placeholder="mis. Lt. 2, Ruang 204"
+                                        autoComplete="off"
+                                        value={form.data.location}
+                                        onChange={(e) =>
+                                            form.setData(
+                                                'location',
+                                                e.target.value,
+                                            )
+                                        }
+                                        className="h-9 pl-8 text-sm"
+                                        aria-invalid={Boolean(
+                                            form.errors.location,
+                                        )}
+                                    />
+                                </div>
                                 {form.errors.location && (
                                     <p className="text-xs text-danger">
                                         {form.errors.location}
@@ -184,76 +261,147 @@ export default function EditWorkOrder({
                                 )}
                             </div>
 
-                            <WorkTypeSelector
-                                workTypes={workTypes}
-                                workTypeId={form.data.work_type_id}
-                                customText={form.data.damage_type}
-                                onChange={(next) =>
-                                    form.setData((prev) => ({
-                                        ...prev,
-                                        work_type_id: next.work_type_id,
-                                        damage_type: next.damage_type,
-                                    }))
-                                }
-                                errorWorkTypeId={form.errors.work_type_id}
-                                errorCustomText={form.errors.damage_type}
-                            />
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="description"
+                                    className="text-xs font-medium text-ink"
+                                >
+                                    Keterangan{' '}
+                                    <span className="text-danger">*</span>
+                                </Label>
+                                <Textarea
+                                    id="description"
+                                    required
+                                    rows={6}
+                                    placeholder="Jelaskan pekerjaan yang diminta..."
+                                    value={form.data.description}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'description',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="min-h-[160px] resize-y leading-relaxed"
+                                    aria-invalid={Boolean(
+                                        form.errors.description,
+                                    )}
+                                />
+                                {form.errors.description && (
+                                    <p className="text-xs text-danger">
+                                        {form.errors.description}
+                                    </p>
+                                )}
+                            </div>
                         </div>
 
-                        <WorkOrderCategoryChoice
-                            value={form.data.category}
-                            onChange={(value) =>
-                                form.setData('category', value)
-                            }
-                            categories={categories}
-                            error={form.errors.category}
-                        />
+                        {/* ── ZONA KANAN: Routing, Klasifikasi & SLA (5/12) ── */}
+                        <div className="space-y-3.5 bg-surface-raised/45 p-4 sm:p-5 lg:col-span-5">
+                            <div className="flex items-center justify-between border-b border-border/70 pb-2">
+                                <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
+                                    2. Routing, Klasifikasi &amp; SLA
+                                </span>
+                                <span className="rounded border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums">
+                                    SLA {slaDaysLabel}
+                                </span>
+                            </div>
 
-                        <div className="space-y-1.5">
-                            <Label htmlFor="description">
-                                Keterangan{' '}
-                                <span className="text-danger">*</span>
-                            </Label>
-                            <Textarea
-                                id="description"
-                                required
-                                rows={4}
-                                placeholder="Jelaskan pekerjaan yang diminta"
-                                value={form.data.description}
-                                onChange={(e) =>
-                                    form.setData('description', e.target.value)
+                            <div id="target_department_id">
+                                <WorkOrderTargetPicker
+                                    stacked
+                                    compact
+                                    branches={targetBranches}
+                                    targetTenantId={form.data.target_tenant_id}
+                                    targetDepartmentId={
+                                        form.data.target_department_id
+                                    }
+                                    targetDivisionId={
+                                        form.data.target_division_id
+                                    }
+                                    onChange={(next) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            ...next,
+                                        }))
+                                    }
+                                    errors={{
+                                        target_tenant_id:
+                                            form.errors.target_tenant_id,
+                                        target_department_id:
+                                            form.errors.target_department_id,
+                                        target_division_id:
+                                            form.errors.target_division_id,
+                                    }}
+                                />
+                            </div>
+
+                            <div id="work_type_id">
+                                <WorkTypeSelector
+                                    compact
+                                    workTypes={workTypes}
+                                    workTypeId={form.data.work_type_id}
+                                    customText={form.data.damage_type}
+                                    onChange={(next) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            work_type_id: next.work_type_id,
+                                            damage_type: next.damage_type,
+                                        }))
+                                    }
+                                    errorWorkTypeId={form.errors.work_type_id}
+                                    errorCustomText={form.errors.damage_type}
+                                />
+                            </div>
+
+                            <WorkOrderCategoryChoice
+                                value={form.data.category}
+                                onChange={(value) =>
+                                    form.setData('category', value)
                                 }
-                                aria-invalid={Boolean(form.errors.description)}
+                                categories={categories}
+                                error={form.errors.category}
                             />
-                            {form.errors.description && (
-                                <p className="text-xs text-danger">
-                                    {form.errors.description}
-                                </p>
-                            )}
+
+                            <div id="personnel_count">
+                                <PersonnelRequirementField
+                                    enabled={specifyPersonnel}
+                                    count={personnelDraft}
+                                    onToggle={(checked) => {
+                                        setSpecifyPersonnel(checked);
+                                        form.setData(
+                                            'personnel_count',
+                                            checked ? personnelDraft : null,
+                                        );
+                                    }}
+                                    onChangeCount={(nextCount) => {
+                                        setPersonnelDraft(nextCount);
+                                        form.setData(
+                                            'personnel_count',
+                                            nextCount,
+                                        );
+                                    }}
+                                    error={form.errors.personnel_count}
+                                />
+                            </div>
                         </div>
+                    </div>
 
-                        <PersonnelRequirementField
-                            enabled={specifyPersonnel}
-                            count={personnelDraft}
-                            onToggle={(checked) => {
-                                setSpecifyPersonnel(checked);
-                                form.setData(
-                                    'personnel_count',
-                                    checked ? personnelDraft : null,
-                                );
-                            }}
-                            onChangeCount={(nextCount) => {
-                                setPersonnelDraft(nextCount);
-                                form.setData('personnel_count', nextCount);
-                            }}
-                            error={form.errors.personnel_count}
-                        />
+                    {/* ── UNIFIED ACTION FOOTER BAR ── */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-surface-raised/80 px-4 py-2.5 sm:px-5">
+                        <span className="text-[11px] text-ink-subtle">
+                            <kbd className="rounded border border-border bg-card px-1 py-0.5 font-mono text-[10px]">
+                                Ctrl+Enter
+                            </kbd>{' '}
+                            untuk menyimpan perubahan
+                        </span>
 
-                        <div className="border-t pt-4">
+                        <div className="flex items-center gap-2">
+                            <Button asChild variant="outline" size="sm">
+                                <Link href={detailUrl}>Batal</Link>
+                            </Button>
                             <Button
                                 type="submit"
+                                size="sm"
                                 disabled={form.processing}
-                                className="w-full"
                                 data-test="update-work-order-button"
                             >
                                 {form.processing
@@ -261,8 +409,8 @@ export default function EditWorkOrder({
                                     : 'Simpan Perubahan'}
                             </Button>
                         </div>
-                    </form>
-                </div>
+                    </div>
+                </form>
             </div>
         </>
     );
