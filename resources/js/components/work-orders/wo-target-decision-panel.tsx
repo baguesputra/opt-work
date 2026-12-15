@@ -3,7 +3,9 @@ import {
     ArrowRightLeft,
     Calendar,
     GitMerge,
+    Radio,
     Search,
+    ShieldCheck,
     UserCheck,
     Users,
 } from 'lucide-react';
@@ -32,12 +34,15 @@ import {
 } from '@/components/work-orders/work-order-target-fields';
 import type {
     EmployeeOption,
+    PositionOption,
     ShowPageProps,
 } from '@/components/work-orders/wo-types';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
 import {
     acceptAssign,
+    dispatchLeader,
+    openPool,
     reroute as rerouteWorkOrder,
     review,
 } from '@/routes/work-orders';
@@ -50,6 +55,10 @@ import {
 export function WoTargetDecisionPanel({
     workOrder,
     employees,
+    leaderCandidates = [],
+    targetPositions = [],
+    defaultDispatchMode = 'specific',
+    currentPicLeaderId = null,
     isAccident,
     canAssign,
     canReview,
@@ -59,6 +68,10 @@ export function WoTargetDecisionPanel({
 }: {
     workOrder: ShowPageProps['workOrder'];
     employees: EmployeeOption[];
+    leaderCandidates?: EmployeeOption[];
+    targetPositions?: PositionOption[];
+    defaultDispatchMode?: 'specific' | 'team_pool';
+    currentPicLeaderId?: string | null;
     isAccident: boolean;
     canAssign: boolean;
     canReview: boolean;
@@ -69,6 +82,11 @@ export function WoTargetDecisionPanel({
     const tenant = useRequiredTenant('work-orders.show');
     const isRevision = workOrder.status === 'assigned';
     const isWaitingHod = workOrder.status === 'waiting_hod';
+    const canTeamPoolOption = !isRevision && (canAssign || canReview);
+    const canDispatchLeaderOption =
+        canReview &&
+        isWaitingHod &&
+        leaderCandidates.length > 0;
     const canScheduleOption =
         canReview &&
         !isAccident &&
@@ -78,19 +96,60 @@ export function WoTargetDecisionPanel({
     const canRerouteOption = isWaitingHod && targetBranches.length > 0;
     const canMergeOption = isWaitingHod;
 
-    const [activeTab, setActiveTab] = useState<'assign' | 'schedule'>(
-        canAssign ? 'assign' : 'schedule',
-    );
+    const initialTab = ():
+        | 'assign'
+        | 'team_pool'
+        | 'dispatch_leader'
+        | 'schedule' => {
+        if (
+            canTeamPoolOption &&
+            (workOrder.dispatch_mode === 'team_pool' ||
+                defaultDispatchMode === 'team_pool')
+        ) {
+            return 'team_pool';
+        }
+        if (canAssign) return 'assign';
+        if (canTeamPoolOption) return 'team_pool';
+        if (canDispatchLeaderOption) return 'dispatch_leader';
+        return 'schedule';
+    };
+
+    const [activeTab, setActiveTab] = useState<
+        'assign' | 'team_pool' | 'dispatch_leader' | 'schedule'
+    >(initialTab);
     const [searchQuery, setSearchQuery] = useState('');
     const [rerouteOpen, setRerouteOpen] = useState(false);
     const [mergeOpen, setMergeOpen] = useState(false);
 
     const assignForm = useForm<{
         employees: string[];
+        pic_leader_employee_id: string;
         assignment_notes: string;
         hod_notes: string;
     }>({
         employees: isRevision ? (workOrder.assigned_employees ?? []) : [],
+        pic_leader_employee_id: currentPicLeaderId ?? '',
+        assignment_notes: workOrder.assignment_notes ?? '',
+        hod_notes: workOrder.hod_notes ?? '',
+    });
+
+    const dispatchLeaderForm = useForm<{
+        pic_leader_employee_id: string;
+        hod_notes: string;
+    }>({
+        pic_leader_employee_id:
+            currentPicLeaderId ?? leaderCandidates[0]?.id ?? '',
+        hod_notes: workOrder.hod_notes ?? '',
+    });
+
+    const poolForm = useForm<{
+        target_position_id: string;
+        pic_leader_employee_id: string;
+        assignment_notes: string;
+        hod_notes: string;
+    }>({
+        target_position_id: workOrder.target_position_id ?? '',
+        pic_leader_employee_id: currentPicLeaderId ?? '',
         assignment_notes: workOrder.assignment_notes ?? '',
         hod_notes: workOrder.hod_notes ?? '',
     });
@@ -137,7 +196,8 @@ export function WoTargetDecisionPanel({
             (e) =>
                 e.nama_employee.toLowerCase().includes(q) ||
                 (e.nik_employee ?? '').toLowerCase().includes(q) ||
-                (e.division_name ?? '').toLowerCase().includes(q),
+                (e.division_name ?? '').toLowerCase().includes(q) ||
+                (e.position_name ?? '').toLowerCase().includes(q),
         );
     }, [employees, searchQuery]);
 
@@ -177,57 +237,446 @@ export function WoTargetDecisionPanel({
                             </p>
                         </div>
                     </div>
-                    {activeTab === 'assign' && canAssign && (
+                    {activeTab === 'team_pool' && canTeamPoolOption && (
+                    <form
+                        className="space-y-3.5"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            poolForm.post(
+                                openPool({ tenant, workOrder: workOrder.id })
+                                    .url,
+                                { preserveScroll: true },
+                            );
+                        }}
+                    >
+                        <p className="rounded-lg border border-brand/25 bg-brand-soft/60 px-3 py-2 text-[11px] leading-relaxed text-ink">
+                            WO akan masuk ke{' '}
+                            <strong>Papan Unit (Open Pool)</strong>. Semua
+                            teknisi aktif pada unit tujuan yang sedang bertugas
+                            dapat langsung mengambil &amp; mengerjakan tanpa
+                            Admin memilih nama satu per satu.
+                        </p>
+
+                        {targetPositions.length > 0 && (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pool_target_position"
+                                    className="text-xs"
+                                >
+                                    Target Keahlian / Jabatan (opsional)
+                                </Label>
+                                <select
+                                    id="pool_target_position"
+                                    value={poolForm.data.target_position_id}
+                                    onChange={(e) =>
+                                        poolForm.setData(
+                                            'target_position_id',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-ink"
+                                >
+                                    <option value="">
+                                        Semua Jabatan / Teknisi Unit
+                                    </option>
+                                    {targetPositions.map((pos) => (
+                                        <option key={pos.id} value={pos.id}>
+                                            {pos.nama_position} (
+                                            {pos.employees_count} staf)
+                                        </option>
+                                    ))}
+                                </select>
+                                <p className="text-[10.5px] text-ink-subtle">
+                                    Diprioritaskan ke teknisi jabatan ini, tetapi
+                                    teknisi lain tetap bisa membantu saat shift
+                                    darurat/malam.
+                                </p>
+                                {poolForm.errors.target_position_id && (
+                                    <p className="text-xs text-danger">
+                                        {poolForm.errors.target_position_id}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        {leaderCandidates.length > 0 && (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pool_pic_leader"
+                                    className="text-xs"
+                                >
+                                    Leader Pengawas / Pantauan Shift (opsional)
+                                </Label>
+                                <select
+                                    id="pool_pic_leader"
+                                    value={poolForm.data.pic_leader_employee_id}
+                                    onChange={(e) =>
+                                        poolForm.setData(
+                                            'pic_leader_employee_id',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-ink"
+                                >
+                                    <option value="">
+                                        Otomatis semua Leader unit tujuan
+                                    </option>
+                                    {leaderCandidates.map((leader) => (
+                                        <option
+                                            key={leader.id}
+                                            value={leader.id}
+                                        >
+                                            {leader.nama_employee}
+                                            {leader.position_name
+                                                ? ` (${leader.position_name})`
+                                                : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="pool_assignment_notes"
+                                className="text-xs"
+                            >
+                                Instruksi Kerja / Catatan Shift (opsional)
+                            </Label>
+                            <Textarea
+                                id="pool_assignment_notes"
+                                rows={2}
+                                placeholder="Arahan teknis untuk teknisi shift yang mengambil tugas..."
+                                value={poolForm.data.assignment_notes}
+                                onChange={(e) =>
+                                    poolForm.setData(
+                                        'assignment_notes',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </div>
+
+                        {isWaitingHod && (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pool_hod_notes"
+                                    className="text-xs"
+                                >
+                                    Catatan Penerima / HOD (opsional)
+                                </Label>
+                                <Input
+                                    id="pool_hod_notes"
+                                    placeholder="Arahan singkat (bila perlu)..."
+                                    value={poolForm.data.hod_notes}
+                                    onChange={(e) =>
+                                        poolForm.setData(
+                                            'hod_notes',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                            </div>
+                        )}
+
+                        <Button
+                            type="submit"
+                            className="w-full"
+                            disabled={poolForm.processing}
+                        >
+                            <Radio className="size-4" aria-hidden="true" />
+                            {poolForm.processing
+                                ? 'Membuka ke Papan Tim…'
+                                : 'Buka ke Papan Tim / Shift'}
+                        </Button>
+                    </form>
+                )}
+
+                {activeTab === 'assign' && canAssign && (
                         <span className="shrink-0 rounded-full bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand tabular-nums">
                             {assignForm.data.employees.length} dipilih
                         </span>
                     )}
                 </div>
 
-                {canAssign && canScheduleOption && (
-                    <div
-                        role="tablist"
-                        aria-label="Mode Penerimaan Work Order"
-                        className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-raised p-1"
-                    >
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === 'assign'}
-                            onClick={() => setActiveTab('assign')}
+                {(canAssign ||
+                    canTeamPoolOption ||
+                    canDispatchLeaderOption ||
+                    canScheduleOption) &&
+                    [
+                        canAssign,
+                        canTeamPoolOption,
+                        canDispatchLeaderOption,
+                        canScheduleOption,
+                    ].filter(Boolean).length > 1 && (
+                        <div
+                            role="tablist"
+                            aria-label="Mode Penerimaan Work Order"
                             className={cn(
-                                'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
-                                activeTab === 'assign'
-                                    ? 'bg-card font-semibold text-ink shadow-2xs'
-                                    : 'text-ink-muted hover:text-ink',
+                                'grid gap-1 rounded-lg border border-border bg-surface-raised p-1',
+                                [
+                                    canAssign,
+                                    canTeamPoolOption,
+                                    canDispatchLeaderOption,
+                                    canScheduleOption,
+                                ].filter(Boolean).length === 3
+                                    ? 'grid-cols-3'
+                                    : 'grid-cols-2',
                             )}
                         >
-                            <UserCheck className="size-3.5" aria-hidden="true" />
-                            Terima &amp; Delegasikan
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === 'schedule'}
-                            onClick={() => setActiveTab('schedule')}
-                            className={cn(
-                                'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors',
-                                activeTab === 'schedule'
-                                    ? 'bg-card font-semibold text-ink shadow-2xs'
-                                    : 'text-ink-muted hover:text-ink',
+                            {canTeamPoolOption && (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeTab === 'team_pool'}
+                                    onClick={() => setActiveTab('team_pool')}
+                                    className={cn(
+                                        'inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors',
+                                        activeTab === 'team_pool'
+                                            ? 'bg-card font-semibold text-ink shadow-2xs'
+                                            : 'text-ink-muted hover:text-ink',
+                                    )}
+                                >
+                                    <Radio
+                                        className="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="truncate">
+                                        Buka ke Tim
+                                    </span>
+                                </button>
                             )}
-                        >
-                            <Calendar className="size-3.5" aria-hidden="true" />
-                            Jadwalkan
-                        </button>
-                    </div>
-                )}
+                            {canAssign && (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeTab === 'assign'}
+                                    onClick={() => setActiveTab('assign')}
+                                    className={cn(
+                                        'inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors',
+                                        activeTab === 'assign'
+                                            ? 'bg-card font-semibold text-ink shadow-2xs'
+                                            : 'text-ink-muted hover:text-ink',
+                                    )}
+                                >
+                                    <UserCheck
+                                        className="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="truncate">
+                                        {isWaitingHod
+                                            ? 'Delegasikan'
+                                            : 'Tugaskan'}
+                                    </span>
+                                </button>
+                            )}
+                            {canDispatchLeaderOption && (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={
+                                        activeTab === 'dispatch_leader'
+                                    }
+                                    onClick={() =>
+                                        setActiveTab('dispatch_leader')
+                                    }
+                                    className={cn(
+                                        'inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors',
+                                        activeTab === 'dispatch_leader'
+                                            ? 'bg-card font-semibold text-ink shadow-2xs'
+                                            : 'text-ink-muted hover:text-ink',
+                                    )}
+                                >
+                                    <ShieldCheck
+                                        className="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="truncate">Ke Leader</span>
+                                </button>
+                            )}
+                            {canScheduleOption && (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeTab === 'schedule'}
+                                    onClick={() => setActiveTab('schedule')}
+                                    className={cn(
+                                        'inline-flex cursor-pointer items-center justify-center gap-1 rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors',
+                                        activeTab === 'schedule'
+                                            ? 'bg-card font-semibold text-ink shadow-2xs'
+                                            : 'text-ink-muted hover:text-ink',
+                                    )}
+                                >
+                                    <Calendar
+                                        className="size-3.5 shrink-0"
+                                        aria-hidden="true"
+                                    />
+                                    <span className="truncate">Jadwalkan</span>
+                                </button>
+                            )}
+                        </div>
+                    )}
 
                 {isAccident && isWaitingHod && (
                     <p className="rounded-md border border-danger/25 bg-danger-subtle/75 px-2.5 py-1.5 text-[11px] text-danger">
                         Urgent · Kecelakaan wajib dieksekusi langsung —
                         penjadwalan dinonaktifkan.
                     </p>
+                )}
+
+                {activeTab === 'team_pool' && canTeamPoolOption && (
+                    <form
+                        className="space-y-3.5"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            poolForm.post(
+                                openPool({ tenant, workOrder: workOrder.id })
+                                    .url,
+                                { preserveScroll: true },
+                            );
+                        }}
+                    >
+                        <p className="rounded-lg border border-brand/25 bg-brand-soft/60 px-3 py-2 text-[11px] leading-relaxed text-ink">
+                            WO akan masuk ke{' '}
+                            <strong>Papan Unit (Open Pool)</strong>. Semua
+                            teknisi aktif pada unit tujuan yang sedang bertugas
+                            dapat langsung mengambil &amp; mengerjakan tanpa
+                            Admin memilih nama satu per satu.
+                        </p>
+
+                        {targetPositions.length > 0 && (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pool_target_position"
+                                    className="text-xs"
+                                >
+                                    Target Keahlian / Jabatan (opsional)
+                                </Label>
+                                <select
+                                    id="pool_target_position"
+                                    value={poolForm.data.target_position_id}
+                                    onChange={(e) =>
+                                        poolForm.setData(
+                                            'target_position_id',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-ink"
+                                >
+                                    <option value="">
+                                        Semua Jabatan / Teknisi Unit
+                                    </option>
+                                    {targetPositions.map((pos) => (
+                                        <option key={pos.id} value={pos.id}>
+                                            {pos.nama_position} (
+                                            {pos.employees_count} staf)
+                                        </option>
+                                    ))}
+                                </select>
+                                <p className="text-[10.5px] text-ink-subtle">
+                                    Diprioritaskan ke teknisi jabatan ini, tetapi
+                                    teknisi lain tetap bisa membantu saat shift
+                                    darurat/malam.
+                                </p>
+                                {poolForm.errors.target_position_id && (
+                                    <p className="text-xs text-danger">
+                                        {poolForm.errors.target_position_id}
+                                    </p>
+                                )}
+                            </div>
+                        )}
+
+                        {leaderCandidates.length > 0 && (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pool_pic_leader"
+                                    className="text-xs"
+                                >
+                                    Leader Pengawas / Pantauan Shift (opsional)
+                                </Label>
+                                <select
+                                    id="pool_pic_leader"
+                                    value={poolForm.data.pic_leader_employee_id}
+                                    onChange={(e) =>
+                                        poolForm.setData(
+                                            'pic_leader_employee_id',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-ink"
+                                >
+                                    <option value="">
+                                        Otomatis semua Leader unit tujuan
+                                    </option>
+                                    {leaderCandidates.map((leader) => (
+                                        <option
+                                            key={leader.id}
+                                            value={leader.id}
+                                        >
+                                            {leader.nama_employee}
+                                            {leader.position_name
+                                                ? ` (${leader.position_name})`
+                                                : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="pool_assignment_notes"
+                                className="text-xs"
+                            >
+                                Instruksi Kerja / Catatan Shift (opsional)
+                            </Label>
+                            <Textarea
+                                id="pool_assignment_notes"
+                                rows={2}
+                                placeholder="Arahan teknis untuk teknisi shift yang mengambil tugas..."
+                                value={poolForm.data.assignment_notes}
+                                onChange={(e) =>
+                                    poolForm.setData(
+                                        'assignment_notes',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </div>
+
+                        {isWaitingHod && (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="pool_hod_notes"
+                                    className="text-xs"
+                                >
+                                    Catatan Penerima / HOD (opsional)
+                                </Label>
+                                <Input
+                                    id="pool_hod_notes"
+                                    placeholder="Arahan singkat (bila perlu)..."
+                                    value={poolForm.data.hod_notes}
+                                    onChange={(e) =>
+                                        poolForm.setData(
+                                            'hod_notes',
+                                            e.target.value,
+                                        )
+                                    }
+                                />
+                            </div>
+                        )}
+
+                        <Button
+                            type="submit"
+                            className="w-full"
+                            disabled={poolForm.processing}
+                        >
+                            <Radio className="size-4" aria-hidden="true" />
+                            {poolForm.processing
+                                ? 'Membuka ke Papan Tim…'
+                                : 'Buka ke Papan Tim / Shift'}
+                        </Button>
+                    </form>
                 )}
 
                 {activeTab === 'assign' && canAssign && (
@@ -278,7 +727,7 @@ export function WoTargetDecisionPanel({
                                     />
                                     <Input
                                         type="search"
-                                        placeholder="Cari nama, NIK, atau divisi..."
+                                        placeholder="Cari nama, jabatan (mis. AC/Listrik), atau NIK..."
                                         value={searchQuery}
                                         onChange={(e) =>
                                             setSearchQuery(e.target.value)
@@ -336,16 +785,23 @@ export function WoTargetDecisionPanel({
                                                         <span className="truncate text-xs font-medium text-ink">
                                                             {employee.nama_employee}
                                                         </span>
+                                                        {employee.is_leader && (
+                                                            <span className="shrink-0 rounded border border-indigo-200 bg-indigo-50 px-1 py-0.5 text-[9px] font-semibold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-950/50 dark:text-indigo-200">
+                                                                Leader
+                                                            </span>
+                                                        )}
                                                         {employee.in_target_division && (
                                                             <span className="shrink-0 rounded bg-brand-soft px-1 py-0.5 text-[9px] font-semibold text-brand-deep dark:text-brand-strong">
                                                                 Divisi Tujuan
                                                             </span>
                                                         )}
                                                     </div>
-                                                    {(employee.division_name ||
+                                                    {(employee.position_name ||
+                                                        employee.division_name ||
                                                         employee.nik_employee) && (
                                                         <span className="block truncate text-[10px] text-ink-subtle">
                                                             {[
+                                                                employee.position_name,
                                                                 employee.division_name,
                                                                 employee.nik_employee,
                                                             ]
@@ -366,6 +822,45 @@ export function WoTargetDecisionPanel({
                                 </p>
                             )}
                         </div>
+
+                        {leaderCandidates.length > 0 && (
+                            <div className="space-y-1.5">
+                                <Label
+                                    htmlFor="assign_pic_leader"
+                                    className="text-xs"
+                                >
+                                    Leader Pengawas / Pantauan Shift (opsional)
+                                </Label>
+                                <select
+                                    id="assign_pic_leader"
+                                    value={
+                                        assignForm.data.pic_leader_employee_id
+                                    }
+                                    onChange={(e) =>
+                                        assignForm.setData(
+                                            'pic_leader_employee_id',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-ink"
+                                >
+                                    <option value="">
+                                        Otomatis semua Leader unit tujuan
+                                    </option>
+                                    {leaderCandidates.map((leader) => (
+                                        <option
+                                            key={leader.id}
+                                            value={leader.id}
+                                        >
+                                            {leader.nama_employee}
+                                            {leader.position_name
+                                                ? ` (${leader.position_name})`
+                                                : ''}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
 
                         <div className="space-y-1.5">
                             <Label htmlFor="assignment_notes" className="text-xs">
@@ -422,6 +917,109 @@ export function WoTargetDecisionPanel({
                                   : isWaitingHod
                                     ? 'Terima & Delegasikan Staf'
                                     : 'Tugaskan Pelaksana'}
+                        </Button>
+                    </form>
+                )}
+
+                {activeTab === 'dispatch_leader' && canDispatchLeaderOption && (
+                    <form
+                        className="space-y-3.5"
+                        onSubmit={(event) => {
+                            event.preventDefault();
+                            dispatchLeaderForm.post(
+                                dispatchLeader({
+                                    tenant,
+                                    workOrder: workOrder.id,
+                                }).url,
+                                { preserveScroll: true },
+                            );
+                        }}
+                    >
+                        <p className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3 py-2 text-[11px] leading-relaxed text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-950/40 dark:text-indigo-200">
+                            WO akan diteruskan ke <strong>Leader Pengawas</strong>{' '}
+                            terlebih dahulu agar Leader dapat membagi teknisi
+                            sesuai jadwal shift yang sedang bertugas.
+                        </p>
+
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="dispatch_leader_id"
+                                className="text-xs"
+                            >
+                                Pilih Leader Pengawas{' '}
+                                <span className="text-danger">*</span>
+                            </Label>
+                            <select
+                                id="dispatch_leader_id"
+                                required
+                                value={
+                                    dispatchLeaderForm.data
+                                        .pic_leader_employee_id
+                                }
+                                onChange={(e) =>
+                                    dispatchLeaderForm.setData(
+                                        'pic_leader_employee_id',
+                                        e.target.value,
+                                    )
+                                }
+                                className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-ink"
+                            >
+                                {leaderCandidates.map((leader) => (
+                                    <option key={leader.id} value={leader.id}>
+                                        {leader.nama_employee}
+                                        {leader.position_name
+                                            ? ` — ${leader.position_name}`
+                                            : ''}
+                                    </option>
+                                ))}
+                            </select>
+                            {dispatchLeaderForm.errors
+                                .pic_leader_employee_id && (
+                                <p className="text-xs text-danger">
+                                    {
+                                        dispatchLeaderForm.errors
+                                            .pic_leader_employee_id
+                                    }
+                                </p>
+                            )}
+                        </div>
+
+                        <div className="space-y-1.5">
+                            <Label
+                                htmlFor="dispatch_hod_notes"
+                                className="text-xs"
+                            >
+                                Arahan untuk Leader (opsional)
+                            </Label>
+                            <Textarea
+                                id="dispatch_hod_notes"
+                                rows={2}
+                                placeholder="Mis. Prioritaskan dicek oleh teknisi AC shift siang..."
+                                value={dispatchLeaderForm.data.hod_notes}
+                                onChange={(e) =>
+                                    dispatchLeaderForm.setData(
+                                        'hod_notes',
+                                        e.target.value,
+                                    )
+                                }
+                            />
+                        </div>
+
+                        <Button
+                            type="submit"
+                            className="w-full"
+                            disabled={
+                                dispatchLeaderForm.processing ||
+                                !dispatchLeaderForm.data.pic_leader_employee_id
+                            }
+                        >
+                            <ShieldCheck
+                                className="size-4"
+                                aria-hidden="true"
+                            />
+                            {dispatchLeaderForm.processing
+                                ? 'Meneruskan…'
+                                : 'Teruskan ke Leader Pengawas'}
                         </Button>
                     </form>
                 )}

@@ -13,6 +13,7 @@ import {
     Lock,
     PauseCircle,
     Plus,
+    RefreshCw,
     Search,
     UserCheck,
 } from 'lucide-react';
@@ -80,6 +81,12 @@ type WorkOrder = {
     child_work_orders_count?: number;
     progress_percent?: number;
     total_hold_minutes?: number;
+    awaiting_shift_handover?: boolean;
+    handover_next_shift?: string | null;
+    dispatch_mode?: 'specific' | 'team_pool';
+    is_unclaimed_pool?: boolean;
+    target_position_name?: string | null;
+    pic_leader_name?: string | null;
     active_hold?: {
         id: string;
         category: string;
@@ -120,6 +127,7 @@ type Filters = {
     from?: string | null;
     to?: string | null;
     post_mortem?: 'pending' | 'finalized' | null;
+    handover?: 'pending' | null;
 };
 
 type DepartmentOption = { id: string; nama_department: string | null };
@@ -139,6 +147,7 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
         onHold?: number;
         pendingPostMortem: number;
         pendingReceipt?: number;
+        handover?: number;
     };
     allStats?: {
         total: number;
@@ -321,6 +330,20 @@ function WorkOrderMobileCard({
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <CategoryBadge category={workOrder.category} />
                 <StatusBadge status={workOrder.status} compact />
+                {workOrder.is_unclaimed_pool && (
+                    <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                        Open Pool
+                    </span>
+                )}
+                {workOrder.awaiting_shift_handover && (
+                    <span className="inline-flex items-center gap-1 rounded-sm border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:border-indigo-500/35 dark:bg-indigo-950/60 dark:text-indigo-200">
+                        <RefreshCw aria-hidden className="size-2.5" />
+                        Estafet
+                        {workOrder.handover_next_shift
+                            ? ` → ${workOrder.handover_next_shift}`
+                            : ''}
+                    </span>
+                )}
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs text-ink-muted">
@@ -418,6 +441,7 @@ export default function WorkOrders({
             post_mortem: isArchiveTab
                 ? filters.post_mortem || undefined
                 : undefined,
+            handover: isArchiveTab ? undefined : filters.handover || undefined,
             ...overrides,
         };
 
@@ -494,7 +518,8 @@ export default function WorkOrders({
             filters.category ||
             filters.from ||
             filters.to ||
-            filters.post_mortem,
+            filters.post_mortem ||
+            filters.handover,
     );
 
     const resetFilters = () => {
@@ -719,6 +744,36 @@ export default function WorkOrders({
                             </>
                         ) : (
                             <>
+                                {(tabCounts?.handover ?? 0) > 0 && (
+                                    <button
+                                        type="button"
+                                        onClick={() =>
+                                            navigateWithQuery({
+                                                handover:
+                                                    filters.handover ===
+                                                    'pending'
+                                                        ? null
+                                                        : 'pending',
+                                                page: null,
+                                            })
+                                        }
+                                        className={cn(
+                                            'inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 font-medium transition-colors',
+                                            filters.handover === 'pending'
+                                                ? 'border-indigo-400 bg-indigo-50 text-indigo-800 dark:border-indigo-500/50 dark:bg-indigo-950/60 dark:text-indigo-200'
+                                                : 'border-indigo-200 bg-card text-indigo-700 hover:bg-indigo-50/70 dark:border-indigo-500/30 dark:text-indigo-300',
+                                        )}
+                                    >
+                                        <RefreshCw
+                                            aria-hidden
+                                            className="size-3"
+                                        />
+                                        <span>Perlu Estafet</span>
+                                        <strong className="font-mono tabular-nums">
+                                            {tabCounts?.handover}
+                                        </strong>
+                                    </button>
+                                )}
                                 <button
                                     type="button"
                                     onClick={() =>
@@ -1289,12 +1344,36 @@ export default function WorkOrders({
                                                                 status={wo.status}
                                                                 compact
                                                             />
+                                                            {wo.is_unclaimed_pool && (
+                                                                <span
+                                                                    title={
+                                                                        wo.target_position_name
+                                                                            ? `Terbuka di Papan Unit (${wo.target_position_name})`
+                                                                            : 'Terbuka di Papan Unit — belum diambil teknisi'
+                                                                    }
+                                                                    className="rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong"
+                                                                >
+                                                                    Open Pool
+                                                                </span>
+                                                            )}
                                                             {(wo.progress_percent ?? 0) > 0 &&
                                                                 wo.status !== 'closed' && (
                                                                     <span className="rounded border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-muted tabular-nums">
                                                                         {wo.progress_percent}%
                                                                     </span>
                                                                 )}
+                                                            {wo.awaiting_shift_handover && (
+                                                                <span className="inline-flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:border-indigo-500/35 dark:bg-indigo-950/60 dark:text-indigo-200">
+                                                                    <RefreshCw
+                                                                        aria-hidden
+                                                                        className="size-2.5"
+                                                                    />
+                                                                    Estafet
+                                                                    {wo.handover_next_shift
+                                                                        ? ` → ${wo.handover_next_shift}`
+                                                                        : ''}
+                                                                </span>
+                                                            )}
                                                             {(wo.merged_requests_count ?? 0) > 0 && (
                                                                 <span className="rounded border border-info/30 bg-info-subtle px-1.5 py-0.5 text-[10px] font-semibold text-info">
                                                                     Konsolidasi · {(wo.merged_requests_count ?? 0) + 1}

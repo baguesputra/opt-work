@@ -17,7 +17,10 @@ class WorkOrderAssigned extends Notification
 {
     use Queueable;
 
-    public function __construct(public WorkOrder $workOrder) {}
+    public function __construct(
+        public WorkOrder $workOrder,
+        public ?string $handoverNote = null,
+    ) {}
 
     /**
      * @return array<int, string>
@@ -42,10 +45,13 @@ class WorkOrderAssigned extends Notification
             'category' => $this->workOrder->category->value,
             'target_department_id' => $this->workOrder->target_department_id,
             'message' => sprintf(
-                'Anda ditugaskan pada WO %s ("%s")%s.',
+                'Anda ditugaskan pada WO %s ("%s")%s.%s',
                 $this->workOrder->nomor_wo,
                 $this->workOrder->title,
                 $deadline === null ? '' : ' — deadline '.$deadline,
+                filled($this->handoverNote)
+                    ? ' Estafet shift sebelumnya: '.str((string) $this->handoverNote)->limit(100)
+                    : '',
             ),
         ];
     }
@@ -77,6 +83,10 @@ class WorkOrderAssigned extends Notification
 
         if (filled($this->workOrder->assignment_notes)) {
             $lines[] = '*Catatan:* '.$this->workOrder->assignment_notes;
+        }
+
+        if (filled($this->handoverNote)) {
+            $lines[] = '*Estafet Shift Sebelumnya:* '.str((string) $this->handoverNote)->limit(180);
         }
 
         $lines[] = '';

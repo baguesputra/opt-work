@@ -367,6 +367,7 @@ export function AppTopNavbar() {
     const pendingExtendsCount = navCounts?.pendingExtends ?? 0;
     const pendingDailyVerifications = navCounts?.pendingDailyVerifications ?? 0;
     const myAssignmentsCount = navCounts?.myAssignments ?? 0;
+    const poolAvailableCount = navCounts?.poolAvailable ?? 0;
     const pendingUnitActions = navCounts?.pendingUnitActions ?? 0;
     const hasUnitInbox = Boolean(navCounts?.hasUnitInbox);
     const dispatchBadgeCount =
@@ -431,10 +432,13 @@ export function AppTopNavbar() {
                   ? [
                         {
                             title: 'Tugasan Saya',
-                            description: 'WO yang ditugaskan kepada Anda',
+                            description:
+                                poolAvailableCount > 0
+                                    ? `${myAssignmentsCount} tugas Anda · ${poolAvailableCount} di Papan Unit`
+                                    : 'WO yang ditugaskan kepada Anda',
                             href: workOrdersMy({ tenant: activeTenant }),
                             icon: Wrench,
-                            badge: myAssignmentsCount,
+                            badge: myAssignmentsCount + poolAvailableCount,
                         },
                     ]
                   : []),

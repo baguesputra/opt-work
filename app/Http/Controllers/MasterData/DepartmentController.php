@@ -160,6 +160,29 @@ class DepartmentController extends Controller
     }
 
     /**
+     * 3A: Ubah mode penugasan default departemen (`specific` vs `team_pool`).
+     */
+    public function updateDispatchMode(Request $request): RedirectResponse
+    {
+        Gate::authorize('department.update');
+
+        $department = $this->resolveDepartmentFromRoute($request);
+
+        $validated = $request->validate([
+            'default_dispatch_mode' => ['required', 'in:specific,team_pool'],
+        ]);
+
+        $department->update([
+            'default_dispatch_mode' => $validated['default_dispatch_mode'],
+        ]);
+
+        return back()->with(
+            'success',
+            'Mode penugasan default departemen '.($department->nama_department ?? $department->kode_department).' diperbarui.',
+        );
+    }
+
+    /**
      * Run the Optigate department sync from the UI. Idempotent, same as the
      * scheduled command; the button only saves typing the command.
      */

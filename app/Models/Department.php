@@ -23,10 +23,11 @@ use Illuminate\Support\Carbon;
  * @property int|null $manager_user_id
  * @property string|null $optigate_department_id
  * @property bool $is_active
+ * @property string $default_dispatch_mode
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['kode_department', 'nama_department', 'hod_user_id', 'hod_employee_id', 'manager_user_id', 'optigate_department_id', 'is_active'])]
+#[Fillable(['kode_department', 'nama_department', 'hod_user_id', 'hod_employee_id', 'manager_user_id', 'optigate_department_id', 'is_active', 'default_dispatch_mode'])]
 class Department extends Model
 {
     /** @use HasFactory<DepartmentFactory> */

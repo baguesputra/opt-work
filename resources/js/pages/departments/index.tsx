@@ -47,6 +47,7 @@ type Department = {
     employees_count: number;
     positions_count: number;
     divisions_count: number;
+    default_dispatch_mode?: 'specific' | 'team_pool';
     divisions: { id: string; nama_division: string }[];
 };
 
@@ -504,6 +505,20 @@ export default function Departments(props: PageProps) {
                                                             department.positions_count
                                                         }{' '}
                                                         posisi
+                                                        {department.default_dispatch_mode ===
+                                                            'team_pool' && (
+                                                            <>
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="mx-2 text-border-strong"
+                                                                >
+                                                                    ·
+                                                                </span>
+                                                                <span className="rounded bg-brand-soft px-1.5 py-0.5 font-sans text-[9px] font-semibold tracking-normal text-brand-deep normal-case dark:text-brand-strong">
+                                                                    Open Pool
+                                                                </span>
+                                                            </>
+                                                        )}
                                                     </p>
                                                     <p className="mt-1 truncate text-[15px] leading-tight font-semibold tracking-[-0.01em]">
                                                         <Link

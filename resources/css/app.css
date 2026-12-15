@@ -505,26 +505,3 @@
         animation: none;
     }
 }
-
-@media print {
-    @page {
-        size: A4;
-        margin: 12mm;
-    }
-
-    html,
-    body {
-        background: #ffffff !important;
-        color: #0f172a !important;
-        height: auto !important;
-        overflow: visible !important;
-    }
-
-    .wo-print-sheet {
-        break-inside: auto;
-    }
-
-    .wo-print-avoid-break {
-        break-inside: avoid;
-    }
-}

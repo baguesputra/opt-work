@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, router } from '@inertiajs/react';
 import {
     CalendarClock,
     CheckCircle2,
@@ -6,10 +6,14 @@ import {
     Hourglass,
     Info,
     MessageSquarePlus,
+    Play,
+    Radio,
+    RefreshCw,
     RotateCcw,
     Send,
     ShieldCheck,
     TriangleAlert,
+    UserPlus,
     Users,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -33,7 +37,7 @@ import type {
 } from '@/components/work-orders/wo-types';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
-import { reject, verifySubmit } from '@/routes/work-orders';
+import { claimPool, reject, verifySubmit } from '@/routes/work-orders';
 import {
     approve as approveExtendRequest,
     reject as rejectExtendRequest,
@@ -713,6 +717,16 @@ export function StatusCalloutCard({
             case 'assigned':
             case 'in_progress':
             case 'revision':
+                if (
+                    workOrder.dispatch_mode === 'team_pool' &&
+                    assignees.length === 0
+                ) {
+                    return {
+                        title: 'Terbuka di Papan Tim / Shift',
+                        body: 'Menunggu teknisi shift yang sedang bertugas mengambil Work Order ini dari Papan Unit.',
+                        tone: 'border-brand/30 bg-brand-soft/60 text-brand-deep dark:text-brand-strong',
+                    };
+                }
                 return {
                     title:
                         workOrder.status === 'revision'
@@ -781,6 +795,266 @@ export function StatusCalloutCard({
                 <p className="mt-1 text-xs leading-relaxed opacity-90">
                     {guidance.body}
                 </p>
+            </div>
+        </section>
+    );
+}
+
+const NEXT_SHIFT_LABEL: Record<string, string> = {
+    pagi: 'Shift Pagi',
+    siang: 'Shift Siang',
+    malam: 'Shift Malam',
+    non_shift: 'Non-Shift',
+};
+
+export function OpenPoolClaimPanel({
+    workOrderId,
+    mode,
+    targetPositionName,
+    matchesPosition,
+    activeAssignees,
+    handoverFromName,
+    handoverNextShift,
+    handoverNotes,
+}: {
+    workOrderId: string;
+    mode: 'claim' | 'join' | 'take_handover';
+    targetPositionName?: string | null;
+    matchesPosition?: boolean;
+    activeAssignees: EmployeeOption[];
+    handoverFromName?: string | null;
+    handoverNextShift?: string | null;
+    handoverNotes?: string | null;
+}) {
+    const tenant = useRequiredTenant('work-orders.claim-pool');
+    const [submitting, setSubmitting] = useState(false);
+
+    const isHandover = mode === 'take_handover';
+    const isJoin = mode === 'join';
+
+    const title = isHandover
+        ? 'Ambil Alih Estafet Shift'
+        : isJoin
+          ? 'Gabung Bantu Pengerjaan'
+          : 'Papan Unit · Siap Diambil';
+
+    const description = isHandover
+        ? 'Ambil alih WO dari shift sebelumnya — penugasan & timer Anda langsung aktif dalam 1 klik.'
+        : isJoin
+          ? `Sedang ditangani oleh ${activeAssignees.map((a) => a.nama_employee).join(', ')}. Klik di bawah jika Anda ikut turun membantu.`
+          : 'WO ini terbuka untuk tim unit Anda. Klik ambil untuk menugaskan diri sendiri & langsung menjalankan timer.';
+
+    const submitClaim = () => {
+        if (submitting) return;
+        setSubmitting(true);
+        router.post(
+            claimPool({ tenant, workOrder: workOrderId }).url,
+            { mode },
+            {
+                preserveScroll: true,
+                onFinish: () => setSubmitting(false),
+            },
+        );
+    };
+
+    const Icon = isHandover ? RefreshCw : isJoin ? UserPlus : Radio;
+
+    return (
+        <section
+            className={cn(
+                'space-y-3 rounded-xl border p-4 shadow-card sm:p-5',
+                isHandover
+                    ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-500/40 dark:bg-indigo-950/35'
+                    : 'border-brand/35 bg-brand-soft/45',
+            )}
+        >
+            <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2">
+                    <Icon
+                        aria-hidden="true"
+                        className={cn(
+                            'size-4 shrink-0',
+                            isHandover
+                                ? 'text-indigo-700 dark:text-indigo-300'
+                                : 'text-brand',
+                        )}
+                    />
+                    <h2 className="text-sm font-semibold text-ink">{title}</h2>
+                </div>
+                {matchesPosition && (
+                    <span className="shrink-0 rounded-full border border-emerald-200 bg-success-subtle px-2 py-0.5 text-[10px] font-semibold text-success">
+                        Sesuai Keahlian
+                    </span>
+                )}
+            </div>
+
+            {targetPositionName && !matchesPosition && (
+                <p className="text-[11px] font-medium text-ink-muted">
+                    Keahlian disarankan:{' '}
+                    <span className="text-ink">{targetPositionName}</span>{' '}
+                    (tetap dapat diambil anggota unit lain).
+                </p>
+            )}
+
+            {isHandover && (handoverFromName || handoverNotes) && (
+                <div className="rounded-lg border border-indigo-200/80 bg-card/85 px-3 py-2 text-xs dark:border-indigo-500/30">
+                    <p className="font-semibold text-ink">
+                        Dari: {handoverFromName ?? 'Shift sebelumnya'}
+                        {handoverNextShift
+                            ? ` → ${NEXT_SHIFT_LABEL[handoverNextShift] ?? handoverNextShift}`
+                            : ''}
+                    </p>
+                    {handoverNotes && (
+                        <p className="mt-0.5 text-ink-muted">
+                            &ldquo;{handoverNotes}&rdquo;
+                        </p>
+                    )}
+                </div>
+            )}
+
+            <p className="text-xs leading-relaxed text-ink-muted">
+                {description}
+            </p>
+
+            <Button
+                type="button"
+                disabled={submitting}
+                onClick={submitClaim}
+                className={cn(
+                    'w-full',
+                    isHandover &&
+                        'bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500',
+                )}
+            >
+                <Play className="size-3.5" aria-hidden="true" />
+                {submitting
+                    ? 'Memproses…'
+                    : isHandover
+                      ? 'Ambil Estafet & Mulai'
+                      : isJoin
+                        ? 'Gabung Bantu & Mulai'
+                        : 'Ambil & Mulai Kerjakan'}
+            </Button>
+        </section>
+    );
+}
+
+/**
+ * 3A: Banner Estafet Shift saat teknisi menyelesaikan shift dan menandai
+ * pekerjaan masih perlu dilanjutkan pada shift berikutnya.
+ */
+export function ShiftHandoverBanner({
+    handover,
+    progressPercent,
+    canManageTeam,
+    isAssignee,
+    canStartTime,
+    canTakeHandover = false,
+    onOpenHandoverTeam,
+    onStartShiftNow,
+    onTakeHandover,
+}: {
+    handover: {
+        awaiting: boolean;
+        requested_at: string | null;
+        next_shift_label: string | null;
+        notes: string | null;
+        from_employee_name: string | null;
+    };
+    progressPercent: number;
+    canManageTeam: boolean;
+    isAssignee: boolean;
+    canStartTime: boolean;
+    canTakeHandover?: boolean;
+    onOpenHandoverTeam: () => void;
+    onStartShiftNow: () => void;
+    onTakeHandover?: () => void;
+}) {
+    if (!handover.awaiting) {
+        return null;
+    }
+
+    return (
+        <section
+            role="status"
+            className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/75 px-4 py-3 text-xs shadow-card dark:border-indigo-500/35 dark:bg-indigo-950/35"
+        >
+            <div className="flex min-w-0 items-start gap-2.5">
+                <RefreshCw
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-indigo-700 dark:text-indigo-300"
+                />
+                <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-indigo-950 dark:text-indigo-100">
+                            Menunggu Estafet Shift Berikutnya
+                        </span>
+                        <span className="rounded border border-indigo-200 bg-card px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-800 tabular-nums dark:border-indigo-500/40 dark:text-indigo-200">
+                            Progres {progressPercent}%
+                        </span>
+                        {handover.next_shift_label && (
+                            <span className="rounded bg-indigo-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                                Target:{' '}
+                                {NEXT_SHIFT_LABEL[handover.next_shift_label] ??
+                                    handover.next_shift_label}
+                            </span>
+                        )}
+                    </div>
+                    <p className="text-indigo-900/90 dark:text-indigo-200">
+                        {handover.from_employee_name ? (
+                            <strong>{handover.from_employee_name}</strong>
+                        ) : (
+                            'Pelaksana shift sebelumnya'
+                        )}{' '}
+                        selesai shift
+                        {handover.requested_at
+                            ? ` (${formatDateTime(handover.requested_at)})`
+                            : ''}
+                        {handover.notes ? ` — "${handover.notes}"` : '.'}
+                    </p>
+                </div>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {canTakeHandover && onTakeHandover && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        onClick={onTakeHandover}
+                        className="h-8 bg-indigo-700 text-xs text-white hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500"
+                    >
+                        <Play className="size-3.5" aria-hidden="true" />
+                        Ambil Estafet &amp; Mulai
+                    </Button>
+                )}
+                {canManageTeam && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={canTakeHandover ? 'outline' : 'default'}
+                        onClick={onOpenHandoverTeam}
+                        className={cn(
+                            'h-8 text-xs',
+                            !canTakeHandover &&
+                                'bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500',
+                        )}
+                    >
+                        <Users className="size-3.5" aria-hidden="true" />
+                        Oper ke Shift Berikutnya
+                    </Button>
+                )}
+                {isAssignee && canStartTime && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant={canManageTeam ? 'outline' : 'default'}
+                        onClick={onStartShiftNow}
+                        className="h-8 text-xs"
+                    >
+                        <Play className="size-3.5" aria-hidden="true" />
+                        Lanjutkan Shift Sekarang
+                    </Button>
+                )}
             </div>
         </section>
     );

@@ -2,6 +2,7 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
 import {
     AlertCircle,
+    Briefcase,
     Building2,
     CalendarDays,
     Camera,
@@ -13,10 +14,15 @@ import {
     MessageSquarePlus,
     PauseCircle,
     Play,
+    Radio,
+    RefreshCw,
     Search,
     Send,
+    ShieldCheck,
     TriangleAlert,
     UserCheck,
+    UserPlus,
+    Users,
     X,
 } from 'lucide-react';
 import React, { useState } from 'react';
@@ -44,7 +50,11 @@ import { SubmitResultDialog } from '@/components/work-orders/wo-execution-panel'
 import type { TargetBranchOption } from '@/components/work-orders/work-order-target-fields';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
-import { my as myWorkOrders, show as showWorkOrder } from '@/routes/work-orders';
+import {
+    claimPool,
+    my as myWorkOrders,
+    show as showWorkOrder,
+} from '@/routes/work-orders';
 import { resume as resumeHoldRoute } from '@/routes/work-orders/holds';
 import workTime from '@/routes/work-orders/work-time';
 import type { DeadlineState } from '@/types/deadline';
@@ -95,16 +105,76 @@ type PaginatedData = {
     last_page: number;
 };
 
+type PoolWorkOrder = {
+    id: string;
+    nomor_wo: string;
+    title: string;
+    description: string;
+    category: 'normal' | 'accident' | 'owner';
+    status: WoStatus;
+    location: string | null;
+    assignment_notes: string | null;
+    hod_notes: string | null;
+    deadline_date: string | null;
+    deadline_state: DeadlineState;
+    deadline_label: string;
+    target_unit_label: string;
+    target_position_name: string | null;
+    matches_position: boolean;
+    is_cross_branch: boolean;
+    origin_tenant_code: string | null;
+    work_type_label: string | null;
+    pic_leader_name: string | null;
+    progress_percent: number;
+    personnel_count: number | null;
+    awaiting_shift_handover: boolean;
+    handover_next_shift: string | null;
+    handover_notes: string | null;
+    handover_from_name: string | null;
+    is_unclaimed: boolean;
+    pool_action: 'claim' | 'join' | 'take_handover';
+    active_workers: string[];
+};
+
+type PoolSummary = {
+    total: number;
+    handover: number;
+    unclaimed: number;
+    matchedSpecialty: number;
+    activeJoinable: number;
+};
+
 type PageProps = InertiaConfig['sharedPageProps'] & {
     flash?: { success?: string | null; error?: string | null };
     assignments: PaginatedData;
     summary?: SummaryStats;
+    pool_work_orders?: PoolWorkOrder[];
+    pool_summary?: PoolSummary;
+    my_position_name?: string | null;
+    unit_uses_team_pool?: boolean;
     filters?: {
+        view?: 'mine' | 'pool';
+        pool_filter?: 'all' | 'handover' | 'unclaimed' | 'matched' | 'active';
         search?: string;
         status?: string;
     };
     purchasing_departments?: PurchasingDeptOption[];
     targetBranches?: TargetBranchOption[];
+};
+
+const POOL_FILTER_TABS: { key: NonNullable<PageProps['filters']>['pool_filter']; label: string }[] = [
+    { key: 'all', label: 'Semua Papan Unit' },
+    { key: 'handover', label: 'Perlu Estafet' },
+    { key: 'unclaimed', label: 'Belum Diambil' },
+    { key: 'matched', label: 'Sesuai Keahlian' },
+    { key: 'active', label: 'Bisa Gabung Bantu' },
+];
+
+const SHIFT_LABEL: Record<string, string> = {
+    pagi: 'Shift Pagi',
+    siang: 'Shift Siang',
+    malam: 'Shift Malam',
+    non_shift: 'Non-Shift',
 };
 
 const STATUS_TABS: { key: string; label: string }[] = [
@@ -488,17 +558,262 @@ function AssignmentCard({
     );
 }
 
+function PoolWorkOrderCard({
+    item,
+    tenant,
+}: {
+    item: PoolWorkOrder;
+    tenant: string;
+}) {
+    const [claiming, setClaiming] = useState(false);
+
+    const isHandover = item.pool_action === 'take_handover';
+    const isJoin = item.pool_action === 'join';
+
+    const handleClaim = () => {
+        if (claiming) return;
+        setClaiming(true);
+        router.post(
+            claimPool({ tenant, workOrder: item.id }).url,
+            { mode: item.pool_action, from_my: true },
+            {
+                preserveScroll: true,
+                onFinish: () => setClaiming(false),
+            },
+        );
+    };
+
+    return (
+        <article
+            className={cn(
+                'relative overflow-hidden rounded-xl border bg-card p-4 pl-5 shadow-card transition-colors sm:p-5 sm:pl-6',
+                item.matches_position
+                    ? 'border-brand/40 hover:border-brand'
+                    : 'border-border hover:border-border-strong',
+            )}
+        >
+            <DeadlineRail
+                state={item.deadline_state}
+                label={item.deadline_label}
+            />
+
+            <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="inline-flex items-center rounded-sm border border-border bg-surface-raised px-2 py-0.5 font-mono text-xs font-semibold text-ink">
+                            {item.nomor_wo}
+                        </span>
+                        <CategoryBadge category={item.category} />
+                        <StatusBadge status={item.status} compact />
+                        {isHandover ? (
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800 dark:border-indigo-500/35 dark:bg-indigo-950/60 dark:text-indigo-200">
+                                <RefreshCw className="size-2.5" aria-hidden="true" />
+                                Perlu Estafet
+                                {item.handover_next_shift
+                                    ? ` → ${SHIFT_LABEL[item.handover_next_shift] ?? item.handover_next_shift}`
+                                    : ''}
+                            </span>
+                        ) : item.is_unclaimed ? (
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                <Radio className="size-2.5" aria-hidden="true" />
+                                Open Pool · Belum Diambil
+                            </span>
+                        ) : (
+                            <span className="inline-flex items-center gap-1 rounded-sm border border-info/30 bg-info-subtle px-2 py-0.5 text-[10px] font-semibold text-info">
+                                <Users className="size-2.5" aria-hidden="true" />
+                                Aktif Tim
+                            </span>
+                        )}
+                        {item.matches_position && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-success-subtle px-2 py-0.5 text-[10px] font-semibold text-success">
+                                Sesuai Keahlian
+                            </span>
+                        )}
+                        {item.is_cross_branch && item.origin_tenant_code && (
+                            <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
+                                Dari {item.origin_tenant_code}
+                            </span>
+                        )}
+                    </div>
+
+                    {item.progress_percent > 0 && (
+                        <span className="rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-bold text-brand-deep tabular-nums dark:text-brand-strong">
+                            {item.progress_percent}%
+                        </span>
+                    )}
+                </div>
+
+                <div>
+                    <Link
+                        href={showWorkOrder({ tenant, workOrder: item.id })}
+                        className="text-sm font-bold leading-snug text-ink hover:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none sm:text-base"
+                    >
+                        {item.title}
+                    </Link>
+                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
+                        {item.description}
+                    </p>
+                </div>
+
+                {isHandover && (item.handover_from_name || item.handover_notes) && (
+                    <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/75 px-3 py-2 text-xs text-indigo-950 dark:border-indigo-500/35 dark:bg-indigo-950/35 dark:text-indigo-100">
+                        <p className="font-semibold">
+                            Estafet dari {item.handover_from_name ?? 'shift sebelumnya'}
+                            {item.handover_next_shift
+                                ? ` · Target ${SHIFT_LABEL[item.handover_next_shift] ?? item.handover_next_shift}`
+                                : ''}
+                        </p>
+                        {item.handover_notes && (
+                            <p className="mt-0.5 text-[11px] opacity-90">
+                                &ldquo;{item.handover_notes}&rdquo;
+                            </p>
+                        )}
+                    </div>
+                )}
+
+                {item.active_workers.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                        <span className="font-medium text-ink-subtle">Sedang ditangani:</span>
+                        {item.active_workers.map((name) => (
+                            <span
+                                key={name}
+                                className="rounded-full border border-border bg-surface-raised px-2 py-0.5 font-medium text-ink"
+                            >
+                                {name}
+                            </span>
+                        ))}
+                    </div>
+                )}
+
+                <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs text-ink-subtle sm:grid-cols-2 lg:grid-cols-4">
+                    <div className="flex items-center gap-1.5 truncate">
+                        <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
+                        <span className="truncate">
+                            {item.target_unit_label}
+                            {item.work_type_label ? ` · ${item.work_type_label}` : ''}
+                        </span>
+                    </div>
+                    {item.target_position_name && (
+                        <div className="flex items-center gap-1.5 truncate">
+                            <Briefcase aria-hidden="true" className="size-3.5 shrink-0" />
+                            <span className="truncate font-medium text-ink">
+                                Keahlian: {item.target_position_name}
+                            </span>
+                        </div>
+                    )}
+                    {item.location && (
+                        <div className="flex items-center gap-1.5 truncate">
+                            <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
+                            <span className="truncate font-medium text-ink-muted">
+                                {item.location}
+                            </span>
+                        </div>
+                    )}
+                    {item.deadline_date && (
+                        <div className="flex items-center gap-1.5">
+                            <CalendarDays aria-hidden="true" className="size-3.5 shrink-0" />
+                            <span className="truncate tabular-nums">
+                                {formatDate(item.deadline_date)} ·{' '}
+                                <strong className="font-semibold text-ink">
+                                    {item.deadline_label}
+                                </strong>
+                            </span>
+                        </div>
+                    )}
+                    {item.pic_leader_name && (
+                        <div className="flex items-center gap-1.5 truncate">
+                            <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0" />
+                            <span className="truncate">
+                                Leader:{' '}
+                                <strong className="font-medium text-ink">
+                                    {item.pic_leader_name}
+                                </strong>
+                            </span>
+                        </div>
+                    )}
+                </dl>
+
+                {(item.assignment_notes || item.hod_notes) && (
+                    <p className="rounded-md border border-border/70 bg-surface-raised/60 px-2.5 py-1.5 text-[11px] text-ink-muted">
+                        <span className="font-semibold text-ink">Arahan Kerja:</span>{' '}
+                        {item.assignment_notes || item.hod_notes}
+                    </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                            type="button"
+                            size="sm"
+                            disabled={claiming}
+                            variant={isJoin ? 'outline' : 'default'}
+                            onClick={handleClaim}
+                            className={cn(
+                                'h-9',
+                                isHandover &&
+                                    'bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500',
+                                isJoin &&
+                                    'border-brand/40 text-brand-deep hover:bg-brand-soft/60 dark:text-brand-strong',
+                            )}
+                        >
+                            {isJoin ? (
+                                <UserPlus className="size-3.5" aria-hidden="true" />
+                            ) : (
+                                <Play className="size-3.5" aria-hidden="true" />
+                            )}
+                            {claiming
+                                ? 'Memproses…'
+                                : isHandover
+                                  ? 'Ambil Estafet & Mulai'
+                                  : isJoin
+                                    ? 'Gabung Bantu & Mulai'
+                                    : 'Ambil & Kerjakan'}
+                        </Button>
+                        <span className="text-[11px] text-ink-subtle">
+                            1-klik otomatis menerima tugas &amp; menjalankan timer kerja
+                        </span>
+                    </div>
+
+                    <Button size="sm" variant="ghost" className="h-9 text-xs" asChild>
+                        <Link href={showWorkOrder({ tenant, workOrder: item.id })}>
+                            Buka Detail
+                            <ChevronRight className="size-3.5" aria-hidden="true" />
+                        </Link>
+                    </Button>
+                </div>
+            </div>
+        </article>
+    );
+}
+
 export default function MyAssignments({
     assignments,
     summary,
+    pool_work_orders = [],
+    pool_summary,
+    my_position_name = null,
+    unit_uses_team_pool = false,
     filters,
     flash,
     purchasing_departments = [],
     targetBranches = [],
 }: PageProps) {
     const tenant = useRequiredTenant('work-orders.my');
+    const activeView = filters?.view ?? 'mine';
+    const activePoolFilter = filters?.pool_filter ?? 'all';
     const activeStatus = filters?.status ?? 'all';
     const [searchDraft, setSearchDraft] = useState(filters?.search ?? '');
+
+    const poolStats: PoolSummary = pool_summary ?? {
+        total: pool_work_orders.length,
+        handover: 0,
+        unclaimed: 0,
+        matchedSpecialty: 0,
+        activeJoinable: 0,
+    };
+
+    const showPoolTab =
+        poolStats.total > 0 || unit_uses_team_pool || activeView === 'pool';
 
     const [shiftDialog, setShiftDialog] = useState<{
         wo: Assignment;
@@ -522,15 +837,31 @@ export default function MyAssignments({
         dueSoonOrLate: 0,
     };
 
-    const navigateWith = (next: { status?: string; search?: string; page?: number }) => {
+    const navigateWith = (next: {
+        view?: 'mine' | 'pool';
+        pool_filter?: string;
+        status?: string;
+        search?: string;
+        page?: number;
+    }) => {
+        const viewVal = next.view ?? activeView;
+        const poolFilterVal = next.pool_filter ?? activePoolFilter;
         const statusVal = next.status ?? activeStatus;
         const searchVal = (next.search ?? searchDraft).trim();
         router.get(
             myWorkOrders.url({ tenant }),
             {
-                ...(statusVal && statusVal !== 'all' ? { status: statusVal } : {}),
+                view: viewVal,
+                ...(viewVal === 'pool' && poolFilterVal && poolFilterVal !== 'all'
+                    ? { pool_filter: poolFilterVal }
+                    : {}),
+                ...(viewVal === 'mine' && statusVal && statusVal !== 'all'
+                    ? { status: statusVal }
+                    : {}),
                 ...(searchVal ? { search: searchVal } : {}),
-                ...(next.page && next.page > 1 ? { page: String(next.page) } : {}),
+                ...(viewVal === 'mine' && next.page && next.page > 1
+                    ? { page: String(next.page) }
+                    : {}),
             },
             { preserveState: true, preserveScroll: true },
         );
@@ -572,145 +903,369 @@ export default function MyAssignments({
                     </div>
                 )}
 
-                {/* Slim 1-Row Horizontal KPI Strip */}
-                <section className="grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-card sm:grid-cols-4 sm:divide-y-0">
-                    {kpis.map((item) => (
+                {/* Top View Switcher: Tugas Saya vs Papan Unit (Open Pool) */}
+                {showPoolTab && (
+                    <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 shadow-card">
                         <div
-                            key={item.label}
-                            className="flex items-center justify-between gap-2 px-3.5 py-2"
+                            className="flex flex-wrap items-center gap-1.5"
+                            role="tablist"
+                            aria-label="Tampilan Papan Kerja"
                         >
-                            <p className="truncate text-[11.5px] font-medium text-ink-muted">
-                                {item.label}
-                            </p>
-                            <p
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeView === 'mine'}
+                                onClick={() =>
+                                    navigateWith({ view: 'mine', page: 1 })
+                                }
                                 className={cn(
-                                    'shrink-0 font-mono text-base font-bold tabular-nums',
-                                    item.tone,
+                                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    activeView === 'mine'
+                                        ? 'bg-brand text-brand-foreground shadow-2xs'
+                                        : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
                                 )}
                             >
-                                {item.value}
-                            </p>
-                        </div>
-                    ))}
-                </section>
-
-                {/* Filter Toolbar: Status Tabs + Search */}
-                <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
-                    <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Filter Status Tugasan">
-                        {STATUS_TABS.map((tab) => {
-                            const countMap: Record<string, number> = {
-                                all: stats.total,
-                                new: stats.assigned,
-                                in_progress: stats.inProgress,
-                                on_hold: stats.onHold,
-                                revision: stats.revision,
-                            };
-                            const isActive = activeStatus === tab.key;
-                            return (
-                                <button
-                                    key={tab.key}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={isActive}
-                                    onClick={() => navigateWith({ status: tab.key, page: 1 })}
+                                <UserCheck className="size-3.5" aria-hidden="true" />
+                                <span>Tugas Saya</span>
+                                <span
                                     className={cn(
-                                        'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
-                                        isActive
-                                            ? 'bg-brand text-brand-foreground shadow-2xs'
-                                            : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
+                                        'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                                        activeView === 'mine'
+                                            ? 'bg-white/20 text-white'
+                                            : 'bg-surface-sunken text-ink-muted',
                                     )}
                                 >
-                                    <span>{tab.label}</span>
-                                    <span
+                                    {stats.total}
+                                </span>
+                            </button>
+
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeView === 'pool'}
+                                onClick={() =>
+                                    navigateWith({ view: 'pool', page: 1 })
+                                }
+                                className={cn(
+                                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    activeView === 'pool'
+                                        ? 'bg-brand text-brand-foreground shadow-2xs'
+                                        : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
+                                )}
+                            >
+                                <Radio className="size-3.5" aria-hidden="true" />
+                                <span>Papan Unit (Open Pool)</span>
+                                <span
+                                    className={cn(
+                                        'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                                        activeView === 'pool'
+                                            ? 'bg-white/20 text-white'
+                                            : poolStats.handover + poolStats.unclaimed > 0
+                                              ? 'bg-brand-soft text-brand-deep dark:text-brand-strong'
+                                              : 'bg-surface-sunken text-ink-muted',
+                                    )}
+                                >
+                                    {poolStats.total}
+                                </span>
+                            </button>
+                        </div>
+
+                        {my_position_name && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2.5 py-1 text-[11px] font-medium text-ink-muted">
+                                <Briefcase className="size-3 text-brand" aria-hidden="true" />
+                                Jabatan Anda:{' '}
+                                <strong className="text-ink">{my_position_name}</strong>
+                            </span>
+                        )}
+                    </section>
+                )}
+
+                {activeView === 'mine' ? (
+                    <>
+                        {/* Slim 1-Row Horizontal KPI Strip */}
+                        <section className="grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-card sm:grid-cols-4 sm:divide-y-0">
+                            {kpis.map((item) => (
+                                <div
+                                    key={item.label}
+                                    className="flex items-center justify-between gap-2 px-3.5 py-2"
+                                >
+                                    <p className="truncate text-[11.5px] font-medium text-ink-muted">
+                                        {item.label}
+                                    </p>
+                                    <p
                                         className={cn(
-                                            'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
-                                            isActive
-                                                ? 'bg-white/20 text-white'
-                                                : 'bg-surface-sunken text-ink-muted',
+                                            'shrink-0 font-mono text-base font-bold tabular-nums',
+                                            item.tone,
                                         )}
                                     >
-                                        {countMap[tab.key] ?? 0}
-                                    </span>
-                                </button>
-                            );
-                        })}
-                    </div>
+                                        {item.value}
+                                    </p>
+                                </div>
+                            ))}
+                        </section>
 
-                    <form
-                        className="flex w-full items-center gap-1.5 sm:w-72"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            navigateWith({ search: searchDraft, page: 1 });
-                        }}
-                    >
-                        <div className="relative flex-1">
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                aria-hidden="true"
-                            />
-                            <Input
-                                value={searchDraft}
-                                onChange={(e) => setSearchDraft(e.target.value)}
-                                placeholder="Cari nomor, judul, lokasi..."
-                                className="h-8 pl-8 text-xs"
-                            />
-                        </div>
-                        {filters?.search && (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 px-2"
-                                onClick={() => {
-                                    setSearchDraft('');
-                                    navigateWith({ search: '', page: 1 });
-                                }}
-                                aria-label="Reset pencarian"
+                        {/* Filter Toolbar: Status Tabs + Search */}
+                        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
+                            <div
+                                className="flex flex-wrap items-center gap-1"
+                                role="tablist"
+                                aria-label="Filter Status Tugasan"
                             >
-                                <X className="size-3.5" />
-                            </Button>
-                        )}
-                        <Button type="submit" size="sm" variant="outline" className="h-8 text-xs">
-                            Cari
-                        </Button>
-                    </form>
-                </section>
+                                {STATUS_TABS.map((tab) => {
+                                    const countMap: Record<string, number> = {
+                                        all: stats.total,
+                                        new: stats.assigned,
+                                        in_progress: stats.inProgress,
+                                        on_hold: stats.onHold,
+                                        revision: stats.revision,
+                                    };
+                                    const isActive = activeStatus === tab.key;
+                                    return (
+                                        <button
+                                            key={tab.key}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={isActive}
+                                            onClick={() =>
+                                                navigateWith({ status: tab.key, page: 1 })
+                                            }
+                                            className={cn(
+                                                'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+                                                isActive
+                                                    ? 'bg-brand text-brand-foreground shadow-2xs'
+                                                    : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
+                                            )}
+                                        >
+                                            <span>{tab.label}</span>
+                                            <span
+                                                className={cn(
+                                                    'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                                                    isActive
+                                                        ? 'bg-white/20 text-white'
+                                                        : 'bg-surface-sunken text-ink-muted',
+                                                )}
+                                            >
+                                                {countMap[tab.key] ?? 0}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
 
-                {/* Assignment List */}
-                {assignments.data.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-                        <Clock className="mx-auto size-8 text-ink-subtle" aria-hidden="true" />
-                        <p className="mt-2 text-sm font-medium text-ink">
-                            Tidak ada penugasan yang sesuai filter.
-                        </p>
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                            Penugasan baru dari HOD atau admin unit akan muncul di sini secara otomatis.
-                        </p>
-                    </div>
+                            <form
+                                className="flex w-full items-center gap-1.5 sm:w-72"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    navigateWith({ search: searchDraft, page: 1 });
+                                }}
+                            >
+                                <div className="relative flex-1">
+                                    <Search
+                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                        aria-hidden="true"
+                                    />
+                                    <Input
+                                        value={searchDraft}
+                                        onChange={(e) => setSearchDraft(e.target.value)}
+                                        placeholder="Cari nomor, judul, lokasi..."
+                                        className="h-8 pl-8 text-xs"
+                                    />
+                                </div>
+                                {filters?.search && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-8 px-2"
+                                        onClick={() => {
+                                            setSearchDraft('');
+                                            navigateWith({ search: '', page: 1 });
+                                        }}
+                                        aria-label="Reset pencarian"
+                                    >
+                                        <X className="size-3.5" />
+                                    </Button>
+                                )}
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 text-xs"
+                                >
+                                    Cari
+                                </Button>
+                            </form>
+                        </section>
+
+                        {/* Assignment List */}
+                        {assignments.data.length === 0 ? (
+                            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
+                                <Clock
+                                    className="mx-auto size-8 text-ink-subtle"
+                                    aria-hidden="true"
+                                />
+                                <p className="mt-2 text-sm font-medium text-ink">
+                                    Tidak ada penugasan yang sesuai filter.
+                                </p>
+                                <p className="mt-0.5 text-xs text-ink-muted">
+                                    Penugasan baru dari HOD/Leader, atau WO yang Anda ambil dari Papan Unit, akan muncul di sini.
+                                </p>
+                            </div>
+                        ) : (
+                            <>
+                                <div className="space-y-3">
+                                    {assignments.data.map((assignment) => (
+                                        <AssignmentCard
+                                            key={assignment.id}
+                                            assignment={assignment}
+                                            tenant={tenant}
+                                            onOpenShift={(wo, mode) =>
+                                                setShiftDialog({ wo, mode })
+                                            }
+                                            onOpenHold={(wo) => setHoldTarget(wo)}
+                                            onOpenSubmit={(wo) => setSubmitTarget(wo)}
+                                            onOpenResumeHold={(wo) => {
+                                                resumeForm.reset();
+                                                setResumeTarget(wo);
+                                            }}
+                                        />
+                                    ))}
+                                </div>
+
+                                <Pagination
+                                    currentPage={assignments.current_page}
+                                    lastPage={assignments.last_page}
+                                    onPageChange={(page) => navigateWith({ page })}
+                                />
+                            </>
+                        )}
+                    </>
                 ) : (
                     <>
-                        <div className="space-y-3">
-                            {assignments.data.map((assignment) => (
-                                <AssignmentCard
-                                    key={assignment.id}
-                                    assignment={assignment}
-                                    tenant={tenant}
-                                    onOpenShift={(wo, mode) => setShiftDialog({ wo, mode })}
-                                    onOpenHold={(wo) => setHoldTarget(wo)}
-                                    onOpenSubmit={(wo) => setSubmitTarget(wo)}
-                                    onOpenResumeHold={(wo) => {
-                                        resumeForm.reset();
-                                        setResumeTarget(wo);
-                                    }}
-                                />
-                            ))}
-                        </div>
+                        {/* Pool Filter Toolbar */}
+                        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
+                            <div
+                                className="flex flex-wrap items-center gap-1"
+                                role="tablist"
+                                aria-label="Filter Papan Unit"
+                            >
+                                {POOL_FILTER_TABS.map((tab) => {
+                                    const countMap: Record<string, number> = {
+                                        all: poolStats.total,
+                                        handover: poolStats.handover,
+                                        unclaimed: poolStats.unclaimed,
+                                        matched: poolStats.matchedSpecialty,
+                                        active: poolStats.activeJoinable,
+                                    };
+                                    const key = tab.key ?? 'all';
+                                    const isActive = activePoolFilter === key;
+                                    return (
+                                        <button
+                                            key={key}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={isActive}
+                                            onClick={() =>
+                                                navigateWith({
+                                                    view: 'pool',
+                                                    pool_filter: key,
+                                                })
+                                            }
+                                            className={cn(
+                                                'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
+                                                isActive
+                                                    ? 'bg-brand text-brand-foreground shadow-2xs'
+                                                    : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
+                                            )}
+                                        >
+                                            <span>{tab.label}</span>
+                                            <span
+                                                className={cn(
+                                                    'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                                                    isActive
+                                                        ? 'bg-white/20 text-white'
+                                                        : 'bg-surface-sunken text-ink-muted',
+                                                )}
+                                            >
+                                                {countMap[key] ?? 0}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
 
-                        <Pagination
-                            currentPage={assignments.current_page}
-                            lastPage={assignments.last_page}
-                            onPageChange={(page) => navigateWith({ page })}
-                        />
+                            <form
+                                className="flex w-full items-center gap-1.5 sm:w-72"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    navigateWith({
+                                        view: 'pool',
+                                        search: searchDraft,
+                                    });
+                                }}
+                            >
+                                <div className="relative flex-1">
+                                    <Search
+                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                        aria-hidden="true"
+                                    />
+                                    <Input
+                                        value={searchDraft}
+                                        onChange={(e) => setSearchDraft(e.target.value)}
+                                        placeholder="Cari WO, lokasi, keahlian..."
+                                        className="h-8 pl-8 text-xs"
+                                    />
+                                </div>
+                                {filters?.search && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-8 px-2"
+                                        onClick={() => {
+                                            setSearchDraft('');
+                                            navigateWith({ view: 'pool', search: '' });
+                                        }}
+                                        aria-label="Reset pencarian"
+                                    >
+                                        <X className="size-3.5" />
+                                    </Button>
+                                )}
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 text-xs"
+                                >
+                                    Cari
+                                </Button>
+                            </form>
+                        </section>
+
+                        {pool_work_orders.length === 0 ? (
+                            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
+                                <Radio
+                                    className="mx-auto size-8 text-ink-subtle"
+                                    aria-hidden="true"
+                                />
+                                <p className="mt-2 text-sm font-medium text-ink">
+                                    Papan Unit saat ini kosong.
+                                </p>
+                                <p className="mt-0.5 text-xs text-ink-muted">
+                                    Tidak ada Work Order terbuka atau estafet shift yang menunggu diambil di unit Anda.
+                                </p>
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {pool_work_orders.map((item) => (
+                                    <PoolWorkOrderCard
+                                        key={item.id}
+                                        item={item}
+                                        tenant={tenant}
+                                    />
+                                ))}
+                            </div>
+                        )}
                     </>
                 )}
             </div>

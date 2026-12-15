@@ -318,6 +318,8 @@ class HandleInertiaRequests extends Middleware
         return match ($type) {
             'work_order.created' => 'Work Order Baru',
             'work_order.assigned' => 'Penugasan Work Order',
+            'work_order.leader_assigned' => 'Pantauan Leader Pengawas',
+            'work_order.shift_handover' => 'Estafet Shift Work Order',
             'work_order.reviewed' => 'Review Work Order',
             'work_order.submitted' => 'Hasil WO Diserahkan',
             'work_order.verified' => 'Work Order Terverifikasi',
@@ -395,6 +397,7 @@ class HandleInertiaRequests extends Middleware
                 'pendingExtends' => 0,
                 'pendingDailyVerifications' => 0,
                 'myAssignments' => 0,
+                'poolAvailable' => 0,
                 'pendingUnitActions' => 0,
                 'hasUnitInbox' => false,
             ];
@@ -434,6 +437,48 @@ class HandleInertiaRequests extends Middleware
                     ])
                     ->whereJsonContains('assigned_employees', $employeeId)
                     ->count();
+
+            $poolAvailableCount = 0;
+            if ($employeeId !== '') {
+                $actorEmployee = Employee::withoutGlobalScope('tenant')
+                    ->find($employeeId, ['id', 'tenant_id', 'department_id', 'division_id', 'banned_at']);
+
+                if ($actorEmployee !== null
+                    && ! $actorEmployee->isBanned()
+                    && ($actorEmployee->department_id !== null || $actorEmployee->division_id !== null)) {
+                    $poolAvailableCount = WorkOrder::query()
+                        ->where('dispatch_mode', 'team_pool')
+                        ->whereNotNull('released_at')
+                        ->where('target_tenant_id', $actorEmployee->tenant_id)
+                        ->whereIn('status', [
+                            WorkOrderStatus::Assigned->value,
+                            WorkOrderStatus::InProgress->value,
+                            WorkOrderStatus::Revision->value,
+                        ])
+                        ->where(function (Builder $unitQ) use ($actorEmployee): void {
+                            if ($actorEmployee->department_id !== null) {
+                                $unitQ->where('target_department_id', $actorEmployee->department_id);
+                            }
+                            if ($actorEmployee->division_id !== null) {
+                                $method = $actorEmployee->department_id !== null ? 'orWhere' : 'where';
+                                $unitQ->{$method}(function (Builder $divOnlyQ) use ($actorEmployee): void {
+                                    $divOnlyQ->whereNull('target_department_id')
+                                        ->where('target_division_id', $actorEmployee->division_id);
+                                });
+                            }
+                        })
+                        ->get(['id', 'assigned_employees', 'awaiting_shift_handover'])
+                        ->filter(function (WorkOrder $wo) use ($employeeId): bool {
+                            $assigned = $wo->assigned_employees ?? [];
+                            if (in_array($employeeId, $assigned, true)) {
+                                return false;
+                            }
+
+                            return $assigned === [] || (bool) $wo->awaiting_shift_handover;
+                        })
+                        ->count();
+                }
+            }
 
             $hasUnitInbox = $hasOversight
                 || $handled['departments']->isNotEmpty()
@@ -511,6 +556,7 @@ class HandleInertiaRequests extends Middleware
                 'pendingExtends' => $pendingExtends,
                 'pendingDailyVerifications' => $pendingDailyVerifications,
                 'myAssignments' => $myAssignmentsCount,
+                'poolAvailable' => $poolAvailableCount,
                 'pendingUnitActions' => $pendingUnitActions,
                 'hasUnitInbox' => $hasUnitInbox,
             ];
@@ -524,6 +570,7 @@ class HandleInertiaRequests extends Middleware
                 'pendingExtends' => 0,
                 'pendingDailyVerifications' => 0,
                 'myAssignments' => 0,
+                'poolAvailable' => 0,
                 'pendingUnitActions' => 0,
                 'hasUnitInbox' => false,
             ];

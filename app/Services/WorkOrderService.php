@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Department;
 use App\Models\Division;
 use App\Models\Employee;
+use App\Models\Position;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\WorkData;
@@ -15,6 +16,7 @@ use App\Models\WorkOrderWorkLog;
 use App\Models\WorkTimeLog;
 use App\Notifications\WorkOrderAssigned;
 use App\Notifications\WorkOrderCreated;
+use App\Notifications\WorkOrderLeaderAssigned;
 use App\Notifications\WorkOrderRejected;
 use App\Notifications\WorkOrderReviewed;
 use App\Notifications\WorkOrderSubmitted;
@@ -425,6 +427,343 @@ class WorkOrderService
     }
 
     /**
+     * 2A (2-Tahap via Leader): Admin/HOD unit tujuan meneruskan WO ke PIC Leader
+     * agar Leader membagi langsung ke teknisi shift yang bertugas hari ini.
+     */
+    public function dispatchToLeader(
+        User $actor,
+        WorkOrder $workOrder,
+        string $leaderEmployeeId,
+        ?string $hodNotes = null,
+    ): WorkOrder {
+        return DB::transaction(function () use ($actor, $workOrder, $leaderEmployeeId, $hodNotes): WorkOrder {
+            $from = $workOrder->status;
+
+            if (! in_array($from, [
+                WorkOrderStatus::WaitingHod,
+                WorkOrderStatus::HodApproved,
+                WorkOrderStatus::Scheduled,
+            ], true)) {
+                abort(409, 'Work Order sudah masuk tahap eksekusi atau ditutup.');
+            }
+
+            $leader = $this->resolveAndValidateTargetEmployees($workOrder, [$leaderEmployeeId])->first();
+            $wasWaitingHod = $from === WorkOrderStatus::WaitingHod;
+
+            if ($wasWaitingHod) {
+                $this->workPlanningService->discardForWorkOrder($workOrder);
+            }
+
+            $attributes = [
+                'pic_leader_employee_id' => $leader->getKey(),
+                'hod_action' => 'immediate',
+                'scheduled_date' => null,
+                'status' => WorkOrderStatus::HodApproved->value,
+                'status_tiket' => WorkOrderTicketStatus::HodApproved->value,
+                'status_pekerjaan' => null,
+            ];
+
+            if (filled($hodNotes)) {
+                $attributes['hod_notes'] = trim((string) $hodNotes);
+            }
+
+            $workOrder->update($attributes);
+
+            WorkOrderEvent::record(
+                $workOrder,
+                $actor,
+                'dispatched_to_leader',
+                $from->value,
+                WorkOrderStatus::HodApproved->value,
+                [
+                    'leader_employee_id' => $leader->getKey(),
+                    'leader_name' => $leader->nama_employee,
+                    'hod_notes' => filled($hodNotes) ? trim((string) $hodNotes) : null,
+                ],
+            );
+
+            $leaderUser = $leader->user;
+            if ($leaderUser !== null && $leaderUser->is_active !== false && $leaderUser->getKey() !== $actor->getKey()) {
+                $leaderUser->notify(new WorkOrderLeaderAssigned($workOrder, $actor, 'dispatch_to_leader'));
+            }
+
+            if ($wasWaitingHod && $workOrder->requester !== null) {
+                $workOrder->requester->notify(new WorkOrderReviewed($workOrder));
+            }
+
+            return $workOrder;
+        });
+    }
+
+    /**
+     * 1A + 2A (Hybrid Open Team Pool): Admin/HOD/Leader membuka WO ke Papan Tim / Shift
+     * unit tujuan agar teknisi shift yang bertugas dapat langsung mengambil & mengerjakan.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function openToTeamPool(User $actor, WorkOrder $workOrder, array $data = []): WorkOrder
+    {
+        return DB::transaction(function () use ($actor, $workOrder, $data): WorkOrder {
+            $from = $workOrder->status;
+
+            if (! in_array($from, [
+                WorkOrderStatus::WaitingHod,
+                WorkOrderStatus::HodApproved,
+                WorkOrderStatus::Scheduled,
+                WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::Revision,
+            ], true)) {
+                abort(409, 'Work Order sudah meninggalkan tahap pembagian tugas.');
+            }
+
+            $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+            $targetPosition = null;
+            $positionId = $data['target_position_id'] ?? null;
+
+            if (filled($positionId)) {
+                $targetPosition = Position::withoutGlobalScope('tenant')
+                    ->where('tenant_id', $targetTenantId)
+                    ->find((string) $positionId);
+
+                if ($targetPosition === null
+                    || ($workOrder->target_department_id !== null
+                        && $targetPosition->department_id !== $workOrder->target_department_id)) {
+                    throw ValidationException::withMessages([
+                        'target_position_id' => 'Jabatan/keahlian yang dipilih tidak berasal dari unit tujuan WO ini.',
+                    ]);
+                }
+            }
+
+            $wasWaitingHod = $from === WorkOrderStatus::WaitingHod;
+
+            if ($wasWaitingHod) {
+                $this->workPlanningService->discardForWorkOrder($workOrder);
+            }
+
+            $preserveExecution = in_array($from, [
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::Revision,
+            ], true);
+
+            $targetStatus = $preserveExecution ? $from : WorkOrderStatus::Assigned;
+            $targetJobStatus = match ($targetStatus) {
+                WorkOrderStatus::InProgress => WorkOrderJobStatus::InProgress->value,
+                WorkOrderStatus::Revision => WorkOrderJobStatus::Revision->value,
+                default => WorkOrderJobStatus::Assigned->value,
+            };
+
+            $firstAssignment = $workOrder->assigned_at === null;
+            $attributes = [
+                'dispatch_mode' => 'team_pool',
+                'target_position_id' => $targetPosition?->getKey(),
+                'assigned_employees' => $preserveExecution ? ($workOrder->assigned_employees ?? []) : [],
+                'status' => $targetStatus->value,
+                'status_tiket' => WorkOrderTicketStatus::HodApproved->value,
+                'status_pekerjaan' => $targetJobStatus,
+                'assigned_at' => $firstAssignment ? now() : $workOrder->assigned_at,
+                'deadline_date' => $workOrder->deadline_date
+                    ?? app(DeadlineCalculator::class)->calculate($workOrder->category, now()),
+                'hod_action' => 'immediate',
+                'scheduled_date' => null,
+            ];
+
+            if (array_key_exists('assignment_notes', $data)) {
+                $attributes['assignment_notes'] = filled($data['assignment_notes'])
+                    ? trim((string) $data['assignment_notes'])
+                    : null;
+            }
+
+            if (array_key_exists('hod_notes', $data) && filled($data['hod_notes'])) {
+                $attributes['hod_notes'] = trim((string) $data['hod_notes']);
+            }
+
+            if (array_key_exists('pic_leader_employee_id', $data)) {
+                $leaderId = $data['pic_leader_employee_id'];
+                $attributes['pic_leader_employee_id'] = filled($leaderId)
+                    ? $this->resolveAndValidateTargetEmployees($workOrder, [(string) $leaderId])->first()->getKey()
+                    : null;
+            }
+
+            $workOrder->update($attributes);
+
+            WorkOrderEvent::record(
+                $workOrder,
+                $actor,
+                'opened_to_pool',
+                $from->value,
+                $targetStatus->value,
+                [
+                    'target_position_id' => $targetPosition?->getKey(),
+                    'target_position_name' => $targetPosition?->nama_position,
+                    'pic_leader_employee_id' => $workOrder->pic_leader_employee_id,
+                    'assignment_notes' => $workOrder->assignment_notes,
+                    'deadline_date' => $workOrder->deadline_date?->toDateString(),
+                ],
+            );
+
+            if ($wasWaitingHod && $workOrder->requester !== null) {
+                $workOrder->requester->notify(new WorkOrderReviewed($workOrder));
+            }
+
+            $positionLabel = $targetPosition !== null ? [$targetPosition->nama_position] : [];
+            $this->resolveOversightLeaders($workOrder)
+                ->reject(fn (User $leader): bool => $leader->getKey() === $actor->getKey())
+                ->each(fn (User $leader) => $leader->notify(
+                    new WorkOrderLeaderAssigned($workOrder, $actor, 'pool_opened', $positionLabel),
+                ));
+
+            return $workOrder;
+        });
+    }
+
+    /**
+     * 1A + 2A + 4A: Teknisi unit tujuan mengambil WO dari Papan Unit (`claim`),
+     * bergabung membantu rekan yang sudah aktif (`join`), atau mengambil alih
+     * estafet shift berikutnya (`take_handover`) dengan auto-accept + mulai timer 1-klik.
+     *
+     * @return array{workOrder: WorkOrder, action: string}
+     */
+    public function claimFromPool(User $actor, WorkOrder $workOrder, string $mode = 'claim'): array
+    {
+        return DB::transaction(function () use ($actor, $workOrder, $mode): array {
+            $locked = WorkOrder::withoutGlobalScope('tenant')
+                ->whereKey($workOrder->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->released_at === null) {
+                abort(403, 'Work Order ini belum dirilis ke unit tujuan.');
+            }
+
+            if (! $locked->isTeamPool()) {
+                abort(409, 'Work Order ini tidak dibuka pada mode Papan Tim / Shift.');
+            }
+
+            if ($locked->status === WorkOrderStatus::OnHold) {
+                abort(409, 'Work Order sedang tertunda (kendala). Selesaikan kendala terlebih dahulu.');
+            }
+
+            $from = $locked->status;
+
+            if (! in_array($from, [
+                WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::Revision,
+            ], true)) {
+                abort(409, 'Work Order tidak berada pada tahap eksekusi aktif.');
+            }
+
+            $actorEmployee = $actor->employee_id !== null
+                ? Employee::withoutGlobalScope('tenant')->with('position')->find($actor->employee_id)
+                : null;
+
+            if ($actorEmployee === null || ! $locked->employeeMatchesTargetUnit($actorEmployee)) {
+                abort(403, 'Hanya karyawan aktif pada unit kerja tujuan yang dapat mengambil Work Order ini.');
+            }
+
+            $empId = (string) $actorEmployee->getKey();
+            $currentAssignees = array_values(array_unique(array_filter(
+                $locked->assigned_employees ?? [],
+                fn (mixed $id): bool => is_string($id) && $id !== '',
+            )));
+            $isHandover = (bool) $locked->awaiting_shift_handover;
+
+            if ($mode === 'take_handover' && ! $isHandover) {
+                abort(409, 'Estafet shift pada Work Order ini sudah diambil teknisi lain.');
+            }
+
+            $positionMatched = $locked->target_position_id !== null
+                && $actorEmployee->position_id === $locked->target_position_id;
+            $now = now();
+
+            if ($isHandover) {
+                // Pertahankan rekan yang masih memiliki timer berjalan/dijeda dan ganti yang sudah selesai shift.
+                $stillWorkingIds = $currentAssignees === []
+                    ? []
+                    : WorkTimeLog::withoutGlobalScope('tenant')
+                        ->where('work_order_id', $locked->getKey())
+                        ->whereIn('employee_id', $currentAssignees)
+                        ->whereNotNull('started_at')
+                        ->whereNull('finished_at')
+                        ->pluck('employee_id')
+                        ->map(fn (mixed $id): string => (string) $id)
+                        ->all();
+
+                $nextAssignees = array_values(array_unique([...$stillWorkingIds, $empId]));
+                $eventAction = 'shift_handover_claimed';
+                $notifMode = 'handover_claimed';
+            } elseif ($currentAssignees === []) {
+                $nextAssignees = [$empId];
+                $eventAction = 'pool_claimed';
+                $notifMode = 'pool_claimed';
+            } else {
+                if (in_array($empId, $currentAssignees, true)) {
+                    $existingLog = $this->workTimeLogService->logFor($locked, $empId);
+                    if ($existingLog !== null
+                        && $existingLog->started_at !== null
+                        && $existingLog->finished_at === null
+                        && $existingLog->paused_at === null) {
+                        abort(409, 'Anda sudah sedang mengerjakan Work Order ini.');
+                    }
+
+                    $nextAssignees = $currentAssignees;
+                } else {
+                    $nextAssignees = array_values(array_unique([...$currentAssignees, $empId]));
+                }
+
+                $eventAction = 'pool_joined';
+                $notifMode = 'pool_joined';
+            }
+
+            $updateAttributes = [
+                'assigned_employees' => $nextAssignees,
+                'status' => WorkOrderStatus::InProgress->value,
+                'status_pekerjaan' => WorkOrderJobStatus::InProgress->value,
+                'assigned_at' => $locked->assigned_at ?? $now,
+                'deadline_date' => $locked->deadline_date
+                    ?? app(DeadlineCalculator::class)->calculate($locked->category, $now),
+            ];
+
+            if ($isHandover) {
+                $updateAttributes['awaiting_shift_handover'] = false;
+                $updateAttributes['handover_requested_at'] = null;
+                $updateAttributes['handover_next_shift'] = null;
+            }
+
+            $locked->update($updateAttributes);
+
+            $this->workTimeLogService->acceptAndStartForClaim($locked, $empId, $now);
+
+            WorkOrderEvent::record(
+                $locked,
+                $actor,
+                $eventAction,
+                $from->value,
+                WorkOrderStatus::InProgress->value,
+                [
+                    'employee_id' => $empId,
+                    'employee_name' => $actorEmployee->nama_employee,
+                    'position_name' => $actorEmployee->position?->nama_position,
+                    'position_matched' => $positionMatched,
+                    'active_team_size' => count($nextAssignees),
+                ],
+            );
+
+            $this->resolveOversightLeaders($locked)
+                ->reject(fn (User $leader): bool => $leader->getKey() === $actor->getKey())
+                ->each(fn (User $leader) => $leader->notify(
+                    new WorkOrderLeaderAssigned($locked, $actor, $notifMode, [$actorEmployee->nama_employee]),
+                ));
+
+            return [
+                'workOrder' => $locked->fresh(),
+                'action' => $eventAction,
+            ];
+        });
+    }
+
+    /**
      * Assign 1+ karyawan pelaksana to a reviewed work order (FR-1.x).
      *
      * @param  array<string, mixed>  $data  validated AssignWorkOrderRequest payload
@@ -478,6 +817,7 @@ class WorkOrderService
                 'status_tiket' => null,
                 'status_pekerjaan' => WorkOrderJobStatus::PendingVerify->value,
                 'progress_percent' => 100,
+                'awaiting_shift_handover' => false,
             ]);
 
             WorkOrderEvent::record(
@@ -520,9 +860,16 @@ class WorkOrderService
 
             $this->workTimeLogService->finishAllActive($workOrder, $now);
 
-            $this->hodNotificationResolver
-                ->resolveForWorkOrder($workOrder)
-                ->each(fn (User $recipient) => $recipient->notify(new WorkOrderSubmitted($workOrder)));
+            $submitRecipients = $this->hodNotificationResolver->resolveForWorkOrder($workOrder);
+
+            if ($workOrder->pic_leader_employee_id !== null) {
+                $picLeaderUser = $workOrder->picLeader()->with('user')->first()?->user;
+                if ($picLeaderUser !== null && $picLeaderUser->is_active !== false) {
+                    $submitRecipients = $submitRecipients->push($picLeaderUser)->unique('id')->values();
+                }
+            }
+
+            $submitRecipients->each(fn (User $recipient) => $recipient->notify(new WorkOrderSubmitted($workOrder)));
 
             return $workOrder;
         });
@@ -671,6 +1018,8 @@ class WorkOrderService
     ): void {
         $firstAssignment = $workOrder->assigned_at === null;
         $previousIds = collect($workOrder->assigned_employees ?? []);
+        $wasAwaitingHandover = (bool) $workOrder->awaiting_shift_handover;
+        $latestHandoverNote = $wasAwaitingHandover ? $workOrder->handover_notes_latest : null;
         $preserveActiveState = in_array($from, [
             WorkOrderStatus::InProgress,
             WorkOrderStatus::OnHold,
@@ -685,8 +1034,12 @@ class WorkOrderService
             default => WorkOrderJobStatus::Assigned->value,
         };
 
+        $employeeIds = $employees->modelKeys();
+        $removedIds = $previousIds->diff($employeeIds)->values()->all();
+        $addedIds = collect($employeeIds)->diff($previousIds)->values();
+
         $attributes = [
-            'assigned_employees' => $employees->modelKeys(),
+            'assigned_employees' => $employeeIds,
             'assignment_notes' => $data['assignment_notes'] ?? null,
             'status' => $targetStatus,
             'status_tiket' => WorkOrderTicketStatus::HodApproved->value,
@@ -697,6 +1050,19 @@ class WorkOrderService
                 : $workOrder->deadline_date,
         ];
 
+        if (array_key_exists('pic_leader_employee_id', $data)) {
+            $leaderId = $data['pic_leader_employee_id'];
+            $attributes['pic_leader_employee_id'] = filled($leaderId)
+                ? $this->resolveAndValidateTargetEmployees($workOrder, [(string) $leaderId])->first()->getKey()
+                : null;
+        }
+
+        if ($wasAwaitingHandover && ($addedIds->isNotEmpty() || ! empty($data['clear_handover']))) {
+            $attributes['awaiting_shift_handover'] = false;
+            $attributes['handover_requested_at'] = null;
+            $attributes['handover_next_shift'] = null;
+        }
+
         if ($setImmediateAction) {
             $attributes['hod_action'] = 'immediate';
             $attributes['scheduled_date'] = null;
@@ -706,10 +1072,6 @@ class WorkOrderService
         }
 
         $workOrder->update($attributes);
-
-        $employeeIds = $employees->modelKeys();
-        $removedIds = $previousIds->diff($employeeIds)->values()->all();
-        $addedIds = collect($employeeIds)->diff($previousIds)->values();
 
         // Saat penugasan pertama / status Assigned ulang, notifikasi ke semua; saat edit tim di tengah
         // pengerjaan, kirim notifikasi penugasan khusus kepada personel tambahan agar tidak spam tim lama.
@@ -735,12 +1097,28 @@ class WorkOrderService
                 'employee_ids' => $employeeIds,
                 'added_employee_ids' => $addedIds->all(),
                 'removed_employee_ids' => $removedIds,
+                'pic_leader_employee_id' => $workOrder->pic_leader_employee_id,
                 'notified_user_ids' => $recipients->pluck('id')->all(),
                 'unlinked_employee_ids' => $unlinkedIds,
                 'assignment_notes' => $data['assignment_notes'] ?? null,
                 'deadline_date' => $workOrder->deadline_date?->toDateString(),
             ],
         );
+
+        if ($wasAwaitingHandover && ($addedIds->isNotEmpty() || ! empty($data['clear_handover']))) {
+            WorkOrderEvent::record(
+                $workOrder,
+                $assigner,
+                'shift_handed_over',
+                $from->value,
+                $targetStatus->value,
+                [
+                    'added_employee_ids' => $addedIds->all(),
+                    'removed_employee_ids' => $removedIds,
+                    'notes' => $data['assignment_notes'] ?? null,
+                ],
+            );
+        }
 
         if ($unlinkedIds !== []) {
             Log::warning('WO assigned to employees without a linked akun; no in-app notification possible.', [
@@ -750,8 +1128,70 @@ class WorkOrderService
         }
 
         $recipients->each(
-            fn (User $recipient) => $recipient->notify(new WorkOrderAssigned($workOrder)),
+            fn (User $recipient) => $recipient->notify(new WorkOrderAssigned($workOrder, $latestHandoverNote)),
         );
+
+        // 2A: Notifikasi pantauan ke Leader Pengawas (PIC Leader bila dipilih, atau semua Team Leader unit).
+        $assigneeNames = $employees->pluck('nama_employee')->values()->all();
+        $oversightRecipients = $this->resolveOversightLeaders($workOrder)
+            ->reject(fn (User $leader): bool => $leader->getKey() === $assigner->getKey())
+            ->reject(fn (User $leader): bool => $recipients->contains('id', $leader->getKey()));
+
+        $oversightRecipients->each(
+            fn (User $leader) => $leader->notify(new WorkOrderLeaderAssigned($workOrder, $assigner, 'oversight', $assigneeNames)),
+        );
+    }
+
+    /**
+     * Kumpulan User Leader Pengawas (PIC Leader bila dipilih, atau Team Leader /
+     * posisi supervisory non-HOD di unit tujuan).
+     *
+     * @return Collection<int, User>
+     */
+    private function resolveOversightLeaders(WorkOrder $workOrder): Collection
+    {
+        if ($workOrder->pic_leader_employee_id !== null) {
+            $picUser = Employee::withoutGlobalScope('tenant')
+                ->with('user')
+                ->find($workOrder->pic_leader_employee_id)
+                ?->user;
+
+            return $picUser !== null && $picUser->is_active !== false
+                ? collect([$picUser])
+                : collect();
+        }
+
+        $structural = app(StructuralAuthorityResolver::class);
+        $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+        $parentPositionIds = Position::withoutGlobalScope('tenant')
+            ->where('tenant_id', $targetTenantId)
+            ->whereNotNull('parent_position_id')
+            ->pluck('parent_position_id')
+            ->filter()
+            ->unique()
+            ->all();
+
+        return $this->hodNotificationResolver
+            ->resolveForWorkOrder($workOrder)
+            ->toBase()
+            ->filter(function (User $candidate) use ($parentPositionIds, $structural): bool {
+                if ($candidate->hasRole('team_leader')) {
+                    return true;
+                }
+
+                if ($candidate->employee_id === null) {
+                    return false;
+                }
+
+                $emp = Employee::withoutGlobalScope('tenant')->find($candidate->employee_id);
+                if ($emp === null || $structural->isDepartmentHod($emp)) {
+                    return false;
+                }
+
+                return $emp->position_id !== null && in_array($emp->position_id, $parentPositionIds, true);
+            })
+            ->unique('id')
+            ->values();
     }
 
     /**
@@ -766,17 +1206,34 @@ class WorkOrderService
             ->whereIn('id', $workOrder->assigned_employees ?? [])
             ->with('user')
             ->get()
-            ->map(fn (Employee $employee) => $employee->user);
+            ->toBase()
+            ->map(fn (Employee $employee): ?User => $employee->user)
+            ->filter();
 
         $coRequesters = $workOrder->mergedRequests()
             ->withoutGlobalScope('tenant')
             ->with('requester')
             ->get()
-            ->map(fn (WorkOrder $merged): ?User => $merged->requester);
+            ->toBase()
+            ->map(fn (WorkOrder $merged): ?User => $merged->requester)
+            ->filter();
 
-        return $assignees
-            ->push($workOrder->requester)
-            ->merge($coRequesters)
+        $recipients = collect()
+            ->merge($assignees)
+            ->merge($coRequesters);
+
+        if ($workOrder->requester !== null) {
+            $recipients->push($workOrder->requester);
+        }
+
+        if ($workOrder->pic_leader_employee_id !== null) {
+            $picLeaderUser = $workOrder->picLeader()->with('user')->first()?->user;
+            if ($picLeaderUser !== null) {
+                $recipients->push($picLeaderUser);
+            }
+        }
+
+        return $recipients
             ->filter()
             ->unique('id')
             ->values();

@@ -11,6 +11,7 @@ import {
 import { useEffect, useState } from 'react';
 import { EmployeeAvatar } from '@/components/employees/employee-display';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -93,6 +94,14 @@ function defaultShiftByHour(): 'pagi' | 'siang' | 'malam' {
     if (hour >= 6 && hour < 14) return 'pagi';
     if (hour >= 14 && hour < 22) return 'siang';
     return 'malam';
+}
+
+function suggestNextShift(
+    current: 'pagi' | 'siang' | 'malam' | 'non_shift',
+): 'pagi' | 'siang' | 'malam' | 'non_shift' {
+    if (current === 'pagi') return 'siang';
+    if (current === 'siang') return 'malam';
+    return 'pagi';
 }
 
 export function ShiftWorkLogSection({
@@ -428,8 +437,11 @@ export function ShiftLogDialog({
     currentProgress: number;
     fromMy?: boolean;
 }) {
+    const initialShift = defaultShiftByHour();
     const form = useForm<{
         shift_label: 'pagi' | 'siang' | 'malam' | 'non_shift';
+        next_shift_label: 'pagi' | 'siang' | 'malam' | 'non_shift';
+        needs_handover: boolean;
         duration_minutes: string;
         progress_percent: number;
         summary: string;
@@ -437,7 +449,9 @@ export function ShiftLogDialog({
         photos: File[];
         from_my?: boolean;
     }>({
-        shift_label: defaultShiftByHour(),
+        shift_label: initialShift,
+        next_shift_label: suggestNextShift(initialShift),
+        needs_handover: mode === 'shift_done' && currentProgress < 100,
         duration_minutes: mode === 'shift_done' ? '' : '60',
         progress_percent: currentProgress > 0 ? currentProgress : 50,
         summary: '',
@@ -448,10 +462,15 @@ export function ShiftLogDialog({
 
     useEffect(() => {
         if (!open) return;
+        const shiftNow = defaultShiftByHour();
+        const progNow = currentProgress > 0 ? currentProgress : 50;
         form.setData((prev) => ({
             ...prev,
+            shift_label: shiftNow,
+            next_shift_label: suggestNextShift(shiftNow),
+            needs_handover: mode === 'shift_done' && progNow < 100,
             duration_minutes: mode === 'shift_done' ? '' : '60',
-            progress_percent: currentProgress > 0 ? currentProgress : 50,
+            progress_percent: progNow,
         }));
     }, [open, mode, currentProgress]);
 
@@ -505,7 +524,13 @@ export function ShiftLogDialog({
                                 <button
                                     key={val}
                                     type="button"
-                                    onClick={() => form.setData('shift_label', val)}
+                                    onClick={() => {
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            shift_label: val,
+                                            next_shift_label: suggestNextShift(val),
+                                        }));
+                                    }}
                                     className={cn(
                                         'cursor-pointer rounded-md border px-2 py-1.5 text-xs font-medium transition-colors',
                                         form.data.shift_label === val
@@ -530,7 +555,16 @@ export function ShiftLogDialog({
                                     <button
                                         key={pct}
                                         type="button"
-                                        onClick={() => form.setData('progress_percent', pct)}
+                                        onClick={() => {
+                                            form.setData((prev) => ({
+                                                ...prev,
+                                                progress_percent: pct,
+                                                needs_handover:
+                                                    pct === 100
+                                                        ? false
+                                                        : prev.needs_handover,
+                                            }));
+                                        }}
                                         className={cn(
                                             'cursor-pointer rounded border px-2 py-1 font-mono text-[11px] font-semibold tabular-nums',
                                             form.data.progress_percent === pct
@@ -579,6 +613,72 @@ export function ShiftLogDialog({
                         />
                         {form.errors.summary && (
                             <p className="text-xs text-danger">{form.errors.summary}</p>
+                        )}
+                    </div>
+
+                    <div className="space-y-2 rounded-lg border border-border bg-surface-raised/60 p-3">
+                        <label
+                            htmlFor="shift-needs-handover"
+                            className="flex cursor-pointer items-start gap-2 text-xs"
+                        >
+                            <Checkbox
+                                id="shift-needs-handover"
+                                checked={form.data.needs_handover}
+                                onCheckedChange={(checked) =>
+                                    form.setData(
+                                        'needs_handover',
+                                        checked === true,
+                                    )
+                                }
+                                className="mt-0.5"
+                            />
+                            <div>
+                                <span className="font-semibold text-ink">
+                                    Perlu dilanjutkan shift berikutnya
+                                </span>
+                                <p className="mt-0.5 text-[11px] text-ink-muted">
+                                    Otomatis memberi notifikasi ke Leader &amp;
+                                    Admin agar segera di-oper ke shift lanjutannya.
+                                </p>
+                            </div>
+                        </label>
+
+                        {form.data.needs_handover && (
+                            <div className="space-y-1.5 border-t border-border/70 pt-2">
+                                <Label className="text-[11px] text-ink-muted">
+                                    Target Shift Penerus
+                                </Label>
+                                <div className="grid grid-cols-4 gap-1.5">
+                                    {(
+                                        [
+                                            ['pagi', 'Pagi'],
+                                            ['siang', 'Siang'],
+                                            ['malam', 'Malam'],
+                                            ['non_shift', 'Non-Shift'],
+                                        ] as const
+                                    ).map(([val, label]) => (
+                                        <button
+                                            key={val}
+                                            type="button"
+                                            onClick={() =>
+                                                form.setData(
+                                                    'next_shift_label',
+                                                    val,
+                                                )
+                                            }
+                                            className={cn(
+                                                'cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium transition-colors',
+                                                form.data.next_shift_label ===
+                                                    val
+                                                    ? 'border-indigo-500 bg-indigo-50 font-semibold text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200'
+                                                    : 'border-border bg-card text-ink-muted hover:bg-surface-raised',
+                                            )}
+                                        >
+                                            {label}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
                         )}
                     </div>
 

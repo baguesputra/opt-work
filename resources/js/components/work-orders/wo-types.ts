@@ -36,11 +36,16 @@ export type WorkOrderDetail = {
     target_unit_label?: string | null;
     is_cross_branch?: boolean;
     hod_action: 'execute_immediately' | 'immediate' | 'schedule' | null;
+    dispatch_mode?: 'specific' | 'team_pool';
+    target_position_id?: string | null;
     scheduled_date: string | null;
     assigned_at: string | null;
     hod_notes: string | null;
     assigned_employees: string[] | null;
+    pic_leader_employee_id?: string | null;
     assignment_notes: string | null;
+    awaiting_shift_handover?: boolean;
+    handover_next_shift?: string | null;
     deadline_date: string | null;
     deadline_state: DeadlineState;
     deadline_label: string;
@@ -67,6 +72,12 @@ export type WorkOrderDetail = {
     created_at: string;
 };
 
+export type PositionOption = {
+    id: string;
+    nama_position: string;
+    employees_count: number;
+};
+
 export type EmployeeOption = {
     id: string;
     nama_employee: string;
@@ -74,7 +85,13 @@ export type EmployeeOption = {
     photo_url?: string | null;
     division_id?: string | null;
     division_name?: string | null;
+    position_name?: string | null;
+    is_leader?: boolean;
     in_target_division?: boolean;
+    live_state?: 'not_started' | 'accepted' | 'running' | 'paused' | 'shift_done' | 'finished';
+    elapsed_seconds?: number;
+    last_shift_label?: string | null;
+    last_progress_percent?: number | null;
 };
 
 export type WoEvent = {
@@ -220,6 +237,23 @@ export type ShowPageProps = InertiaConfig['sharedPageProps'] & {
     hold_history?: HoldView[];
     execution_summary?: ExecutionSummary;
     purchasing_departments?: PurchasingDeptOption[];
+    pic_leader?: EmployeeOption | null;
+    leader_candidates?: EmployeeOption[];
+    target_default_dispatch_mode?: 'specific' | 'team_pool';
+    target_positions?: PositionOption[];
+    target_position_name?: string | null;
+    can_claim_pool?: boolean;
+    can_join_pool?: boolean;
+    can_take_handover?: boolean;
+    pool_matches_position?: boolean;
+    shift_handover?: {
+        awaiting: boolean;
+        requested_at: string | null;
+        next_shift_label: string | null;
+        notes: string | null;
+        from_employee_name: string | null;
+        from_employee_photo: string | null;
+    };
     source_daily_work?: {
         id: string;
         title: string;
@@ -258,7 +292,13 @@ export const actionLabel: Record<string, string> = {
     placed_on_hold: 'WO ditandai tertunda (kendala)',
     resumed_from_hold: 'Pengerjaan dilanjutkan dari status tertunda',
     reviewed: 'Keputusan penerimaan unit tujuan',
+    dispatched_to_leader: 'Diteruskan ke Leader Pengawas untuk pembagian shift',
+    opened_to_pool: 'Dibuka ke Papan Tim / Shift (Open Pool)',
+    pool_claimed: 'Diambil teknisi dari Papan Unit',
+    pool_joined: 'Teknisi bergabung membantu dari Papan Unit',
+    shift_handover_claimed: 'Estafet shift diambil teknisi berikutnya',
     assigned: 'Penugasan pelaksana',
+    shift_handed_over: 'Estafet dilanjutkan ke tim shift berikutnya',
     submitted: 'Hasil diserahkan',
     verified: 'Hasil terverifikasi — WO ditutup',
     rejected: 'Hasil dikembalikan untuk revisi',

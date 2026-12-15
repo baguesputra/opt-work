@@ -490,25 +490,51 @@ export function ManageTeamDialog({
     workOrderId,
     tenant,
     employees,
+    leaderCandidates = [],
     initialSelected,
+    initialPicLeaderId = null,
     initialNotes,
+    mode = 'manage',
 }: {
     open: boolean;
     onOpenChange: (next: boolean) => void;
     workOrderId: string;
     tenant: string;
     employees: EmployeeOption[];
+    leaderCandidates?: EmployeeOption[];
     initialSelected: string[];
+    initialPicLeaderId?: string | null;
     initialNotes: string;
+    mode?: 'manage' | 'handover';
 }) {
     const [search, setSearch] = useState('');
+    const [handoverAction, setHandoverAction] = useState<'replace' | 'append'>(
+        'replace',
+    );
     const form = useForm<{
         employees: string[];
+        pic_leader_employee_id: string;
+        clear_handover: boolean;
         assignment_notes: string;
     }>({
-        employees: initialSelected,
+        employees: mode === 'handover' ? [] : initialSelected,
+        pic_leader_employee_id: initialPicLeaderId ?? '',
+        clear_handover: mode === 'handover',
         assignment_notes: initialNotes,
     });
+
+    useEffect(() => {
+        if (!open) return;
+        setSearch('');
+        const defaultAction = 'replace';
+        setHandoverAction(defaultAction);
+        form.setData({
+            employees: mode === 'handover' ? [] : initialSelected,
+            pic_leader_employee_id: initialPicLeaderId ?? '',
+            clear_handover: mode === 'handover',
+            assignment_notes: initialNotes,
+        });
+    }, [open, mode, initialSelected, initialPicLeaderId, initialNotes]);
 
     const filtered = useMemo(() => {
         const q = search.trim().toLowerCase();
@@ -517,7 +543,8 @@ export function ManageTeamDialog({
             (e) =>
                 e.nama_employee.toLowerCase().includes(q) ||
                 (e.nik_employee ?? '').toLowerCase().includes(q) ||
-                (e.division_name ?? '').toLowerCase().includes(q),
+                (e.division_name ?? '').toLowerCase().includes(q) ||
+                (e.position_name ?? '').toLowerCase().includes(q),
         );
     }, [employees, search]);
 
@@ -528,15 +555,21 @@ export function ManageTeamDialog({
         form.setData('employees', next);
     };
 
+    const isHandover = mode === 'handover';
+
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="sm:max-w-md">
                 <DialogHeader>
-                    <DialogTitle>Kelola Tim &amp; Tambah Pelaksana Shift</DialogTitle>
+                    <DialogTitle>
+                        {isHandover
+                            ? 'Oper ke Tim Shift Berikutnya'
+                            : 'Kelola Tim & Tambah Pelaksana Shift'}
+                    </DialogTitle>
                     <DialogDescription>
-                        Tambah atau perbarui staf pelaksana lintas shift tanpa
-                        mengubah tenggat SLA. Histori sesi pelaksana lama tetap
-                        tersimpan.
+                        {isHandover
+                            ? 'Pilih teknisi shift penerus yang akan melanjutkan WO ini. Seluruh histori & jam kerja shift sebelumnya tetap tersimpan.'
+                            : 'Tambah atau perbarui staf pelaksana lintas shift tanpa mengubah tenggat SLA. Histori sesi pelaksana lama tetap tersimpan.'}
                     </DialogDescription>
                 </DialogHeader>
                 <form
@@ -544,7 +577,8 @@ export function ManageTeamDialog({
                     onSubmit={(e) => {
                         e.preventDefault();
                         form.post(
-                            assignWorkOrder({ tenant, workOrder: workOrderId }).url,
+                            assignWorkOrder({ tenant, workOrder: workOrderId })
+                                .url,
                             {
                                 preserveScroll: true,
                                 onSuccess: () => onOpenChange(false),
@@ -552,10 +586,45 @@ export function ManageTeamDialog({
                         );
                     }}
                 >
+                    {isHandover && (
+                        <div className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-raised p-1">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setHandoverAction('replace');
+                                    form.setData('employees', []);
+                                }}
+                                className={cn(
+                                    'cursor-pointer rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors',
+                                    handoverAction === 'replace'
+                                        ? 'bg-card font-semibold text-ink shadow-2xs'
+                                        : 'text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                Ganti Tim Shift Aktif
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setHandoverAction('append');
+                                    form.setData('employees', initialSelected);
+                                }}
+                                className={cn(
+                                    'cursor-pointer rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors',
+                                    handoverAction === 'append'
+                                        ? 'bg-card font-semibold text-ink shadow-2xs'
+                                        : 'text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                Tambah ke Tim
+                            </button>
+                        </div>
+                    )}
+
                     <div className="relative">
                         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle" />
                         <Input
-                            placeholder="Cari nama atau NIK karyawan..."
+                            placeholder="Cari nama, jabatan (mis. AC/Listrik), atau NIK..."
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                             className="h-8 pl-8 text-xs"
@@ -580,18 +649,68 @@ export function ManageTeamDialog({
                                             toggle(emp.id, v === true)
                                         }
                                     />
-                                    <span className="truncate font-medium text-ink">
-                                        {emp.nama_employee}
-                                    </span>
-                                    {emp.division_name && (
-                                        <span className="ml-auto shrink-0 text-[10px] text-ink-subtle">
-                                            {emp.division_name}
-                                        </span>
-                                    )}
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="truncate font-medium text-ink">
+                                                {emp.nama_employee}
+                                            </span>
+                                            {emp.is_leader && (
+                                                <span className="shrink-0 rounded border border-indigo-200 bg-indigo-50 px-1 py-0.5 text-[9px] font-semibold text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-950/50 dark:text-indigo-200">
+                                                    Leader
+                                                </span>
+                                            )}
+                                        </div>
+                                        {(emp.position_name ||
+                                            emp.division_name) && (
+                                            <span className="block truncate text-[10px] text-ink-subtle">
+                                                {[
+                                                    emp.position_name,
+                                                    emp.division_name,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(' · ')}
+                                            </span>
+                                        )}
+                                    </div>
                                 </label>
                             );
                         })}
                     </div>
+
+                    {leaderCandidates.length > 0 && (
+                        <div className="space-y-1">
+                            <Label
+                                htmlFor="manage-team-leader"
+                                className="text-xs"
+                            >
+                                Leader Pengawas (opsional)
+                            </Label>
+                            <select
+                                id="manage-team-leader"
+                                value={form.data.pic_leader_employee_id}
+                                onChange={(e) =>
+                                    form.setData(
+                                        'pic_leader_employee_id',
+                                        e.target.value,
+                                    )
+                                }
+                                className="h-8 w-full rounded-lg border border-border bg-card px-2.5 text-xs text-ink"
+                            >
+                                <option value="">
+                                    Otomatis semua Leader unit tujuan
+                                </option>
+                                {leaderCandidates.map((leader) => (
+                                    <option key={leader.id} value={leader.id}>
+                                        {leader.nama_employee}
+                                        {leader.position_name
+                                            ? ` (${leader.position_name})`
+                                            : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
+
                     <div className="space-y-1">
                         <Label htmlFor="manage-team-notes" className="text-xs">
                             Catatan Penugasan (opsional)
@@ -617,10 +736,13 @@ export function ManageTeamDialog({
                         <Button
                             type="submit"
                             disabled={
-                                form.processing || form.data.employees.length === 0
+                                form.processing ||
+                                form.data.employees.length === 0
                             }
                         >
-                            Simpan Tim ({form.data.employees.length})
+                            {isHandover
+                                ? `Oper Shift (${form.data.employees.length})`
+                                : `Simpan Tim (${form.data.employees.length})`}
                         </Button>
                     </DialogFooter>
                 </form>

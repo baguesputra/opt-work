@@ -173,6 +173,12 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('work-orders.assign');
     Route::post('work-orders/{workOrder}/accept-assign', [WorkOrderController::class, 'acceptAndAssign'])
         ->name('work-orders.accept-assign');
+    Route::post('work-orders/{workOrder}/dispatch-leader', [WorkOrderController::class, 'dispatchToLeader'])
+        ->name('work-orders.dispatch-leader');
+    Route::post('work-orders/{workOrder}/open-pool', [WorkOrderController::class, 'openToPool'])
+        ->name('work-orders.open-pool');
+    Route::post('work-orders/{workOrder}/claim-pool', [WorkOrderController::class, 'claimFromPool'])
+        ->name('work-orders.claim-pool');
     // Alias FE: URI berbeda (hindari duplikasi Wayfinder), aksi sama.
     Route::post('work-orders/{workOrder}/assign-submit', [WorkOrderController::class, 'assignSubmit'])
         ->name('work-orders.assign-submit');
@@ -307,6 +313,7 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
 
     Route::get('departments', [DepartmentController::class, 'index'])->name('departments.index');
     Route::get('departments/{department}', [DepartmentController::class, 'show'])->name('departments.show');
+    Route::patch('departments/{department}/dispatch-mode', [DepartmentController::class, 'updateDispatchMode'])->name('departments.dispatch-mode.update');
     Route::post('departments/sync', [DepartmentController::class, 'sync'])->name('departments.sync');
 
     Route::get('positions', [PositionController::class, 'index'])->name('positions.index');

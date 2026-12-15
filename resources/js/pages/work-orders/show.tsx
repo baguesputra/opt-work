@@ -16,10 +16,15 @@ import {
     History,
     Hourglass,
     ImageIcon,
+    Inbox,
+    Link2,
     Lock,
     Pencil,
-    Printer,
+    Plus,
+    Radio,
+    RefreshCw,
     TriangleAlert,
+    UserCheck,
 } from 'lucide-react';
 import React, { useMemo, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
@@ -53,6 +58,8 @@ import {
     ExtendRequestDialog,
     ExtendRequestTriggerCard,
     ExtendStatusPanel,
+    OpenPoolClaimPanel,
+    ShiftHandoverBanner,
     StatusCalloutCard,
     UnitExecutionControlPanel,
     VerifyPanel,
@@ -64,7 +71,6 @@ import {
     SubmitResultDialog,
 } from '@/components/work-orders/wo-execution-panel';
 import { WoOriginApprovalPanel } from '@/components/work-orders/wo-origin-approval-panel';
-import { WoPrintSheet } from '@/components/work-orders/wo-print-sheet';
 import {
     DeadlineChip,
     WoPropertiesInspector,
@@ -95,11 +101,16 @@ import {
     team as dailyWorkTeam,
 } from '@/routes/daily-work';
 import {
+    approvals as workOrderApprovals,
+    claimPool as claimPoolWorkOrder,
+    create as createWorkOrder,
     edit as editWorkOrder,
     finalize as finalizeWorkOrder,
     index as workOrdersIndex,
+    my as myWorkOrders,
     show as showWorkOrder,
 } from '@/routes/work-orders';
+import workTime from '@/routes/work-orders/work-time';
 import { show as showAttachment } from '@/routes/work-orders/attachments';
 import {
     cancel as cancelRequestAction,
@@ -475,6 +486,7 @@ export default function ShowWorkOrder(props: PageProps) {
     const tenant = useRequiredTenant('work-orders.show');
 
     const [copiedWo, setCopiedWo] = useState(false);
+    const [copiedLink, setCopiedLink] = useState(false);
     const [showAllEvents, setShowAllEvents] = useState(false);
     const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(
         null,
@@ -485,6 +497,9 @@ export default function ShowWorkOrder(props: PageProps) {
     }>({ open: false, mode: 'progress_update' });
     const [holdDialogOpen, setHoldDialogOpen] = useState(false);
     const [manageTeamOpen, setManageTeamOpen] = useState(false);
+    const [teamDialogMode, setTeamDialogMode] = useState<'manage' | 'handover'>(
+        'manage',
+    );
     const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
     const [extendDialogOpen, setExtendDialogOpen] = useState(false);
     const [activityTab, setActivityTab] = useState<'logs' | 'holds' | 'events'>(
@@ -541,8 +556,18 @@ export default function ShowWorkOrder(props: PageProps) {
                 canSubmitFinal),
     );
 
+    const poolActionMode: 'claim' | 'join' | 'take_handover' | null =
+        props.can_take_handover
+            ? 'take_handover'
+            : props.can_claim_pool
+              ? 'claim'
+              : props.can_join_pool
+                ? 'join'
+                : null;
+
     const hasPrimaryAction = Boolean(
         props.is_assignee ||
+            poolActionMode !== null ||
             hasUnitExecutionControls ||
             props.can_decide_request ||
             props.can_edit_request ||
@@ -609,11 +634,64 @@ export default function ShowWorkOrder(props: PageProps) {
         }
     };
 
+    const handleCopyLink = async () => {
+        try {
+            await navigator.clipboard?.writeText(window.location.href);
+            setCopiedLink(true);
+            window.setTimeout(() => setCopiedLink(false), 1800);
+        } catch {
+            // Clipboard API not available
+        }
+    };
+
+    const showPostMortemShortcut = Boolean(
+        workOrder.status === 'closed' &&
+            props.work_data !== null &&
+            props.work_data.finalized_at === null &&
+            props.can_finalize_post_mortem,
+    );
+
+    const queueShortcut = (() => {
+        if (props.is_assignee) {
+            return {
+                label: 'Tugasan Saya',
+                href: myWorkOrders({ tenant }),
+                icon: UserCheck,
+            };
+        }
+        if (poolActionMode !== null) {
+            return {
+                label: 'Papan Unit',
+                href: myWorkOrders({ tenant }, { query: { view: 'pool' } }),
+                icon: Radio,
+            };
+        }
+        if (props.can_decide_request) {
+            return {
+                label: 'Persetujuan',
+                href: workOrderApprovals({ tenant }),
+                icon: ClipboardCheck,
+            };
+        }
+        if (
+            showUnifiedTargetPanel ||
+            (canVerify && verifyable) ||
+            canShowManageTeamInInspector
+        ) {
+            return {
+                label: 'Inbox Unit',
+                href: workOrdersIndex({ tenant }, { query: { tab: 'unit' } }),
+                icon: Inbox,
+            };
+        }
+        return null;
+    })();
+
     return (
         <>
             <Head title={`${workOrder.nomor_wo} — ${workOrder.title}`} />
 
-            <div className="mx-auto w-full max-w-[1380px] space-y-4 print:hidden">
+            <div className="mx-auto w-full max-w-[1380px] space-y-4">
                 {/* LEVEL 1: Unified CMMS Command Header + Integrated Stepper */}
                 <header className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
                     <div className="space-y-2.5 px-4 pt-3.5 pb-3 sm:px-5">
@@ -633,6 +711,25 @@ export default function ShowWorkOrder(props: PageProps) {
                                         Daftar
                                     </Link>
                                 </Button>
+                                {queueShortcut && (() => {
+                                    const QIcon = queueShortcut.icon;
+                                    return (
+                                        <Button
+                                            asChild
+                                            variant="ghost"
+                                            size="sm"
+                                            className="h-7 px-2 text-xs text-ink-muted hover:text-ink"
+                                        >
+                                            <Link href={queueShortcut.href}>
+                                                <QIcon
+                                                    className="size-3.5"
+                                                    aria-hidden="true"
+                                                />
+                                                {queueShortcut.label}
+                                            </Link>
+                                        </Button>
+                                    );
+                                })()}
                                 <span
                                     aria-hidden="true"
                                     className="h-4 w-px bg-border"
@@ -662,6 +759,25 @@ export default function ShowWorkOrder(props: PageProps) {
                                     state={workOrder.deadline_state}
                                     label={workOrder.deadline_label}
                                 />
+                                {workOrder.dispatch_mode === 'team_pool' &&
+                                    assignees.length === 0 && (
+                                        <span className="inline-flex items-center gap-1 rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 text-xs font-semibold text-brand-deep dark:text-brand-strong">
+                                            <Radio
+                                                className="size-3"
+                                                aria-hidden="true"
+                                            />
+                                            Open Pool · Belum Diambil
+                                        </span>
+                                    )}
+                                {props.shift_handover?.awaiting && (
+                                    <span className="inline-flex items-center gap-1 rounded-sm border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-800 dark:border-indigo-500/35 dark:bg-indigo-950/60 dark:text-indigo-200">
+                                        <RefreshCw
+                                            className="size-3"
+                                            aria-hidden="true"
+                                        />
+                                        Estafet Shift
+                                    </span>
+                                )}
                                 {workOrder.is_cross_branch &&
                                     workOrder.tenant &&
                                     workOrder.target_tenant && (
@@ -672,7 +788,48 @@ export default function ShowWorkOrder(props: PageProps) {
                                     )}
                             </div>
 
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-xs"
+                                    onClick={handleCopyLink}
+                                >
+                                    {copiedLink ? (
+                                        <Check
+                                            className="size-3.5 text-success"
+                                            aria-hidden="true"
+                                        />
+                                    ) : (
+                                        <Link2
+                                            className="size-3.5"
+                                            aria-hidden="true"
+                                        />
+                                    )}
+                                    {copiedLink ? 'Tersalin' : 'Salin Tautan'}
+                                </Button>
+                                {showPostMortemShortcut && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 border-warning/40 text-xs text-warning-ink hover:bg-warning-subtle"
+                                        onClick={() =>
+                                            document
+                                                .getElementById('post-mortem')
+                                                ?.scrollIntoView({
+                                                    behavior: 'smooth',
+                                                })
+                                        }
+                                    >
+                                        <Database
+                                            className="size-3.5"
+                                            aria-hidden="true"
+                                        />
+                                        Isi Post-Mortem
+                                    </Button>
+                                )}
                                 {canEditWo && (
                                     <Button
                                         asChild
@@ -694,19 +851,23 @@ export default function ShowWorkOrder(props: PageProps) {
                                         </Link>
                                     </Button>
                                 )}
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 text-xs"
-                                    onClick={() => window.print()}
-                                >
-                                    <Printer
-                                        className="size-3.5"
-                                        aria-hidden="true"
-                                    />
-                                    Cetak SPK
-                                </Button>
+                                {auth.can?.['work-order.create'] && (
+                                    <Button
+                                        asChild
+                                        size="sm"
+                                        className="h-8 text-xs"
+                                    >
+                                        <Link
+                                            href={createWorkOrder({ tenant })}
+                                        >
+                                            <Plus
+                                                className="size-3.5"
+                                                aria-hidden="true"
+                                            />
+                                            Buat WO
+                                        </Link>
+                                    </Button>
+                                )}
                             </div>
                         </div>
 
@@ -868,6 +1029,42 @@ export default function ShowWorkOrder(props: PageProps) {
                         workOrderId={workOrder.id}
                         tenant={tenant}
                         canResume={Boolean(props.can_resume_hold)}
+                    />
+                )}
+
+                {/* Active Shift Handover Banner (3A) */}
+                {props.shift_handover?.awaiting && (
+                    <ShiftHandoverBanner
+                        handover={props.shift_handover}
+                        progressPercent={execSummary.progress_percent}
+                        canManageTeam={Boolean(props.can_manage_team)}
+                        isAssignee={props.is_assignee}
+                        canStartTime={props.can_start_time}
+                        canTakeHandover={Boolean(props.can_take_handover)}
+                        onOpenHandoverTeam={() => {
+                            setTeamDialogMode('handover');
+                            setManageTeamOpen(true);
+                        }}
+                        onStartShiftNow={() =>
+                            router.post(
+                                workTime.start({
+                                    tenant,
+                                    workOrder: workOrder.id,
+                                }).url,
+                                {},
+                                { preserveScroll: true },
+                            )
+                        }
+                        onTakeHandover={() =>
+                            router.post(
+                                claimPoolWorkOrder({
+                                    tenant,
+                                    workOrder: workOrder.id,
+                                }).url,
+                                { mode: 'take_handover' },
+                                { preserveScroll: true },
+                            )
+                        }
                     />
                 )}
 
@@ -1258,9 +1455,10 @@ export default function ShowWorkOrder(props: PageProps) {
                                                 mode: 'progress_update',
                                             })
                                         }
-                                        onOpenManageTeam={() =>
-                                            setManageTeamOpen(true)
-                                        }
+                                        onOpenManageTeam={() => {
+                                            setTeamDialogMode('manage');
+                                            setManageTeamOpen(true);
+                                        }}
                                         onOpenPhoto={(url, alt) =>
                                             setLightbox({ url, alt })
                                         }
@@ -1562,7 +1760,10 @@ export default function ShowWorkOrder(props: PageProps) {
                                 canPlaceHold={Boolean(props.can_place_hold)}
                                 canSubmitFinal={canSubmitFinal}
                                 canRequestExtend={Boolean(canRequestExtend)}
-                                onOpenManageTeam={() => setManageTeamOpen(true)}
+                                onOpenManageTeam={() => {
+                                    setTeamDialogMode('manage');
+                                    setManageTeamOpen(true);
+                                }}
                                 onOpenQuickLog={() =>
                                     setShiftDialog({
                                         open: true,
@@ -1576,6 +1777,23 @@ export default function ShowWorkOrder(props: PageProps) {
                                 onOpenExtendRequest={() =>
                                     setExtendDialogOpen(true)
                                 }
+                            />
+                        )}
+
+                        {poolActionMode !== null && (
+                            <OpenPoolClaimPanel
+                                workOrderId={workOrder.id}
+                                mode={poolActionMode}
+                                targetPositionName={props.target_position_name}
+                                matchesPosition={props.pool_matches_position}
+                                activeAssignees={assignees}
+                                handoverFromName={
+                                    props.shift_handover?.from_employee_name
+                                }
+                                handoverNextShift={
+                                    props.shift_handover?.next_shift_label
+                                }
+                                handoverNotes={props.shift_handover?.notes}
                             />
                         )}
 
@@ -1601,6 +1819,15 @@ export default function ShowWorkOrder(props: PageProps) {
                             <WoTargetDecisionPanel
                                 workOrder={workOrder}
                                 employees={employees}
+                                leaderCandidates={props.leader_candidates ?? []}
+                                targetPositions={props.target_positions ?? []}
+                                defaultDispatchMode={
+                                    props.target_default_dispatch_mode ??
+                                    'specific'
+                                }
+                                currentPicLeaderId={
+                                    workOrder.pic_leader_employee_id ?? null
+                                }
                                 isAccident={isAccident}
                                 canAssign={canAssign}
                                 canReview={canReview}
@@ -1653,8 +1880,16 @@ export default function ShowWorkOrder(props: PageProps) {
                                 props.requester_department_name
                             }
                             assignees={assignees}
+                            picLeader={props.pic_leader ?? null}
+                            targetPositionName={props.target_position_name}
+                            hasLeaders={
+                                (props.leader_candidates?.length ?? 0) > 0
+                            }
                             canManageTeam={canShowManageTeamInInspector}
-                            onOpenManageTeam={() => setManageTeamOpen(true)}
+                            onOpenManageTeam={() => {
+                                setTeamDialogMode('manage');
+                                setManageTeamOpen(true);
+                            }}
                         />
 
                         {hasSecondaryAction && (
@@ -1670,18 +1905,6 @@ export default function ShowWorkOrder(props: PageProps) {
                     </aside>
                 </div>
             </div>
-
-            <WoPrintSheet
-                workOrder={workOrder}
-                requesterDepartmentName={props.requester_department_name}
-                assignees={assignees}
-                workLogs={props.work_logs ?? []}
-                activeHold={props.active_hold}
-                holdHistory={props.hold_history ?? []}
-                planning={props.planning}
-                workData={props.work_data}
-                executionSummary={props.execution_summary}
-            />
 
             <ShiftLogDialog
                 open={shiftDialog.open}
@@ -1730,8 +1953,13 @@ export default function ShowWorkOrder(props: PageProps) {
                     workOrderId={workOrder.id}
                     tenant={tenant}
                     employees={employees}
+                    leaderCandidates={props.leader_candidates ?? []}
                     initialSelected={workOrder.assigned_employees ?? []}
+                    initialPicLeaderId={
+                        workOrder.pic_leader_employee_id ?? null
+                    }
                     initialNotes={workOrder.assignment_notes ?? ''}
+                    mode={teamDialogMode}
                 />
             )}
 

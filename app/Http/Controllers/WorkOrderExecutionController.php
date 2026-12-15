@@ -48,6 +48,8 @@ class WorkOrderExecutionController extends Controller
 
         $validated = $request->validate([
             'shift_label' => ['nullable', Rule::in(['pagi', 'siang', 'malam', 'non_shift'])],
+            'next_shift_label' => ['nullable', Rule::in(['pagi', 'siang', 'malam', 'non_shift'])],
+            'needs_handover' => ['nullable', 'boolean'],
             'work_date' => ['nullable', 'date'],
             'duration_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
             'progress_percent' => ['nullable', 'integer', 'min:0', 'max:100'],

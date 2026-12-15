@@ -143,11 +143,24 @@ class AppServiceProvider extends ServiceProvider
                     && $user->can('work-order.read');
             }
 
-            // 3. Setelah rilis: pelaksana yang ditugaskan selalu boleh melihat.
+            // 3. Setelah rilis: pelaksana yang ditugaskan, Leader Pengawas, atau
+            //    anggota unit tujuan untuk WO mode Papan Tim / Shift (Open Pool).
             $employeeId = $user->employee_id;
-            if ($employeeId !== null && is_array($workOrder->assigned_employees)) {
-                if (in_array((string) $employeeId, $workOrder->assigned_employees, true)) {
+            if ($employeeId !== null) {
+                if ((string) $workOrder->pic_leader_employee_id === (string) $employeeId) {
                     return true;
+                }
+
+                if (is_array($workOrder->assigned_employees)
+                    && in_array((string) $employeeId, $workOrder->assigned_employees, true)) {
+                    return true;
+                }
+
+                if ($workOrder->dispatch_mode === 'team_pool') {
+                    $actorEmployee = \App\Models\Employee::withoutGlobalScope('tenant')->find($employeeId);
+                    if ($actorEmployee !== null && $workOrder->employeeMatchesTargetUnit($actorEmployee)) {
+                        return true;
+                    }
                 }
             }
 

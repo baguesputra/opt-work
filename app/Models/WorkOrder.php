@@ -27,6 +27,7 @@ use Illuminate\Support\Collection;
  * @property int $requester_user_id
  * @property string|null $target_department_id
  * @property string|null $target_division_id
+ * @property string|null $target_position_id
  * @property string|null $parent_work_order_id
  * @property string|null $merged_into_work_order_id
  * @property Carbon|null $merged_at
@@ -52,11 +53,18 @@ use Illuminate\Support\Collection;
  * @property Carbon|null $released_at
  * @property Carbon|null $requested_schedule_date
  * @property string|null $hod_action
+ * @property string $dispatch_mode
  * @property Carbon|null $scheduled_date
  * @property Carbon|null $assigned_at
  * @property string|null $hod_notes
  * @property list<string>|null $assigned_employees
+ * @property string|null $pic_leader_employee_id
  * @property string|null $assignment_notes
+ * @property bool $awaiting_shift_handover
+ * @property Carbon|null $handover_requested_at
+ * @property string|null $handover_next_shift
+ * @property string|null $handover_notes_latest
+ * @property string|null $handover_from_employee_id
  * @property Carbon|null $deadline_date
  * @property Carbon|null $escalation_h3_sent_at
  * @property Carbon|null $escalation_h5_sent_at
@@ -77,6 +85,7 @@ use Illuminate\Support\Collection;
     'requester_user_id',
     'target_department_id',
     'target_division_id',
+    'target_position_id',
     'parent_work_order_id',
     'merged_into_work_order_id',
     'merged_at',
@@ -96,15 +105,22 @@ use Illuminate\Support\Collection;
     'status_tiket',
     'status_pekerjaan',
     'progress_percent',
+    'awaiting_shift_handover',
+    'handover_requested_at',
+    'handover_next_shift',
+    'handover_notes_latest',
+    'handover_from_employee_id',
     'on_hold_at',
     'on_hold_previous_status',
     'total_hold_minutes',
     'requested_schedule_date',
     'hod_action',
+    'dispatch_mode',
     'scheduled_date',
     'assigned_at',
     'hod_notes',
     'assigned_employees',
+    'pic_leader_employee_id',
     'assignment_notes',
     'deadline_date',
     'escalation_h3_sent_at',
@@ -183,6 +199,8 @@ class WorkOrder extends Model
             'status_tiket' => WorkOrderTicketStatus::class,
             'status_pekerjaan' => WorkOrderJobStatus::class,
             'progress_percent' => 'integer',
+            'awaiting_shift_handover' => 'boolean',
+            'handover_requested_at' => 'datetime',
             'on_hold_at' => 'datetime',
             'total_hold_minutes' => 'integer',
             'personnel_count' => 'integer',
@@ -242,6 +260,17 @@ class WorkOrder extends Model
     public function targetDivision(): BelongsTo
     {
         return $this->belongsTo(Division::class, 'target_division_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * Jabatan/keahlian target opsional saat dibuka ke Papan Tim / Shift (2A).
+     *
+     * @return BelongsTo<Position, $this>
+     */
+    public function targetPosition(): BelongsTo
+    {
+        return $this->belongsTo(Position::class, 'target_position_id')
             ->withoutGlobalScope('tenant');
     }
 
@@ -393,7 +422,37 @@ class WorkOrder extends Model
             }
 
             if ($user->employee_id !== null) {
-                $group->orWhereJsonContains('assigned_employees', (string) $user->employee_id);
+                $empId = (string) $user->employee_id;
+                $group->orWhereJsonContains('assigned_employees', $empId)
+                    ->orWhere(function ($leaderQ) use ($empId): void {
+                        $leaderQ->where('pic_leader_employee_id', $empId)
+                            ->whereNotNull('released_at');
+                    });
+
+                $actorEmployee = Employee::withoutGlobalScope('tenant')
+                    ->find($empId, ['id', 'tenant_id', 'department_id', 'division_id', 'banned_at']);
+
+                if ($actorEmployee !== null
+                    && ! $actorEmployee->isBanned()
+                    && ($actorEmployee->department_id !== null || $actorEmployee->division_id !== null)) {
+                    $group->orWhere(function ($poolQ) use ($actorEmployee): void {
+                        $poolQ->where('dispatch_mode', 'team_pool')
+                            ->whereNotNull('released_at')
+                            ->where('target_tenant_id', $actorEmployee->tenant_id)
+                            ->where(function ($unitQ) use ($actorEmployee): void {
+                                if ($actorEmployee->department_id !== null) {
+                                    $unitQ->where('target_department_id', $actorEmployee->department_id);
+                                }
+                                if ($actorEmployee->division_id !== null) {
+                                    $method = $actorEmployee->department_id !== null ? 'orWhere' : 'where';
+                                    $unitQ->{$method}(function ($divOnlyQ) use ($actorEmployee): void {
+                                        $divOnlyQ->whereNull('target_department_id')
+                                            ->where('target_division_id', $actorEmployee->division_id);
+                                    });
+                                }
+                            });
+                    });
+                }
             }
 
             // 3A: Co-Requester yang permintaannya digabung ke WO Induk tetap bisa melihat WO Induk.
@@ -408,6 +467,50 @@ class WorkOrder extends Model
                     ->whereIn('notified_department_id', $departmentIds));
             }
         });
+    }
+
+    /**
+     * Apakah WO ini menggunakan mode Papan Tim / Shift (Open Team Pool).
+     */
+    public function isTeamPool(): bool
+    {
+        return $this->dispatch_mode === 'team_pool';
+    }
+
+    /**
+     * Apakah WO ini terbuka di Papan Tim dan belum memiliki pelaksana aktif.
+     */
+    public function isUnclaimedPool(): bool
+    {
+        return $this->isTeamPool()
+            && empty($this->assigned_employees)
+            && in_array($this->status, [
+                WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::Revision,
+            ], true);
+    }
+
+    /**
+     * Apakah karyawan aktif (tidak dibanned) berada pada unit kerja tujuan WO ini.
+     */
+    public function employeeMatchesTargetUnit(Employee $employee): bool
+    {
+        $targetTenantId = $this->target_tenant_id ?: $this->tenant_id;
+
+        if ($employee->tenant_id !== $targetTenantId || $employee->isBanned()) {
+            return false;
+        }
+
+        if ($this->target_department_id !== null) {
+            return $employee->department_id === $this->target_department_id;
+        }
+
+        if ($this->target_division_id !== null) {
+            return $employee->division_id === $this->target_division_id;
+        }
+
+        return false;
     }
 
     /**
@@ -450,6 +553,28 @@ class WorkOrder extends Model
         }
 
         return (string) ($dept ?? $div ?? '-');
+    }
+
+    /**
+     * Leader pengawas lapangan (PIC koordinasi & estafet shift tanpa ikut timer teknisi).
+     *
+     * @return BelongsTo<Employee, $this>
+     */
+    public function picLeader(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'pic_leader_employee_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
+     * Karyawan yang terakhir menyerahkan estafet shift pada WO ini.
+     *
+     * @return BelongsTo<Employee, $this>
+     */
+    public function handoverFromEmployee(): BelongsTo
+    {
+        return $this->belongsTo(Employee::class, 'handover_from_employee_id')
+            ->withoutGlobalScope('tenant');
     }
 
     /**

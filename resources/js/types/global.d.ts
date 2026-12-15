@@ -43,6 +43,7 @@ declare module '@inertiajs/core' {
                 pendingExtends: number;
                 pendingDailyVerifications: number;
                 myAssignments?: number;
+                poolAvailable?: number;
                 pendingUnitActions?: number;
                 hasUnitInbox?: boolean;
             };

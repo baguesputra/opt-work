@@ -116,6 +116,7 @@ class WorkOrderHoldService
                 'on_hold_at' => now(),
                 'status' => WorkOrderStatus::OnHold->value,
                 'status_pekerjaan' => WorkOrderJobStatus::OnHold->value,
+                'awaiting_shift_handover' => false,
             ])->save();
 
             $hold->load(['blockingWorkOrder:id,nomor_wo,title', 'notifiedDepartment:id,nama_department']);
@@ -424,11 +425,23 @@ class WorkOrderHoldService
             ->whereIn('id', $workOrder->assigned_employees ?? [])
             ->with('user')
             ->get()
-            ->map(fn (Employee $emp): ?User => $emp->user);
+            ->toBase()
+            ->map(fn (Employee $emp): ?User => $emp->user)
+            ->filter();
 
-        return $this->hodNotificationResolver
+        $recipients = $this->hodNotificationResolver
             ->resolveForWorkOrder($workOrder)
-            ->merge($assigneeUsers)
+            ->toBase()
+            ->merge($assigneeUsers);
+
+        if ($workOrder->pic_leader_employee_id !== null) {
+            $picLeaderUser = $workOrder->picLeader()->with('user')->first()?->user;
+            if ($picLeaderUser !== null) {
+                $recipients->push($picLeaderUser);
+            }
+        }
+
+        return $recipients
             ->filter()
             ->unique('id')
             ->values();

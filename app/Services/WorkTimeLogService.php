@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Models\Employee;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
 use App\Models\WorkOrderWorkLog;
 use App\Models\WorkTimeLog;
+use App\Notifications\WorkOrderShiftHandover;
 use App\WorkOrderJobStatus;
 use App\WorkOrderStatus;
 use Carbon\CarbonInterface;
@@ -55,6 +57,47 @@ class WorkTimeLogService
     }
 
     /**
+     * 4A (Open Team Pool): 1-klik auto-terima + langsung jalankan timer kerja saat
+     * teknisi mengambil WO dari Papan Unit atau mengambil estafet shift.
+     */
+    public function acceptAndStartForClaim(
+        WorkOrder $workOrder,
+        string $employeeId,
+        ?CarbonInterface $now = null,
+    ): WorkTimeLog {
+        $ts = $now ?? now();
+        $log = $this->firstOrNew($workOrder, $employeeId);
+
+        if ($log->accepted_at === null) {
+            $log->accepted_at = $ts;
+        }
+
+        if ($log->paused_at !== null) {
+            $log->paused_seconds += (int) $log->paused_at->diffInSeconds($ts);
+
+            $entries = $log->pause_log ?? [];
+            $last = count($entries) - 1;
+
+            if ($last >= 0 && ! isset($entries[$last]['resumed_at'])) {
+                $entries[$last]['resumed_at'] = $ts->toIso8601String();
+            }
+
+            $log->pause_log = $entries;
+            $log->paused_at = null;
+        } elseif ($log->started_at === null || $log->finished_at !== null) {
+            $log->started_at = $ts;
+            $log->paused_at = null;
+            $log->paused_seconds = 0;
+            $log->pause_log = null;
+            $log->finished_at = null;
+        }
+
+        $log->save();
+
+        return $log;
+    }
+
+    /**
      * Mulai bekerja — WO berpindah ke InProgress (sekali per pelaksana;
      * pelaksana kedua pada WO yang sama tidak mengubah status lagi).
      */
@@ -78,7 +121,12 @@ class WorkTimeLogService
             $log->save();
 
             if ($workOrder->status === WorkOrderStatus::Assigned) {
-                $workOrder->update(['status' => WorkOrderStatus::InProgress->value]);
+                $workOrder->update([
+                    'status' => WorkOrderStatus::InProgress->value,
+                    'awaiting_shift_handover' => false,
+                ]);
+            } elseif ($workOrder->awaiting_shift_handover) {
+                $workOrder->update(['awaiting_shift_handover' => false]);
             }
 
             WorkOrderEvent::record($workOrder, $actor, 'time_started', $workOrder->status->value, WorkOrderStatus::InProgress->value, [
@@ -376,6 +424,31 @@ class WorkTimeLogService
             if ($progress !== null) {
                 $workOrder->progress_percent = $progress;
             }
+
+            $needsHandover = array_key_exists('needs_handover', $data)
+                ? (bool) $data['needs_handover']
+                : ($entryType === 'shift_done' && ($progress === null || $progress < 100));
+
+            if ($progress === 100) {
+                $needsHandover = false;
+            }
+
+            $nextShift = filled($data['next_shift_label'] ?? null)
+                ? (string) $data['next_shift_label']
+                : null;
+
+            if ($needsHandover) {
+                $workOrder->awaiting_shift_handover = true;
+                $workOrder->handover_requested_at = $now;
+                $workOrder->handover_next_shift = $nextShift;
+                $workOrder->handover_notes_latest = $workLog->handover_notes ?: $workLog->summary;
+                $workOrder->handover_from_employee_id = $workLog->employee_id;
+            } else {
+                $workOrder->awaiting_shift_handover = false;
+                $workOrder->handover_requested_at = null;
+                $workOrder->handover_next_shift = null;
+            }
+
             $workOrder->save();
 
             WorkOrderEvent::record(
@@ -390,13 +463,63 @@ class WorkTimeLogService
                     'entry_type' => $entryType,
                     'duration_minutes' => $durationMinutes,
                     'progress_percent' => $progress,
+                    'needs_handover' => $needsHandover,
+                    'next_shift_label' => $nextShift,
                     'summary_preview' => str($workLog->summary)->limit(120)->toString(),
                     'has_handover' => filled($workLog->handover_notes),
                 ],
             );
 
+            if ($entryType === 'shift_done' || $needsHandover) {
+                $this->notifyShiftHandover($workOrder, $workLog, $actor, $needsHandover, $nextShift);
+            }
+
             return $workLog;
         });
+    }
+
+    private function notifyShiftHandover(
+        WorkOrder $workOrder,
+        WorkOrderWorkLog $workLog,
+        User $actor,
+        bool $needsHandover,
+        ?string $nextShift,
+    ): void {
+        $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+
+        $assigneeUsers = Employee::withoutGlobalScope('tenant')
+            ->where('tenant_id', $targetTenantId)
+            ->whereIn('id', $workOrder->assigned_employees ?? [])
+            ->with('user')
+            ->get()
+            ->toBase()
+            ->map(fn (Employee $emp): ?User => $emp->user)
+            ->filter();
+
+        $recipients = app(HodNotificationResolver::class)
+            ->resolveForWorkOrder($workOrder)
+            ->toBase()
+            ->merge($assigneeUsers);
+
+        if ($workOrder->pic_leader_employee_id !== null) {
+            $picLeaderUser = $workOrder->picLeader()->with('user')->first()?->user;
+            if ($picLeaderUser !== null) {
+                $recipients->push($picLeaderUser);
+            }
+        }
+
+        $recipients = $recipients
+            ->filter()
+            ->filter(fn (User $u): bool => $u->is_active !== false)
+            ->unique('id')
+            ->reject(fn (User $u): bool => $u->getKey() === $actor->getKey())
+            ->values();
+
+        $recipients->each(
+            fn (User $recipient) => $recipient->notify(
+                new WorkOrderShiftHandover($workOrder, $workLog, $actor, $needsHandover, $nextShift),
+            ),
+        );
     }
 
     /**

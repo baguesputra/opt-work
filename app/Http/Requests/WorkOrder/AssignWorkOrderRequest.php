@@ -27,6 +27,8 @@ class AssignWorkOrderRequest extends FormRequest
         return [
             'employees' => ['required', 'array', 'min:1', 'max:20'],
             'employees.*' => ['required', 'string', 'distinct', 'exists:employees,id'],
+            'pic_leader_employee_id' => ['nullable', 'string', 'exists:employees,id'],
+            'clear_handover' => ['nullable', 'boolean'],
             'assignment_notes' => ['nullable', 'string', 'max:2000'],
         ];
     }

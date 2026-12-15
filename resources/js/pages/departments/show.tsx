@@ -1,15 +1,21 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
+    AlertCircle,
     ArrowUpRight,
     Briefcase,
+    CheckCircle2,
     Info,
     Layers,
+    Radio,
+    UserCheck,
     UserRoundX,
     Users,
 } from 'lucide-react';
 import { index } from '@/routes/departments';
+import { update as updateDispatchMode } from '@/routes/departments/dispatch-mode';
 import { index as employeesIndex } from '@/routes/employees';
 import { RegistryBand } from '@/components/registry-band';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { useInitials } from '@/hooks/use-initials';
 import { cn } from '@/lib/utils';
@@ -45,10 +51,12 @@ type Department = {
     employees_count: number;
     positions_count: number;
     divisions_count: number;
+    default_dispatch_mode?: 'specific' | 'team_pool';
 };
 
-type PageProps = {
+type PageProps = InertiaConfig['sharedPageProps'] & {
     department: Department;
+    flash?: { success?: string | null; error?: string | null };
 };
 
 /** A section plate with a tracked caption and a count seal. */
@@ -139,16 +147,44 @@ function RelationRow({
     );
 }
 
-export default function ShowDepartment({ department }: PageProps) {
+export default function ShowDepartment({ department, flash }: PageProps) {
     const getInitials = useInitials();
     const tenant = useRequiredTenant('departments.show');
+    const { auth } = usePage<PageProps>().props;
+    const canEditMode = Boolean(auth?.can?.['department.update']);
+    const currentDispatchMode = department.default_dispatch_mode ?? 'specific';
     const name = department.nama_department ?? 'Tanpa nama';
+
+    const switchDispatchMode = (mode: 'specific' | 'team_pool') => {
+        if (!canEditMode || mode === currentDispatchMode) return;
+        router.patch(
+            updateDispatchMode({ tenant, department: department.id }).url,
+            { default_dispatch_mode: mode },
+            { preserveScroll: true },
+        );
+    };
 
     return (
         <>
             <Head title={department.kode_department} />
 
             <div className="space-y-5">
+                {flash?.success && (
+                    <Alert role="status">
+                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                        <AlertDescription>
+                            {String(flash.success)}
+                        </AlertDescription>
+                    </Alert>
+                )}
+
+                {flash?.error && (
+                    <Alert variant="destructive" role="alert">
+                        <AlertCircle className="size-4" aria-hidden="true" />
+                        <AlertDescription>{flash.error}</AlertDescription>
+                    </Alert>
+                )}
+
                 <RegistryBand
                     label={`Ringkasan ${name}`}
                     stats={[
@@ -292,6 +328,92 @@ export default function ShowDepartment({ department }: PageProps) {
                                     className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                                 />
                             </Link>
+                        </section>
+
+                        <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+                            <header className="flex items-center justify-between gap-3 border-b border-border bg-surface-raised/50 px-5 py-3">
+                                <h2 className="text-[10px] font-semibold tracking-[0.14em] text-ink-muted uppercase">
+                                    Mode Penugasan WO Default
+                                </h2>
+                                <span
+                                    className={cn(
+                                        'rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                                        currentDispatchMode === 'team_pool'
+                                            ? 'border-brand/25 bg-brand-soft text-brand-deep dark:text-brand-strong'
+                                            : 'border-border bg-card text-ink-muted',
+                                    )}
+                                >
+                                    {currentDispatchMode === 'team_pool'
+                                        ? 'Papan Tim / Shift'
+                                        : 'Delegasi Spesifik'}
+                                </span>
+                            </header>
+
+                            <div className="space-y-2.5 p-4">
+                                <p className="text-xs leading-relaxed text-ink-muted">
+                                    Menentukan tab bawaan saat Admin/HOD menerima Work Order untuk departemen ini (masih bisa diubah per tiket).
+                                </p>
+
+                                <div className="grid grid-cols-1 gap-2">
+                                    {(
+                                        [
+                                            {
+                                                value: 'specific' as const,
+                                                title: 'Delegasi Spesifik (Pilih Staf)',
+                                                desc: 'Cocok untuk tim kecil / non-shift. Admin/HOD langsung memilih nama staf pelaksana.',
+                                                icon: UserCheck,
+                                            },
+                                            {
+                                                value: 'team_pool' as const,
+                                                title: 'Papan Tim / Shift (Open Pool)',
+                                                desc: 'Cocok untuk tim besar / multi-shift (mis. Engineering). Teknisi bertugas mengambil WO langsung di Papan Unit.',
+                                                icon: Radio,
+                                            },
+                                        ]
+                                    ).map((opt) => {
+                                        const Icon = opt.icon;
+                                        const selected =
+                                            currentDispatchMode === opt.value;
+                                        return (
+                                            <button
+                                                key={opt.value}
+                                                type="button"
+                                                disabled={!canEditMode}
+                                                onClick={() =>
+                                                    switchDispatchMode(opt.value)
+                                                }
+                                                className={cn(
+                                                    'flex items-start gap-2.5 rounded-lg border p-3 text-left transition-colors',
+                                                    canEditMode
+                                                        ? 'cursor-pointer'
+                                                        : 'cursor-default opacity-80',
+                                                    selected
+                                                        ? 'border-brand bg-brand-soft/60'
+                                                        : 'border-border bg-card hover:bg-surface-raised',
+                                                )}
+                                            >
+                                                <Icon
+                                                    aria-hidden="true"
+                                                    className={cn(
+                                                        'mt-0.5 size-4 shrink-0',
+                                                        selected
+                                                            ? 'text-brand'
+                                                            : 'text-ink-subtle',
+                                                    )}
+                                                />
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-xs font-semibold text-ink">
+                                                        {opt.title}
+                                                    </p>
+                                                    <p className="mt-0.5 text-[11px] leading-relaxed text-ink-muted">
+                                                        {opt.desc}
+                                                    </p>
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
                         </section>
 
                         <RelationCard

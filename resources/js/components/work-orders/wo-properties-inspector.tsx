@@ -5,6 +5,8 @@ import {
     Clock,
     MapPin,
     Pencil,
+    Radio,
+    ShieldCheck,
     User,
     Users,
     Wrench,
@@ -62,15 +64,59 @@ export function WoPropertiesInspector({
     workOrder,
     requesterDepartmentName,
     assignees,
+    picLeader = null,
+    targetPositionName = null,
+    hasLeaders = false,
     canManageTeam = false,
     onOpenManageTeam,
 }: {
     workOrder: WorkOrderDetail;
     requesterDepartmentName?: string | null;
     assignees: EmployeeOption[];
+    picLeader?: EmployeeOption | null;
+    targetPositionName?: string | null;
+    hasLeaders?: boolean;
     canManageTeam?: boolean;
     onOpenManageTeam?: () => void;
 }) {
+    const liveStatusBadge = (
+        state?: EmployeeOption['live_state'],
+    ): { label: string; cls: string } | null => {
+        switch (state) {
+            case 'running':
+                return {
+                    label: '● Bekerja',
+                    cls: 'border-emerald-200 bg-success-subtle text-success dark:border-emerald-500/30',
+                };
+            case 'paused':
+                return {
+                    label: '⏸ Jeda',
+                    cls: 'border-amber-200 bg-warning-subtle text-warning-ink dark:border-amber-500/30',
+                };
+            case 'shift_done':
+                return {
+                    label: '✓ Selesai Shift',
+                    cls: 'border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-500/30 dark:bg-indigo-950/50 dark:text-indigo-200',
+                };
+            case 'accepted':
+                return {
+                    label: 'Diterima',
+                    cls: 'border-blue-200 bg-info-subtle text-info dark:border-blue-500/30',
+                };
+            case 'finished':
+                return {
+                    label: 'Selesai',
+                    cls: 'border-emerald-200 bg-success-subtle text-success dark:border-emerald-500/30',
+                };
+            case 'not_started':
+                return {
+                    label: 'Belum Mulai',
+                    cls: 'border-border bg-card text-ink-subtle',
+                };
+            default:
+                return null;
+        }
+    };
     const unitName =
         workOrder.target_unit_label ??
         workOrder.target_department?.nama_department ??
@@ -223,30 +269,78 @@ export function WoPropertiesInspector({
                 </div>
 
                 {/* 7. Mode Eksekusi (jika sudah ditentukan HOD/penerima) */}
-                {workOrder.hod_action !== null && (
-                    <div className="flex items-center justify-between gap-3 py-2.5">
+                {(workOrder.hod_action !== null ||
+                    workOrder.dispatch_mode === 'team_pool') && (
+                    <div className="flex items-start justify-between gap-3 py-2.5">
                         <dt className="text-[11px] font-medium text-ink-muted">
-                            Mode Eksekusi
+                            Mode Penugasan
                         </dt>
-                        <dd>
-                            <span className="inline-flex items-center gap-1 rounded-sm border border-info/25 bg-info-subtle px-2 py-0.5 text-[11px] font-semibold text-info">
-                                {workOrder.hod_action === 'schedule' ? (
-                                    <>
-                                        <CalendarRange className="size-3" aria-hidden="true" />
-                                        Dijadwalkan
-                                    </>
-                                ) : (
-                                    <>
-                                        <Zap className="size-3" aria-hidden="true" />
-                                        Eksekusi Langsung
-                                    </>
-                                )}
-                            </span>
+                        <dd className="flex flex-col items-end gap-1">
+                            {workOrder.dispatch_mode === 'team_pool' && (
+                                <span className="inline-flex items-center gap-1 rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-deep dark:text-brand-strong">
+                                    <Radio className="size-3" aria-hidden="true" />
+                                    Papan Tim / Shift
+                                </span>
+                            )}
+                            {targetPositionName && (
+                                <span className="text-[10.5px] font-medium text-ink-muted">
+                                    Target: {targetPositionName}
+                                </span>
+                            )}
+                            {workOrder.hod_action !== null && (
+                                <span className="inline-flex items-center gap-1 rounded-sm border border-info/25 bg-info-subtle px-2 py-0.5 text-[11px] font-semibold text-info">
+                                    {workOrder.hod_action === 'schedule' ? (
+                                        <>
+                                            <CalendarRange className="size-3" aria-hidden="true" />
+                                            Dijadwalkan
+                                        </>
+                                    ) : (
+                                        <>
+                                            <Zap className="size-3" aria-hidden="true" />
+                                            Eksekusi Langsung
+                                        </>
+                                    )}
+                                </span>
+                            )}
                         </dd>
                     </div>
                 )}
 
-                {/* 8. Tim Pelaksana */}
+                {/* 8. Leader Pengawas (jika ditunjuk atau unit ber-Leader) */}
+                {(picLeader !== null ||
+                    (hasLeaders && workOrder.assigned_at !== null)) && (
+                    <div className="py-2.5">
+                        <dt className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+                            <ShieldCheck
+                                className="size-3 text-ink-subtle"
+                                aria-hidden="true"
+                            />
+                            Leader Pengawas
+                        </dt>
+                        {picLeader ? (
+                            <dd className="mt-1.5 flex items-center gap-2">
+                                <EmployeeAvatar
+                                    src={picLeader.photo_url}
+                                    name={picLeader.nama_employee}
+                                    size="size-5"
+                                    textClass="text-[9px]"
+                                />
+                                <span className="truncate font-semibold text-ink">
+                                    {picLeader.nama_employee}
+                                </span>
+                                <span className="shrink-0 rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                    PIC
+                                </span>
+                            </dd>
+                        ) : (
+                            <dd className="mt-1 text-[11px] font-medium text-ink-muted">
+                                Semua Leader Unit
+                            </dd>
+                        )}
+                    </div>
+                )}
+
+                {/* 9. Tim Pelaksana + Live Status */}
                 {showTeamSection && (
                     <div className="py-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -268,26 +362,54 @@ export function WoPropertiesInspector({
                         </div>
                         {assignees.length === 0 ? (
                             <dd className="mt-1 text-[11px] text-ink-subtle">
-                                Belum ditugaskan
+                                {workOrder.dispatch_mode === 'team_pool'
+                                    ? 'Terbuka di Papan Unit (menunggu teknisi ambil)'
+                                    : 'Belum ditugaskan'}
                             </dd>
                         ) : (
-                            <dd className="mt-2 flex flex-wrap gap-1.5">
-                                {assignees.map((assignee) => (
-                                    <span
-                                        key={assignee.id}
-                                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-raised py-0.5 pr-2.5 pl-1 text-[11px] font-medium text-ink"
-                                    >
-                                        <EmployeeAvatar
-                                            src={assignee.photo_url}
-                                            name={assignee.nama_employee}
-                                            size="size-5"
-                                            textClass="text-[9px]"
-                                        />
-                                        <span className="max-w-[160px] truncate">
-                                            {assignee.nama_employee}
-                                        </span>
-                                    </span>
-                                ))}
+                            <dd className="mt-2 space-y-1.5">
+                                {assignees.map((assignee) => {
+                                    const badge = liveStatusBadge(
+                                        assignee.live_state,
+                                    );
+                                    return (
+                                        <div
+                                            key={assignee.id}
+                                            className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-raised/60 px-2.5 py-1.5"
+                                        >
+                                            <div className="flex min-w-0 items-center gap-2">
+                                                <EmployeeAvatar
+                                                    src={assignee.photo_url}
+                                                    name={assignee.nama_employee}
+                                                    size="size-6"
+                                                    textClass="text-[9px]"
+                                                />
+                                                <div className="min-w-0">
+                                                    <p className="truncate text-[11.5px] font-semibold text-ink">
+                                                        {assignee.nama_employee}
+                                                    </p>
+                                                    {assignee.position_name && (
+                                                        <p className="truncate text-[10px] text-ink-subtle">
+                                                            {
+                                                                assignee.position_name
+                                                            }
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            {badge && (
+                                                <span
+                                                    className={cn(
+                                                        'shrink-0 rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap',
+                                                        badge.cls,
+                                                    )}
+                                                >
+                                                    {badge.label}
+                                                </span>
+                                            )}
+                                        </div>
+                                    );
+                                })}
                             </dd>
                         )}
                     </div>

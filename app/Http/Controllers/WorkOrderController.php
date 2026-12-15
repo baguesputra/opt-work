@@ -11,6 +11,7 @@ use App\Http\Requests\WorkOrder\UpdateWorkOrderRequest;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\ExtendRequest;
+use App\Models\Position;
 use App\Models\User;
 use App\Models\WorkData;
 use App\Models\WorkOrder;
@@ -66,6 +67,7 @@ class WorkOrderController extends Controller
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
             'post_mortem' => ['nullable', 'in:pending,finalized'],
+            'handover' => ['nullable', 'in:pending'],
         ]);
 
         $tab = $validated['tab'] ?? 'all';
@@ -112,29 +114,71 @@ class WorkOrderController extends Controller
             })
             ->count();
 
+        $handoverCount = $baseScope()
+            ->where('awaiting_shift_handover', true)
+            ->whereIn('status', [
+                WorkOrderStatus::Assigned->value,
+                WorkOrderStatus::InProgress->value,
+                WorkOrderStatus::Revision->value,
+            ])
+            ->count();
+
         $canVerify = $user->can('work-order.verify') || $user->isSuperAdmin();
         $unitPendingIds = $baseScope()
-            ->whereIn('status', [
-                WorkOrderStatus::WaitingHod->value,
-                WorkOrderStatus::PendingVerify->value,
-            ])
+            ->where(function (Builder $q): void {
+                $q->whereIn('status', [
+                    WorkOrderStatus::WaitingHod->value,
+                    WorkOrderStatus::PendingVerify->value,
+                    WorkOrderStatus::HodApproved->value,
+                ])->orWhere(function (Builder $handoverQ): void {
+                    $handoverQ->where('awaiting_shift_handover', true)
+                        ->whereIn('status', [
+                            WorkOrderStatus::Assigned->value,
+                            WorkOrderStatus::InProgress->value,
+                            WorkOrderStatus::Revision->value,
+                        ]);
+                });
+            })
             ->get([
                 'id',
                 'tenant_id',
                 'target_tenant_id',
                 'target_department_id',
                 'target_division_id',
+                'pic_leader_employee_id',
+                'assigned_employees',
+                'awaiting_shift_handover',
                 'released_at',
                 'requester_user_id',
                 'status',
             ])
             ->filter(function (WorkOrder $wo) use ($user, $canVerify): bool {
+                $isPicLeader = $user->employee_id !== null
+                    && $wo->pic_leader_employee_id !== null
+                    && (string) $wo->pic_leader_employee_id === (string) $user->employee_id;
+
                 if ($wo->status === WorkOrderStatus::WaitingHod) {
                     return $this->requestService->isTargetHandler($user, $wo);
                 }
 
+                if ($wo->status === WorkOrderStatus::HodApproved) {
+                    if ($wo->pic_leader_employee_id !== null && empty($wo->assigned_employees)) {
+                        return $isPicLeader || $this->requestService->isTargetHandler($user, $wo);
+                    }
+
+                    return false;
+                }
+
                 if ($wo->status === WorkOrderStatus::PendingVerify) {
-                    return $canVerify && $this->canActOnTarget($user, $wo);
+                    return $canVerify && ($isPicLeader || $this->canActOnTarget($user, $wo));
+                }
+
+                if ($wo->awaiting_shift_handover && in_array($wo->status, [
+                    WorkOrderStatus::Assigned,
+                    WorkOrderStatus::InProgress,
+                    WorkOrderStatus::Revision,
+                ], true)) {
+                    return $isPicLeader || $this->requestService->isTargetHandler($user, $wo);
                 }
 
                 return false;
@@ -163,7 +207,9 @@ class WorkOrderController extends Controller
                 'requester',
                 'targetDepartment',
                 'targetDivision',
+                'targetPosition:id,nama_position',
                 'workType:id,code,name,is_other',
+                'picLeader:id,nama_employee',
                 'workData.picLead:id,name',
                 'workData.pekerja.employee:id,nama_employee',
                 'activeHold.notifiedDepartment:id,nama_department',
@@ -243,6 +289,10 @@ class WorkOrderController extends Controller
                 $query->where('category', $validated['category']);
             }
 
+            if (($validated['handover'] ?? null) === 'pending') {
+                $query->where('awaiting_shift_handover', true);
+            }
+
             $query->orderByDesc('created_at');
         }
 
@@ -273,6 +323,12 @@ class WorkOrderController extends Controller
                     'child_work_orders_count' => (int) ($workOrder->child_work_orders_count ?? 0),
                     'progress_percent' => (int) ($workOrder->progress_percent ?? 0),
                     'total_hold_minutes' => (int) ($workOrder->total_hold_minutes ?? 0),
+                    'awaiting_shift_handover' => (bool) $workOrder->awaiting_shift_handover,
+                    'handover_next_shift' => $workOrder->handover_next_shift,
+                    'dispatch_mode' => $workOrder->dispatch_mode ?? 'specific',
+                    'is_unclaimed_pool' => $workOrder->isUnclaimedPool(),
+                    'target_position_name' => $workOrder->targetPosition?->nama_position,
+                    'pic_leader_name' => $workOrder->picLeader?->nama_employee,
                     'active_hold' => $workOrder->activeHold === null ? null : [
                         'id' => $workOrder->activeHold->getKey(),
                         'category' => $workOrder->activeHold->category->value,
@@ -343,6 +399,7 @@ class WorkOrderController extends Controller
                 'from' => $validated['from'] ?? null,
                 'to' => $validated['to'] ?? null,
                 'post_mortem' => $validated['post_mortem'] ?? null,
+                'handover' => $validated['handover'] ?? null,
             ],
             'departments' => Department::query()
                 ->orderBy('nama_department')
@@ -355,6 +412,7 @@ class WorkOrderController extends Controller
                 'archive' => $archiveCount,
                 'pendingPostMortem' => $pendingPostMortemCount,
                 'pendingReceipt' => $pendingReceiptCount,
+                'handover' => $handoverCount,
             ],
             'allStats' => [
                 'total' => $allCount,
@@ -615,6 +673,8 @@ class WorkOrderController extends Controller
         $validated = $request->validate([
             'employees' => ['required', 'array', 'min:1'],
             'employees.*' => ['uuid'],
+            'pic_leader_employee_id' => ['nullable', 'uuid'],
+            'clear_handover' => ['nullable', 'boolean'],
             'assignment_notes' => ['nullable', 'string', 'max:2000'],
             'hod_notes' => ['nullable', 'string', 'max:2000'],
         ]);
@@ -626,6 +686,119 @@ class WorkOrderController extends Controller
         return redirect()
             ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
             ->with('success', 'WO '.$workOrder->nomor_wo.' diterima dan didelegasikan ke pelaksana.');
+    }
+
+    /**
+     * 2A: Admin / HOD unit tujuan meneruskan WO ke PIC Leader agar Leader
+     * membagi langsung ke teknisi shift yang bertugas hari ini.
+     */
+    public function dispatchToLeader(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        abort_unless(
+            $user !== null && $this->requestService->isTargetHandler($user, $workOrder),
+            403,
+            'Anda bukan penerima/penanggung jawab unit tujuan Work Order ini.',
+        );
+
+        $validated = $request->validate([
+            'pic_leader_employee_id' => ['required', 'uuid'],
+            'hod_notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $this->workOrderService->dispatchToLeader(
+            $user,
+            $workOrder,
+            $validated['pic_leader_employee_id'],
+            $validated['hod_notes'] ?? null,
+        );
+
+        $workOrder->refresh();
+
+        return redirect()
+            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->with('success', 'WO '.$workOrder->nomor_wo.' diteruskan ke Leader Pengawas untuk pembagian teknisi shift.');
+    }
+
+    /**
+     * 1A + 2A: Buka WO ke Papan Tim / Shift unit tujuan (Open Team Pool).
+     */
+    public function openToPool(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        abort_unless(
+            $user !== null && ($this->requestService->isTargetHandler($user, $workOrder)
+                || ($user->can('work-order.assign') && $this->canActOnTarget($user, $workOrder))),
+            403,
+            'Anda bukan penerima/penanggung jawab unit tujuan Work Order ini.',
+        );
+
+        $validated = $request->validate([
+            'target_position_id' => ['nullable', 'uuid'],
+            'pic_leader_employee_id' => ['nullable', 'uuid'],
+            'assignment_notes' => ['nullable', 'string', 'max:2000'],
+            'hod_notes' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        $this->workOrderService->openToTeamPool($user, $workOrder, $validated);
+
+        $workOrder->refresh();
+
+        return redirect()
+            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $workOrder])
+            ->with('success', 'WO '.$workOrder->nomor_wo.' dibuka ke Papan Tim / Shift agar teknisi bertugas dapat langsung mengambil tugas.');
+    }
+
+    /**
+     * 1A + 4A: Teknisi mengambil WO dari Papan Unit (`claim`), bergabung membantu
+     * (`join`), atau mengambil estafet shift (`take_handover`) + auto-start timer.
+     */
+    public function claimFromPool(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user !== null, 403);
+
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'mode' => ['nullable', 'in:claim,join,take_handover'],
+            'from_my' => ['nullable', 'boolean'],
+        ]);
+
+        $result = $this->workOrderService->claimFromPool(
+            $user,
+            $workOrder,
+            $validated['mode'] ?? 'claim',
+        );
+
+        $updated = $result['workOrder'];
+        $flash = match ($result['action']) {
+            'shift_handover_claimed' => 'Estafet shift WO '.$updated->nomor_wo.' berhasil Anda ambil — timer langsung berjalan.',
+            'pool_joined' => 'Anda bergabung membantu WO '.$updated->nomor_wo.' — timer Anda langsung berjalan.',
+            default => 'WO '.$updated->nomor_wo.' berhasil diambil dari Papan Unit — timer langsung berjalan.',
+        };
+
+        if ($request->boolean('from_my')) {
+            return redirect()
+                ->route('work-orders.my', ['tenant' => tenant()?->code, 'view' => 'mine'])
+                ->with('success', $flash);
+        }
+
+        return redirect()
+            ->route('work-orders.show', ['tenant' => tenant()?->code, 'workOrder' => $updated])
+            ->with('success', $flash);
     }
 
     public function submit(Request $request): RedirectResponse
@@ -1041,11 +1214,14 @@ class WorkOrderController extends Controller
         $employeeId = (string) ($user->employee_id ?? '');
 
         $validated = $request->validate([
+            'view' => ['nullable', 'in:mine,pool'],
+            'pool_filter' => ['nullable', 'in:all,handover,unclaimed,matched,active'],
             'search' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', 'in:all,new,in_progress,on_hold,revision'],
         ]);
 
         $statusFilter = $validated['status'] ?? 'all';
+        $poolFilter = $validated['pool_filter'] ?? 'all';
         $search = trim((string) ($validated['search'] ?? ''));
 
         $baseAssigned = WorkOrder::query()
@@ -1074,6 +1250,159 @@ class WorkOrderController extends Controller
                 && $wo->deadline_date !== null
                 && $wo->deadline_date->lte($today->copy()->addDay()))->count(),
         ];
+
+        $actorEmployee = $employeeId !== ''
+            ? Employee::withoutGlobalScope('tenant')
+                ->with([
+                    'position' => fn ($q) => $q->withoutGlobalScope('tenant')->select('id', 'nama_position'),
+                    'department' => fn ($q) => $q->withoutGlobalScope('tenant')->select('id', 'nama_department', 'default_dispatch_mode'),
+                ])
+                ->find($employeeId, ['id', 'tenant_id', 'department_id', 'division_id', 'position_id', 'banned_at'])
+            : null;
+
+        $allPoolRaw = collect();
+        if ($actorEmployee !== null
+            && ! $actorEmployee->isBanned()
+            && ($actorEmployee->department_id !== null || $actorEmployee->division_id !== null)) {
+            $allPoolRaw = WorkOrder::query()
+                ->with([
+                    'requester:id,name',
+                    'tenant:id,code,name',
+                    'targetTenant:id,code,name',
+                    'targetDepartment:id,nama_department',
+                    'targetDivision:id,nama_division',
+                    'targetPosition:id,nama_position',
+                    'workType:id,code,name,is_other',
+                    'picLeader:id,nama_employee',
+                    'handoverFromEmployee:id,nama_employee',
+                ])
+                ->where('dispatch_mode', 'team_pool')
+                ->whereNotNull('released_at')
+                ->where('target_tenant_id', $actorEmployee->tenant_id)
+                ->whereIn('status', [
+                    WorkOrderStatus::Assigned->value,
+                    WorkOrderStatus::InProgress->value,
+                    WorkOrderStatus::Revision->value,
+                ])
+                ->where(function (Builder $unitQ) use ($actorEmployee): void {
+                    if ($actorEmployee->department_id !== null) {
+                        $unitQ->where('target_department_id', $actorEmployee->department_id);
+                    }
+                    if ($actorEmployee->division_id !== null) {
+                        $method = $actorEmployee->department_id !== null ? 'orWhere' : 'where';
+                        $unitQ->{$method}(function (Builder $divOnlyQ) use ($actorEmployee): void {
+                            $divOnlyQ->whereNull('target_department_id')
+                                ->where('target_division_id', $actorEmployee->division_id);
+                        });
+                    }
+                })
+                ->orderBy('deadline_date')
+                ->orderByDesc('created_at')
+                ->get()
+                ->reject(fn (WorkOrder $wo): bool => in_array($employeeId, $wo->assigned_employees ?? [], true))
+                ->values();
+        }
+
+        $poolAssigneeIds = $allPoolRaw
+            ->flatMap(fn (WorkOrder $wo): array => $wo->assigned_employees ?? [])
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
+        $poolEmployeeNames = $poolAssigneeIds === []
+            ? collect()
+            : Employee::withoutGlobalScope('tenant')
+                ->whereIn('id', $poolAssigneeIds)
+                ->pluck('nama_employee', 'id');
+
+        $allPoolItems = $allPoolRaw
+            ->map(function (WorkOrder $wo) use ($actorEmployee, $poolEmployeeNames): array {
+                [$dlState, $dlLabel] = $this->deadlineState($wo);
+                $assignedIds = array_values(array_filter($wo->assigned_employees ?? []));
+                $isHandover = (bool) $wo->awaiting_shift_handover;
+                $isUnclaimed = $assignedIds === [];
+                $matchesPosition = $wo->target_position_id !== null
+                    && $actorEmployee?->position_id !== null
+                    && $wo->target_position_id === $actorEmployee->position_id;
+
+                $poolAction = $isHandover ? 'take_handover' : ($isUnclaimed ? 'claim' : 'join');
+                $activeWorkers = collect($assignedIds)
+                    ->map(fn (string $id): ?string => $poolEmployeeNames->get($id))
+                    ->filter()
+                    ->values()
+                    ->all();
+
+                return [
+                    'id' => $wo->getKey(),
+                    'nomor_wo' => $wo->nomor_wo,
+                    'title' => $wo->title,
+                    'description' => $wo->description,
+                    'category' => $wo->category->value,
+                    'status' => $wo->status->value,
+                    'location' => $wo->location,
+                    'assignment_notes' => $wo->assignment_notes,
+                    'hod_notes' => $wo->hod_notes,
+                    'deadline_date' => $wo->deadline_date?->toDateString(),
+                    'deadline_state' => $dlState,
+                    'deadline_label' => $dlLabel,
+                    'target_unit_label' => $wo->targetUnitLabel(),
+                    'target_position_name' => $wo->targetPosition?->nama_position,
+                    'matches_position' => $matchesPosition,
+                    'is_cross_branch' => $wo->isCrossBranch(),
+                    'origin_tenant_code' => $wo->tenant?->code,
+                    'work_type_label' => $wo->resolvedWorkTypeLabel(),
+                    'pic_leader_name' => $wo->picLeader?->nama_employee,
+                    'progress_percent' => (int) ($wo->progress_percent ?? 0),
+                    'personnel_count' => $wo->personnel_count,
+                    'awaiting_shift_handover' => $isHandover,
+                    'handover_next_shift' => $wo->handover_next_shift,
+                    'handover_notes' => $wo->handover_notes_latest,
+                    'handover_from_name' => $wo->handoverFromEmployee?->nama_employee,
+                    'is_unclaimed' => $isUnclaimed,
+                    'pool_action' => $poolAction,
+                    'active_workers' => $activeWorkers,
+                ];
+            })
+            ->sortByDesc(fn (array $item): int => ($item['awaiting_shift_handover'] ? 1000 : 0)
+                + ($item['is_unclaimed'] ? 100 : 0)
+                + ($item['matches_position'] ? 10 : 0))
+            ->values();
+
+        $poolSummary = [
+            'total' => $allPoolItems->count(),
+            'handover' => $allPoolItems->where('awaiting_shift_handover', true)->count(),
+            'unclaimed' => $allPoolItems->where('is_unclaimed', true)->count(),
+            'matchedSpecialty' => $allPoolItems->where('matches_position', true)->count(),
+            'activeJoinable' => $allPoolItems
+                ->filter(fn (array $item): bool => ! $item['is_unclaimed'] && ! $item['awaiting_shift_handover'])
+                ->count(),
+        ];
+
+        $activeView = $validated['view']
+            ?? (($summary['total'] === 0 && $poolSummary['total'] > 0 && $statusFilter === 'all' && $search === '')
+                ? 'pool'
+                : 'mine');
+
+        $filteredPoolItems = $allPoolItems
+            ->when($poolFilter === 'handover', fn ($c) => $c->where('awaiting_shift_handover', true))
+            ->when($poolFilter === 'unclaimed', fn ($c) => $c->where('is_unclaimed', true))
+            ->when($poolFilter === 'matched', fn ($c) => $c->where('matches_position', true))
+            ->when($poolFilter === 'active', fn ($c) => $c->filter(
+                fn (array $item): bool => ! $item['is_unclaimed'] && ! $item['awaiting_shift_handover'],
+            ))
+            ->when($search !== '' && $activeView === 'pool', function ($c) use ($search) {
+                $needle = mb_strtolower($search);
+
+                return $c->filter(function (array $item) use ($needle): bool {
+                    return str_contains(mb_strtolower((string) $item['nomor_wo']), $needle)
+                        || str_contains(mb_strtolower((string) $item['title']), $needle)
+                        || str_contains(mb_strtolower((string) ($item['location'] ?? '')), $needle)
+                        || str_contains(mb_strtolower((string) ($item['target_position_name'] ?? '')), $needle);
+                });
+            })
+            ->values()
+            ->all();
 
         $workOrdersQuery = (clone $baseAssigned)->with([
             'requester:id,name',
@@ -1192,7 +1521,13 @@ class WorkOrderController extends Controller
         return Inertia::render('work-orders/my', [
             'assignments' => $assignments,
             'summary' => $summary,
+            'pool_work_orders' => $filteredPoolItems,
+            'pool_summary' => $poolSummary,
+            'my_position_name' => $actorEmployee?->position?->nama_position,
+            'unit_uses_team_pool' => ($actorEmployee?->department?->default_dispatch_mode ?? 'specific') === 'team_pool',
             'filters' => [
+                'view' => $activeView,
+                'pool_filter' => $poolFilter,
                 'search' => $search,
                 'status' => $statusFilter,
             ],
@@ -1215,9 +1550,13 @@ class WorkOrderController extends Controller
             'tenant:id,code,name',
             'targetTenant:id,code,name',
             'requester',
-            'targetDepartment:id,kode_department,nama_department',
+            'targetDepartment:id,kode_department,nama_department,default_dispatch_mode',
             'targetDivision:id,kode_division,nama_division',
+            'targetPosition:id,nama_position',
             'workType:id,code,name,is_other',
+            'picLeader:id,nama_employee,nik_employee,photo_url,position_id',
+            'picLeader.position:id,nama_position',
+            'handoverFromEmployee:id,nama_employee,photo_url',
             'sourceDailyWork.employee:id,nama_employee',
             'parentWorkOrder.targetTenant:id,code,name',
             'parentWorkOrder.targetDepartment:id,nama_department',
@@ -1247,9 +1586,14 @@ class WorkOrderController extends Controller
         $user = $request->user();
         $targetTenantId = $workOrderModel->target_tenant_id ?: $workOrderModel->tenant_id;
 
+        $isAssignedPicLeader = $user !== null
+            && $user->employee_id !== null
+            && $workOrderModel->pic_leader_employee_id !== null
+            && (string) $workOrderModel->pic_leader_employee_id === (string) $user->employee_id;
+
         $canHandleTarget = $user !== null
             && $workOrderModel->released_at !== null
-            && $this->requestService->isTargetHandler($user, $workOrderModel);
+            && ($isAssignedPicLeader || $this->requestService->isTargetHandler($user, $workOrderModel));
 
         $canVerifyTarget = $user !== null
             && $workOrderModel->released_at !== null
@@ -1262,12 +1606,73 @@ class WorkOrderController extends Controller
             ? $this->targetAssignableEmployees($workOrderModel)
             : collect();
 
+        $leaderCandidates = $employees
+            ->filter(fn (array $emp): bool => (bool) ($emp['is_leader'] ?? false))
+            ->values()
+            ->all();
+
+        $targetPositions = ($shouldLoadEmployees && $workOrderModel->target_department_id !== null)
+            ? Position::withoutGlobalScope('tenant')
+                ->where('tenant_id', $targetTenantId)
+                ->where('department_id', $workOrderModel->target_department_id)
+                ->where('is_active', true)
+                ->withCount(['employees' => fn ($q) => $q->withoutGlobalScope('tenant')->whereNull('banned_at')])
+                ->orderBy('nama_position')
+                ->get(['id', 'nama_position'])
+                ->map(fn (Position $pos): array => [
+                    'id' => $pos->getKey(),
+                    'nama_position' => $pos->nama_position,
+                    'employees_count' => (int) ($pos->employees_count ?? 0),
+                ])
+                ->values()
+                ->all()
+            : [];
+
+        $targetDefaultDispatchMode = $workOrderModel->targetDepartment?->default_dispatch_mode ?? 'specific';
+
+        $timeLogsByEmployee = $workOrderModel->workTimeLogs()
+            ->get()
+            ->keyBy('employee_id');
+
+        $lastWorkLogsByEmployee = $workOrderModel->workLogs
+            ->filter(fn (WorkOrderWorkLog $log): bool => $log->employee_id !== null)
+            ->groupBy('employee_id')
+            ->map(fn ($group): ?WorkOrderWorkLog => $group->first());
+
         $assignees = $workOrderModel->assigned_employees !== null
             ? Employee::withoutGlobalScope('tenant')
+                ->with(['position' => fn ($q) => $q->withoutGlobalScope('tenant')->select('id', 'nama_position')])
                 ->where('tenant_id', $targetTenantId)
                 ->whereIn('id', $workOrderModel->assigned_employees)
                 ->orderBy('nama_employee')
-                ->get(['id', 'nama_employee', 'nik_employee', 'photo_url'])
+                ->get(['id', 'nama_employee', 'nik_employee', 'photo_url', 'position_id'])
+                ->map(function (Employee $emp) use ($timeLogsByEmployee, $lastWorkLogsByEmployee): array {
+                    $empId = (string) $emp->getKey();
+                    /** @var WorkTimeLog|null $tLog */
+                    $tLog = $timeLogsByEmployee->get($empId);
+                    /** @var WorkOrderWorkLog|null $lastLog */
+                    $lastLog = $lastWorkLogsByEmployee->get($empId);
+                    $timerState = $tLog?->timerState() ?? 'not_started';
+
+                    $liveState = match (true) {
+                        in_array($timerState, ['running', 'paused', 'finished'], true) => $timerState,
+                        $lastLog?->entry_type === 'shift_done' => 'shift_done',
+                        default => $timerState,
+                    };
+
+                    return [
+                        'id' => $empId,
+                        'nama_employee' => $emp->nama_employee,
+                        'nik_employee' => $emp->nik_employee,
+                        'photo_url' => $emp->photo_url,
+                        'position_name' => $emp->position?->nama_position,
+                        'live_state' => $liveState,
+                        'elapsed_seconds' => $tLog?->elapsedSeconds() ?? 0,
+                        'last_shift_label' => $lastLog?->shift_label,
+                        'last_progress_percent' => $lastLog?->progress_percent,
+                    ];
+                })
+                ->values()
             : collect();
 
         $events = $workOrderModel->events()
@@ -1454,6 +1859,19 @@ class WorkOrderController extends Controller
 
         $canSubmitResult = $user !== null
             && ($user->can('work-order.submit') || $isAssignee || $user->isSuperAdmin());
+
+        $actorEmployeeForPool = ($myEmployeeId !== '' && $workOrderModel->released_at !== null && $workOrderModel->isTeamPool())
+            ? Employee::withoutGlobalScope('tenant')->find($myEmployeeId, ['id', 'tenant_id', 'department_id', 'division_id', 'position_id', 'banned_at'])
+            : null;
+        $isPoolEligibleMember = $actorEmployeeForPool !== null
+            && $workOrderModel->employeeMatchesTargetUnit($actorEmployeeForPool);
+        $canPoolAct = $isPoolEligibleMember && $executionStage && ! $isAssignee;
+        $canTakeHandover = $canPoolAct && (bool) $workOrderModel->awaiting_shift_handover;
+        $canClaimPool = $canPoolAct && ! $canTakeHandover && empty($workOrderModel->assigned_employees);
+        $canJoinPool = $canPoolAct && ! $canTakeHandover && ! empty($workOrderModel->assigned_employees);
+        $poolMatchesPosition = $isPoolEligibleMember
+            && $workOrderModel->target_position_id !== null
+            && $actorEmployeeForPool->position_id === $workOrderModel->target_position_id;
 
         $purchasingDepartments = Department::withoutGlobalScope('tenant')
             ->where('tenant_id', $targetTenantId)
@@ -1652,6 +2070,30 @@ class WorkOrderController extends Controller
             ],
             'purchasing_departments' => $purchasingDepartments,
             'hold_categories' => WorkOrderHoldCategory::options(),
+            'pic_leader' => $workOrderModel->picLeader === null ? null : [
+                'id' => $workOrderModel->picLeader->getKey(),
+                'nama_employee' => $workOrderModel->picLeader->nama_employee,
+                'nik_employee' => $workOrderModel->picLeader->nik_employee,
+                'photo_url' => $workOrderModel->picLeader->photo_url,
+                'position_name' => $workOrderModel->picLeader->position?->nama_position,
+                'is_leader' => true,
+            ],
+            'leader_candidates' => $leaderCandidates,
+            'target_default_dispatch_mode' => $targetDefaultDispatchMode,
+            'target_positions' => $targetPositions,
+            'target_position_name' => $workOrderModel->targetPosition?->nama_position,
+            'can_claim_pool' => $canClaimPool,
+            'can_join_pool' => $canJoinPool,
+            'can_take_handover' => $canTakeHandover,
+            'pool_matches_position' => $poolMatchesPosition,
+            'shift_handover' => [
+                'awaiting' => (bool) $workOrderModel->awaiting_shift_handover,
+                'requested_at' => $workOrderModel->handover_requested_at?->toIso8601String(),
+                'next_shift_label' => $workOrderModel->handover_next_shift,
+                'notes' => $workOrderModel->handover_notes_latest,
+                'from_employee_name' => $workOrderModel->handoverFromEmployee?->nama_employee,
+                'from_employee_photo' => $workOrderModel->handoverFromEmployee?->photo_url,
+            ],
             'source_daily_work' => $workOrderModel->sourceDailyWork === null ? null : [
                 'id' => $workOrderModel->sourceDailyWork->getKey(),
                 'title' => $workOrderModel->sourceDailyWork->title,
@@ -1875,12 +2317,17 @@ class WorkOrderController extends Controller
             return true;
         }
 
+        if ($workOrder->pic_leader_employee_id !== null
+            && (string) $user->employee_id === (string) $workOrder->pic_leader_employee_id) {
+            return true;
+        }
+
         return $this->requestService->isTargetHandler($user, $workOrder);
     }
 
     /**
      * Daftar staf pelaksana di cabang & unit tujuan, mengelompokkan staf di
-     * `target_division_id` ke bagian paling atas.
+     * `target_division_id` ke bagian paling atas serta menyertakan jabatan & flag leader (4A).
      *
      * @return \Illuminate\Support\Collection<int, array<string, mixed>>
      */
@@ -1889,7 +2336,11 @@ class WorkOrderController extends Controller
         $targetTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
 
         $query = Employee::withoutGlobalScope('tenant')
-            ->with(['division' => fn ($q) => $q->withoutGlobalScope('tenant')->select('id', 'nama_division')])
+            ->with([
+                'division' => fn ($q) => $q->withoutGlobalScope('tenant')->select('id', 'nama_division'),
+                'position' => fn ($q) => $q->withoutGlobalScope('tenant')->select('id', 'nama_position'),
+                'user.roles:id,name',
+            ])
             ->where('tenant_id', $targetTenantId)
             ->whereNull('banned_at');
 
@@ -1901,12 +2352,26 @@ class WorkOrderController extends Controller
             return collect();
         }
 
+        $parentPositionIds = Position::withoutGlobalScope('tenant')
+            ->where('tenant_id', $targetTenantId)
+            ->whereNotNull('parent_position_id')
+            ->pluck('parent_position_id')
+            ->filter()
+            ->unique()
+            ->values()
+            ->all();
+
         return $query
             ->orderBy('nama_employee')
-            ->get(['id', 'nama_employee', 'nik_employee', 'photo_url', 'division_id'])
-            ->map(function (Employee $emp) use ($workOrder): array {
+            ->get(['id', 'nama_employee', 'nik_employee', 'photo_url', 'division_id', 'position_id'])
+            ->map(function (Employee $emp) use ($workOrder, $parentPositionIds): array {
                 $inTargetDivision = $workOrder->target_division_id !== null
                     && $emp->division_id === $workOrder->target_division_id;
+
+                $userRoles = $emp->user?->roles->pluck('name')->all() ?? [];
+                $isHod = in_array('hod', $userRoles, true);
+                $isLeader = in_array('team_leader', $userRoles, true)
+                    || (! $isHod && $emp->position_id !== null && in_array($emp->position_id, $parentPositionIds, true));
 
                 return [
                     'id' => $emp->getKey(),
@@ -1915,6 +2380,8 @@ class WorkOrderController extends Controller
                     'photo_url' => $emp->photo_url,
                     'division_id' => $emp->division_id,
                     'division_name' => $emp->division?->nama_division,
+                    'position_name' => $emp->position?->nama_position,
+                    'is_leader' => $isLeader,
                     'in_target_division' => $inTargetDivision,
                 ];
             })
