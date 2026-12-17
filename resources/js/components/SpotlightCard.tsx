@@ -2,7 +2,7 @@
  * SpotlightCard — vendored from React Bits (reactbits.dev), registry item
  * `SpotlightCard-TS-TW`. Adapted: the hardcoded `rounded-3xl p-8` on the card
  * shell was dropped so rounding and padding come from the caller's className —
- * OptiWorks cards are 8–16px rounded and themed via design tokens.
+ * WIS 2.0 cards are 8–16px rounded and themed via design tokens.
  */
 import React, { useEffect, useRef } from 'react';
 

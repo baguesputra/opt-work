@@ -4,21 +4,30 @@ import AppLogoIcon from '@/components/app-logo-icon';
 import { cn } from '@/lib/utils';
 
 /**
- * Splits a CamelCase brand name ("OptiWorks") into ["Opti", "Works"] for
- * the two-tone wordmark. Falls back to a single tone when the name has
- * fewer than two capitals.
+ * Parses a brand string such as "WIS 2.0" into a base wordmark
+ * (`head` / optional CamelCase `tail`) plus a trailing version pill (`2.0`).
+ * All-caps acronyms like "WIS" stay intact instead of splitting on each capital.
  */
-function splitBrand(name: string): [string, string | null] {
-    const capitals = [...name].reduce<number[]>(
-        (acc, ch, i) => (/[A-Z]/.test(ch) ? [...acc, i] : acc),
-        [],
-    );
+function parseBrand(name: string): {
+    head: string;
+    tail: string | null;
+    version: string | null;
+} {
+    const trimmed = name.trim();
+    const versionMatch = trimmed.match(/^(.*?)\s+(v?\d+(?:\.\d+)+)$/i);
+    const base = (versionMatch ? versionMatch[1] : trimmed).trim();
+    const version = versionMatch ? versionMatch[2] : null;
 
-    if (capitals.length >= 2) {
-        return [name.slice(0, capitals[1]), name.slice(capitals[1])];
+    const camelBoundary = base.search(/[a-z][A-Z]/);
+    if (camelBoundary !== -1) {
+        return {
+            head: base.slice(0, camelBoundary + 1),
+            tail: base.slice(camelBoundary + 1),
+            version,
+        };
     }
 
-    return [name, null];
+    return { head: base, tail: null, version };
 }
 
 type Props = {
@@ -29,9 +38,9 @@ type Props = {
     variant?: 'panel' | 'surface';
     /** Icon-only mark, used by the collapsed navigation rail. */
     compact?: boolean;
-    /** Short tier chip rendered beside the wordmark (e.g. "PRO"). */
+    /** Short tier chip rendered beside the wordmark (overrides auto-extracted version e.g. "2.0"). */
     badge?: string;
-    /** Supporting line under the wordmark (e.g. "Enterprise Operations"). */
+    /** Supporting line under the wordmark (e.g. "Work Information System"). */
     subtitle?: string;
     className?: string;
 };
@@ -44,9 +53,13 @@ export default function AppLogo({
     className,
 }: Props) {
     const { name } = usePage<InertiaConfig['sharedPageProps']>().props;
+    const trimmedName = (name ?? '').trim();
     const displayName =
-        !name || name.trim().toLowerCase() === 'laravel' ? 'Opti Works' : name;
-    const [head, tail] = splitBrand(displayName);
+        !trimmedName || /^(laravel|opti[-_\s]?works?)$/i.test(trimmedName)
+            ? 'WIS 2.0'
+            : trimmedName;
+    const { head, tail, version } = parseBrand(displayName);
+    const effectiveBadge = badge ?? version;
     const onPanel = variant === 'panel';
 
     return (
@@ -67,7 +80,7 @@ export default function AppLogo({
                         <span
                             data-slot="app-logo-wordmark"
                             className={cn(
-                                'truncate text-[15px] font-semibold tracking-tight',
+                                'truncate text-[15px] font-bold tracking-tight',
                                 onPanel ? 'text-panel-ink' : 'text-ink',
                             )}
                         >
@@ -84,16 +97,16 @@ export default function AppLogo({
                                 </span>
                             )}
                         </span>
-                        {badge && (
+                        {effectiveBadge && (
                             <span
                                 className={cn(
-                                    'shrink-0 rounded-md border px-1.5 py-0.5 text-[0.5625rem] leading-none font-semibold tracking-wide',
+                                    'shrink-0 rounded-full border px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold tracking-tight tabular-nums',
                                     onPanel
                                         ? 'border-brand/40 bg-brand/20 text-[#F5B749]'
-                                        : 'border-brand/25 bg-brand-soft text-brand-strong',
+                                        : 'border-brand/25 bg-brand-soft text-brand-deep dark:text-brand-strong',
                                 )}
                             >
-                                {badge}
+                                {effectiveBadge}
                             </span>
                         )}
                     </span>

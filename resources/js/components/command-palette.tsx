@@ -449,7 +449,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 className="top-[18%] max-w-xl translate-y-0 gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-modal [&>button]:hidden"
                 onKeyDown={handleKeyDown}
             >
-                <DialogTitle className="sr-only">Pencarian Cepat Enterprise WIS</DialogTitle>
+                <DialogTitle className="sr-only">Pencarian Cepat WIS 2.0</DialogTitle>
                 <DialogDescription className="sr-only">
                     Cari Work Order, karyawan, departemen, atau buka menu navigasi dengan cepat.
                 </DialogDescription>

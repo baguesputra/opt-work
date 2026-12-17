@@ -36,7 +36,7 @@ import { create as workOrdersCreate } from '@/routes/work-orders';
 import type { InertiaConfig } from '@inertiajs/core';
 
 /**
- * Navigation stratum matching Stitch reference (OptiWorks Main Overview).
+ * Navigation stratum matching Stitch reference (WIS 2.0 Main Overview).
  * Dark navy panel (#0B151C) with emerald gradient accent, brand logo, cabang
  * selector, gradient CTA, grouped nav with active emerald pill + left border,
  * and footer identity strip. Collapses to 4.5rem icon rail.
@@ -265,7 +265,7 @@ export function AppSidebar() {
                 <Link
                     href={home()}
                     prefetch
-                    aria-label="Beranda OptiWorks"
+                    aria-label="Beranda WIS 2.0"
                     className="-m-1 flex items-center gap-3 rounded-xl px-2 py-1.5 transition-all duration-150 group-data-[collapsible=icon]:justify-center hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-[#3D9BD6]/70 focus-visible:outline-none"
                 >
                     <AppLogo

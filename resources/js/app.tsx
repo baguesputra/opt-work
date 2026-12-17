@@ -7,10 +7,10 @@ import AppLayout from '@/layouts/app-layout';
 import AuthSplitLayout from '@/layouts/auth/auth-split-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
-const rawAppName = import.meta.env.VITE_APP_NAME;
+const rawAppName = (import.meta.env.VITE_APP_NAME ?? '').trim();
 const appName =
-    !rawAppName || rawAppName.trim().toLowerCase() === 'laravel'
-        ? 'Opti Works'
+    !rawAppName || /^(laravel|opti[-_\s]?works?)$/i.test(rawAppName)
+        ? 'WIS 2.0'
         : rawAppName;
 
 void createInertiaApp({

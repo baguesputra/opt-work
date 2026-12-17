@@ -652,7 +652,7 @@ export function AppTopNavbar() {
                                     className="w-72 rounded-xl border border-border bg-popover p-3 shadow-popover"
                                 >
                                     <DropdownMenuLabel className="px-1 pt-0 pb-2 text-xs font-semibold text-ink">
-                                        Panduan Cepat Enterprise WIS
+                                        Panduan Cepat WIS 2.0
                                     </DropdownMenuLabel>
                                     <div className="space-y-2 rounded-lg border border-border bg-surface-raised p-2.5 text-xs">
                                         <p className="font-semibold text-ink">Standar SLA Work Order</p>

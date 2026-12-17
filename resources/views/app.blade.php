@@ -35,12 +35,18 @@
     <link rel="icon" href="/images/ikon.png" type="image/png">
     <link rel="apple-touch-icon" href="/images/ikon.png">
 
-    {{-- Enterprise WIS typefaces (IBM Plex Sans & IBM Plex Mono) are self-hosted via laravel-vite-plugin/fonts in vite.config.ts --}}
+    {{-- WIS 2.0 typefaces (IBM Plex Sans & IBM Plex Mono) are self-hosted via laravel-vite-plugin/fonts in vite.config.ts --}}
 
     @viteReactRefresh
     @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
+    @php
+        $rawAppTitle = trim((string) config('app.name', 'WIS 2.0'));
+        $appTitle = $rawAppTitle === '' || preg_match('/^(laravel|opti[-_\s]?works?)$/i', $rawAppTitle)
+            ? 'WIS 2.0'
+            : $rawAppTitle;
+    @endphp
     <x-inertia::head>
-        <title>{{ config('app.name', 'Opti Works') }}</title>
+        <title>{{ $appTitle }}</title>
     </x-inertia::head>
 </head>
 

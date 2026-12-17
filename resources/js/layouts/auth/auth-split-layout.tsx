@@ -22,7 +22,7 @@ function BrandWordmark({ dark = false }: { dark?: boolean }) {
         <div className="flex items-center gap-3">
             <img
                 src="/images/ikon.png"
-                alt="Opti Works"
+                alt="WIS 2.0"
                 className={
                     dark
                         ? 'size-10 rounded-lg border border-white/15 bg-white object-contain p-1 shadow-2xs'
@@ -39,14 +39,25 @@ function BrandWordmark({ dark = false }: { dark?: boolean }) {
                 >
                     Work Information System
                 </span>
-                <span
-                    className={
-                        dark
-                            ? 'block text-base font-bold tracking-tight text-white'
-                            : 'block text-base font-bold tracking-tight text-ink'
-                    }
-                >
-                    Opti Works
+                <span className="mt-0.5 flex items-center gap-1.5">
+                    <span
+                        className={
+                            dark
+                                ? 'text-base font-bold tracking-tight text-white'
+                                : 'text-base font-bold tracking-tight text-ink'
+                        }
+                    >
+                        WIS
+                    </span>
+                    <span
+                        className={
+                            dark
+                                ? 'rounded-full border border-white/20 bg-white/10 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold tracking-tight text-[#F5B749] tabular-nums'
+                                : 'rounded-full border border-brand/25 bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold tracking-tight text-brand-deep tabular-nums dark:text-brand-strong'
+                        }
+                    >
+                        2.0
+                    </span>
                 </span>
             </div>
         </div>
@@ -64,7 +75,7 @@ export default function AuthSplitLayout({ children }: AuthLayoutProps) {
         <div className="grid min-h-svh w-full bg-canvas lg:grid-cols-[1.05fr_1fr]">
             {/* Left Column: Corporate Identity Panel (Desktop) */}
             <aside
-                aria-label="Tentang Opti Works"
+                aria-label="Tentang WIS 2.0"
                 className="relative hidden flex-col justify-between overflow-hidden bg-linear-to-b from-[#0F4C3A] via-[#0D3B2E] to-[#092B21] px-12 py-12 text-white lg:flex xl:px-16"
             >
                 <div
@@ -116,7 +127,7 @@ export default function AuthSplitLayout({ children }: AuthLayoutProps) {
                 </div>
 
                 <div className="relative z-10 flex items-center justify-between border-t border-white/10 pt-5 text-xs text-white/60">
-                    <span>PT Tata Optima Property · Enterprise WIS</span>
+                    <span>PT Tata Optima Property · WIS 2.0</span>
                     <span className="font-mono text-[11px] text-white/45">
                         SAML 2.0 · OptiGate Ready
                     </span>

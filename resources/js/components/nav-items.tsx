@@ -38,7 +38,7 @@ import tenants from '@/routes/tenants';
 import type { NavItem } from '@/types';
 
 /**
- * OptiWorks navigation (DESIGN_BRIEF §6 S01, PRD §5 MVP scope).
+ * WIS 2.0 navigation (DESIGN_BRIEF §6 S01, PRD §5 MVP scope).
  *
  * One source of truth for the sidebar, the mobile sheet, and the bottom nav.
  * Tenant-scoped items need an active cabang to build a URL; modules without a

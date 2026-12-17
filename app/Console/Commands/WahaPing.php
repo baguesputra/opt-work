@@ -108,7 +108,7 @@ class WahaPing extends Command
         }
 
         try {
-            $client->send($chatId, 'Test kirim dari Opti-Work (app:waha-ping).', $session->session_name);
+            $client->send($chatId, 'Test kirim dari WIS 2.0 (app:waha-ping).', $session->session_name);
         } catch (Throwable $exception) {
             $this->error('Gagal mengirim: '.$exception->getMessage());
 

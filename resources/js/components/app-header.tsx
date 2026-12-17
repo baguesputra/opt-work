@@ -340,7 +340,7 @@ function HeaderBrand() {
             <Link
                 href={home()}
                 prefetch
-                aria-label="Beranda OptiWorks"
+                aria-label="Beranda WIS 2.0"
                 className="-ml-1.5 flex shrink-0 items-center rounded-full p-1.5 transition-colors duration-150 hover:bg-white/60 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none"
             >
                 <AppLogo />

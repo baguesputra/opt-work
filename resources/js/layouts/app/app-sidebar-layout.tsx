@@ -7,7 +7,7 @@ import { PageHeader } from '@/components/page-header';
 import type { AppLayoutProps } from '@/types';
 
 /**
- * OptiWorks shell (sidebar variant).
+ * WIS 2.0 shell (sidebar variant).
  * Navigation stratum (AppSidebar) owns wayfinding.
  * Content stratum owns: sticky top bar (AppSidebarHeader), section heading band
  * (PageHeader â€” module chip, title, description, actions), and page content

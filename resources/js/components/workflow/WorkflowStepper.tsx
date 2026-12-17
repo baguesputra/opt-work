@@ -29,7 +29,7 @@ const statusToken: Record<WorkflowStepStatus, { bg: string; border: string; text
 
 /**
  * WorkflowStepper — shared presentational component showing the WO lifecycle
- * stage progress. Adapted to opti-works design tokens (stitch/ink scale).
+ * stage progress. Adapted to WIS 2.0 design tokens (stitch/ink scale).
  *
  * Pure presentational: no backend dependency. Used by SubmitResults (step 3)
  * and Verify (step 4) pages.
