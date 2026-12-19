@@ -19,14 +19,16 @@ import {
     Inbox,
     Link2,
     Lock,
+    MoreHorizontal,
     Pencil,
     Plus,
     Radio,
     RefreshCw,
+    Send,
     TriangleAlert,
     UserCheck,
 } from 'lucide-react';
-import React, { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { StatusBadge, statusLabel, type WoStatus } from '@/components/status-badge';
@@ -40,9 +42,22 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Separator } from '@/components/ui/separator';
+import {
+    Sheet,
+    SheetContent,
+    SheetDescription,
+    SheetHeader,
+    SheetTitle,
+} from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
 import {
     ActiveHoldBanner,
@@ -147,11 +162,13 @@ function PostMortemCard({
     workData,
     canFinalize,
     tenant,
+    embedded = false,
 }: {
     workOrderId: string;
     workData: WorkDataView;
     canFinalize: boolean;
     tenant: string;
+    embedded?: boolean;
 }) {
     const isFinalized = workData.finalized_at !== null;
     const form = useForm({
@@ -169,10 +186,16 @@ function PostMortemCard({
         );
     };
 
+    const Wrapper = embedded ? 'div' : 'section';
+
     return (
-        <section
+        <Wrapper
             id="post-mortem"
-            className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5"
+            className={cn(
+                'space-y-4',
+                !embedded &&
+                    'rounded-xl border border-border bg-card p-4 shadow-card sm:p-5',
+            )}
         >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
                 <div className="flex items-center gap-2">
@@ -470,15 +493,15 @@ function PostMortemCard({
                     terkait.
                 </div>
             )}
-        </section>
+        </Wrapper>
     );
 }
 
 /**
- * Detail Work Order (FR-1.x) — CMMS Split Sheet (8/4).
- * Command Header menyatu dengan Stepper, Kolom Kiri (8/12) memusatkan Job Brief,
- * bukti foto terpadu, catatan eksekusi & stream aktivitas; Kolom Kanan (4/12 sticky)
- * memprioritaskan 1 kartu aksi peran + Properties Inspector terstruktur.
+ * Detail Work Order (FR-1.x) — CMMS Enterprise Single-Screen Layout (1A + 2A + 3A + 4A).
+ * Command Header kompak menyatu dengan Stepper, Contextual Action Ribbon penuh (12/12)
+ * dengan Slide-Over Sheet untuk form kompleks, Kolom Kiri (8/12) memusatkan Job Brief &
+ * Activity Hub bertab dinamis, Kolom Kanan (4/12 sticky) khusus Properties Inspector padat.
  */
 export default function ShowWorkOrder(props: PageProps) {
     const { workOrder, employees, assignees, events, flash } = props;
@@ -502,11 +525,13 @@ export default function ShowWorkOrder(props: PageProps) {
     );
     const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
     const [extendDialogOpen, setExtendDialogOpen] = useState(false);
-    const [activityTab, setActivityTab] = useState<'logs' | 'holds' | 'events'>(
-        () =>
-            (props.work_logs?.length ?? 0) > 0 || props.can_log_work
-                ? 'logs'
-                : 'events',
+    const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+    const [activityTab, setActivityTab] = useState<
+        'logs' | 'holds' | 'events' | 'post_mortem' | 'consolidated' | 'related'
+    >(() =>
+        (props.work_logs?.length ?? 0) > 0 || props.can_log_work
+            ? 'logs'
+            : 'events',
     );
 
     const canReview =
@@ -580,6 +605,8 @@ export default function ShowWorkOrder(props: PageProps) {
     );
 
     const hasSecondaryAction = Boolean(props.can_cancel_request);
+    const consolidatedCount = props.merged_requests?.length ?? 0;
+    const relatedCount = props.related_work_orders?.length ?? 0;
 
     const visibleEvents = useMemo(
         () => (showAllEvents ? events : events.slice(0, 5)),
@@ -691,10 +718,10 @@ export default function ShowWorkOrder(props: PageProps) {
         <>
             <Head title={`${workOrder.nomor_wo} — ${workOrder.title}`} />
 
-            <div className="mx-auto w-full max-w-[1380px] space-y-4">
-                {/* LEVEL 1: Unified CMMS Command Header + Integrated Stepper */}
+            <div className="mx-auto w-full max-w-[1380px] space-y-3">
+                {/* LEVEL 1: Compact Unified CMMS Command Header + Integrated Stepper */}
                 <header className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-                    <div className="space-y-2.5 px-4 pt-3.5 pb-3 sm:px-5">
+                    <div className="px-4 pt-2.5 pb-2 sm:px-5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex flex-wrap items-center gap-1.5">
                                 <Button
@@ -789,39 +816,22 @@ export default function ShowWorkOrder(props: PageProps) {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5">
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 text-xs"
-                                    onClick={handleCopyLink}
-                                >
-                                    {copiedLink ? (
-                                        <Check
-                                            className="size-3.5 text-success"
-                                            aria-hidden="true"
-                                        />
-                                    ) : (
-                                        <Link2
-                                            className="size-3.5"
-                                            aria-hidden="true"
-                                        />
-                                    )}
-                                    {copiedLink ? 'Tersalin' : 'Salin Tautan'}
-                                </Button>
                                 {showPostMortemShortcut && (
                                     <Button
                                         type="button"
                                         variant="outline"
                                         size="sm"
-                                        className="h-8 border-warning/40 text-xs text-warning-ink hover:bg-warning-subtle"
-                                        onClick={() =>
-                                            document
-                                                .getElementById('post-mortem')
-                                                ?.scrollIntoView({
-                                                    behavior: 'smooth',
-                                                })
-                                        }
+                                        className="h-7 border-warning/40 px-2.5 text-xs text-warning-ink hover:bg-warning-subtle"
+                                        onClick={() => {
+                                            setActivityTab('post_mortem');
+                                            window.requestAnimationFrame(() =>
+                                                document
+                                                    .getElementById('activity-hub')
+                                                    ?.scrollIntoView({
+                                                        behavior: 'smooth',
+                                                    }),
+                                            );
+                                        }}
                                     >
                                         <Database
                                             className="size-3.5"
@@ -830,32 +840,91 @@ export default function ShowWorkOrder(props: PageProps) {
                                         Isi Post-Mortem
                                     </Button>
                                 )}
-                                {canEditWo && (
-                                    <Button
-                                        asChild
-                                        variant="outline"
-                                        size="sm"
-                                        className="h-8 text-xs"
-                                    >
-                                        <Link
-                                            href={editWorkOrder({
-                                                tenant,
-                                                workOrder: workOrder.id,
-                                            })}
+                                <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                        <Button
+                                            type="button"
+                                            variant="outline"
+                                            size="sm"
+                                            aria-label="Menu lainnya"
+                                            className="h-7 w-7 p-0"
                                         >
-                                            <Pencil
-                                                className="size-3.5"
+                                            <MoreHorizontal
+                                                className="size-4"
                                                 aria-hidden="true"
                                             />
-                                            Edit WO
-                                        </Link>
-                                    </Button>
-                                )}
+                                        </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent
+                                        align="end"
+                                        className="w-52"
+                                    >
+                                        <DropdownMenuItem
+                                            onSelect={() => {
+                                                void handleCopyLink();
+                                            }}
+                                        >
+                                            {copiedLink ? (
+                                                <Check
+                                                    className="size-3.5 text-success"
+                                                    aria-hidden="true"
+                                                />
+                                            ) : (
+                                                <Link2
+                                                    className="size-3.5"
+                                                    aria-hidden="true"
+                                                />
+                                            )}
+                                            <span>
+                                                {copiedLink
+                                                    ? 'Tautan Tersalin'
+                                                    : 'Salin Tautan'}
+                                            </span>
+                                        </DropdownMenuItem>
+                                        {canEditWo && (
+                                            <DropdownMenuItem asChild>
+                                                <Link
+                                                    href={editWorkOrder({
+                                                        tenant,
+                                                        workOrder: workOrder.id,
+                                                    })}
+                                                >
+                                                    <Pencil
+                                                        className="size-3.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span>Edit WO</span>
+                                                </Link>
+                                            </DropdownMenuItem>
+                                        )}
+                                        {hasSecondaryAction && (
+                                            <>
+                                                <DropdownMenuSeparator />
+                                                <DropdownMenuItem
+                                                    className="text-danger focus:bg-danger-subtle focus:text-danger"
+                                                    onSelect={() =>
+                                                        setCancelDialogOpen(
+                                                            true,
+                                                        )
+                                                    }
+                                                >
+                                                    <Ban
+                                                        className="size-3.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span>
+                                                        Batalkan Permintaan
+                                                    </span>
+                                                </DropdownMenuItem>
+                                            </>
+                                        )}
+                                    </DropdownMenuContent>
+                                </DropdownMenu>
                                 {auth.can?.['work-order.create'] && (
                                     <Button
                                         asChild
                                         size="sm"
-                                        className="h-8 text-xs"
+                                        className="h-7 px-2.5 text-xs"
                                     >
                                         <Link
                                             href={createWorkOrder({ tenant })}
@@ -871,12 +940,12 @@ export default function ShowWorkOrder(props: PageProps) {
                             </div>
                         </div>
 
-                        <h1 className="text-lg leading-snug font-bold tracking-[-0.015em] text-ink sm:text-xl">
+                        <h1 className="mt-1.5 text-base leading-snug font-bold tracking-[-0.015em] text-ink sm:text-[17px]">
                             {workOrder.title}
                         </h1>
                     </div>
 
-                    <div className="border-t border-border/70 bg-surface-raised/40 px-4 py-2 sm:px-5">
+                    <div className="border-t border-border/70 bg-surface-raised/40 px-4 py-1.5 sm:px-5">
                         <WoWorkflowStepper
                             variant="inline"
                             status={workOrder.status}
@@ -1068,15 +1137,178 @@ export default function ShowWorkOrder(props: PageProps) {
                     />
                 )}
 
-                {/* LEVEL 2: CMMS Split Sheet (8/4) */}
-                <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-                    {/* LEFT COLUMN (8/12): Unified Job Brief Sheet, Post-Mortem, Activity Hub & Related */}
-                    <div className="min-w-0 space-y-4 lg:col-span-8">
+                {/* LEVEL 2: Full-Width Contextual Action Ribbon Zone (12/12) */}
+                <div className="space-y-2">
+                    {props.is_assignee && (
+                        <MyExecutionPanel
+                            workOrderId={workOrder.id}
+                            workOrderStatus={workOrder.status}
+                            progressPercent={execSummary.progress_percent}
+                            myTimeLog={props.my_time_log}
+                            canAccept={props.can_accept_time}
+                            canStart={props.can_start_time}
+                            canPause={props.can_pause_time}
+                            canResume={props.can_resume_time}
+                            canLogWork={Boolean(props.can_log_work)}
+                            canPlaceHold={Boolean(props.can_place_hold)}
+                            canSubmitFinal={canSubmitFinal}
+                            canRequestExtend={Boolean(
+                                canRequestExtend && !hasUnitExecutionControls,
+                            )}
+                            deadlineDate={workOrder.deadline_date}
+                            onOpenShiftDone={() =>
+                                setShiftDialog({
+                                    open: true,
+                                    mode: 'shift_done',
+                                })
+                            }
+                            onOpenQuickLog={() =>
+                                setShiftDialog({
+                                    open: true,
+                                    mode: 'progress_update',
+                                })
+                            }
+                            onOpenPlaceHold={() => setHoldDialogOpen(true)}
+                            onOpenSubmitFinal={() => setSubmitDialogOpen(true)}
+                            onOpenExtendRequest={() =>
+                                setExtendDialogOpen(true)
+                            }
+                        />
+                    )}
+
+                    {hasUnitExecutionControls && (
+                        <UnitExecutionControlPanel
+                            canManageTeam={canShowManageTeamInInspector}
+                            canLogWork={Boolean(props.can_log_work)}
+                            canPlaceHold={Boolean(props.can_place_hold)}
+                            canSubmitFinal={canSubmitFinal}
+                            canRequestExtend={Boolean(canRequestExtend)}
+                            onOpenManageTeam={() => {
+                                setTeamDialogMode('manage');
+                                setManageTeamOpen(true);
+                            }}
+                            onOpenQuickLog={() =>
+                                setShiftDialog({
+                                    open: true,
+                                    mode: 'progress_update',
+                                })
+                            }
+                            onOpenPlaceHold={() => setHoldDialogOpen(true)}
+                            onOpenSubmitFinal={() => setSubmitDialogOpen(true)}
+                            onOpenExtendRequest={() =>
+                                setExtendDialogOpen(true)
+                            }
+                        />
+                    )}
+
+                    {poolActionMode !== null &&
+                        !(
+                            props.shift_handover?.awaiting &&
+                            poolActionMode === 'take_handover'
+                        ) && (
+                            <OpenPoolClaimPanel
+                                workOrderId={workOrder.id}
+                                mode={poolActionMode}
+                                targetPositionName={props.target_position_name}
+                                matchesPosition={props.pool_matches_position}
+                                activeAssignees={assignees}
+                                handoverFromName={
+                                    props.shift_handover?.from_employee_name
+                                }
+                                handoverNextShift={
+                                    props.shift_handover?.next_shift_label
+                                }
+                                handoverNotes={props.shift_handover?.notes}
+                            />
+                        )}
+
+                    {props.can_decide_request && (
+                        <WoOriginApprovalPanel
+                            workOrder={workOrder}
+                            targetBranches={props.targetBranches ?? []}
+                            duplicateCandidates={props.duplicate_candidates}
+                        />
+                    )}
+
+                    {props.can_edit_request && (
+                        <ReviseRequestPanel
+                            workOrder={workOrder}
+                            departments={props.departments}
+                            targetBranches={props.targetBranches ?? []}
+                            workTypes={props.workTypes ?? []}
+                            canResubmit={props.can_resubmit_request}
+                        />
+                    )}
+
+                    {showUnifiedTargetPanel && (
+                        <WoTargetDecisionPanel
+                            workOrder={workOrder}
+                            employees={employees}
+                            leaderCandidates={props.leader_candidates ?? []}
+                            targetPositions={props.target_positions ?? []}
+                            defaultDispatchMode={
+                                props.target_default_dispatch_mode ?? 'specific'
+                            }
+                            currentPicLeaderId={
+                                workOrder.pic_leader_employee_id ?? null
+                            }
+                            isAccident={isAccident}
+                            canAssign={canAssign}
+                            canReview={canReview}
+                            targetBranches={props.targetBranches ?? []}
+                            rerouteState={props.reroute_state}
+                            duplicateCandidates={props.duplicate_candidates}
+                        />
+                    )}
+
+                    {canVerify && verifyable && (
+                        <VerifyPanel workOrderId={workOrder.id} />
+                    )}
+
+                    {pendingExtend && (canExtend || canExtendApprove) && (
+                        <ExtendStatusPanel
+                            workOrderId={workOrder.id}
+                            pendingRequest={pendingExtend}
+                            canDecide={canExtendApprove && canDecideExtend}
+                        />
+                    )}
+
+                    {canRequestExtend &&
+                        !hasUnitExecutionControls &&
+                        !props.is_assignee && (
+                            <ExtendRequestTriggerCard
+                                onOpen={() => setExtendDialogOpen(true)}
+                            />
+                        )}
+
+                    {props.planning !== null &&
+                        (props.can_update_planning ||
+                            props.can_decide_schedule) && (
+                            <PlanningPanel
+                                planning={props.planning}
+                                workOrderId={workOrder.id}
+                                canUpdate={props.can_update_planning}
+                                canDecide={props.can_decide_schedule}
+                            />
+                        )}
+
+                    {!hasPrimaryAction && !props.shift_handover?.awaiting && (
+                        <StatusCalloutCard
+                            workOrder={workOrder}
+                            assignees={assignees}
+                        />
+                    )}
+                </div>
+
+                {/* LEVEL 3: Balanced CMMS Split Workspace (8/4) */}
+                <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-12">
+                    {/* LEFT COLUMN (8/12): Job Brief Sheet + Unified Tabbed Activity Hub */}
+                    <div className="min-w-0 space-y-3 lg:col-span-8">
                         {/* Unified Job Brief Sheet */}
                         <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
                             {showExecutionStrip && (
                                 <dl className="grid grid-cols-2 border-b border-border bg-surface-raised/60 sm:grid-cols-4">
-                                    <div className="px-4 py-2.5">
+                                    <div className="px-3.5 py-2">
                                         <dt className="text-[11px] font-medium text-ink-muted">
                                             Progres Lapangan
                                         </dt>
@@ -1094,7 +1326,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                             </div>
                                         </dd>
                                     </div>
-                                    <div className="border-l border-border/70 px-4 py-2.5">
+                                    <div className="border-l border-border/70 px-3.5 py-2">
                                         <dt className="text-[11px] font-medium text-ink-muted">
                                             Jam Kerja Tercatat
                                         </dt>
@@ -1108,7 +1340,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                             </span>
                                         </dd>
                                     </div>
-                                    <div className="border-t border-border/70 px-4 py-2.5 sm:border-t-0 sm:border-l">
+                                    <div className="border-t border-border/70 px-3.5 py-2 sm:border-t-0 sm:border-l">
                                         <dt className="text-[11px] font-medium text-ink-muted">
                                             Tim Pelaksana
                                         </dt>
@@ -1118,7 +1350,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                                 : `${execSummary.unique_workers} terlibat`}
                                         </dd>
                                     </div>
-                                    <div className="border-t border-l border-border/70 px-4 py-2.5 sm:border-t-0">
+                                    <div className="border-t border-l border-border/70 px-3.5 py-2 sm:border-t-0">
                                         <dt className="text-[11px] font-medium text-ink-muted">
                                             {execSummary.total_hold_minutes > 0
                                                 ? 'Waktu Tertunda'
@@ -1135,7 +1367,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                 </dl>
                             )}
 
-                            <div className="space-y-5 p-4 sm:p-5">
+                            <div className="space-y-4 p-3.5 sm:p-4">
                                 {/* Keterangan Pekerjaan */}
                                 <div>
                                     <h2 className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
@@ -1341,48 +1573,106 @@ export default function ShowWorkOrder(props: PageProps) {
                             </div>
                         </section>
 
-                        {/* Card 2D: Arsip Penyelesaian & Analitik Post-Mortem (FR-3.1–3.3) */}
-                        {props.work_data !== null && (
-                            <PostMortemCard
-                                workOrderId={workOrder.id}
-                                workData={props.work_data}
-                                canFinalize={props.can_finalize_post_mortem}
-                                tenant={tenant}
-                            />
-                        )}
-
-                        {/* Card 3: Tabbed Activity Hub (Shift Logs / Holds / System Timeline) */}
-                        <section className="rounded-xl border border-border bg-card shadow-card">
+                        {/* Card 2: Unified Tabbed Activity Hub (Logs / Holds / Events / Post-Mortem / Consolidated / Related) */}
+                        <section
+                            id="activity-hub"
+                            className="rounded-xl border border-border bg-card shadow-card"
+                        >
                             <div
                                 role="tablist"
                                 aria-label="Aktivitas & Riwayat Work Order"
-                                className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 pt-3 pb-0 sm:px-5"
+                                className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3.5 pt-2.5 pb-0 sm:px-4"
                             >
-                                <div className="flex items-center gap-4 overflow-x-auto">
+                                <div className="flex items-center gap-3.5 overflow-x-auto">
                                     {(
                                         [
                                             {
                                                 key: 'logs' as const,
                                                 label: 'Log Shift & Progres',
-                                                count:
+                                                badge: String(
                                                     props.work_logs?.length ?? 0,
+                                                ),
+                                                tone: 'default' as const,
                                             },
                                             {
                                                 key: 'holds' as const,
                                                 label: 'Kendala',
-                                                count:
+                                                badge: String(
                                                     (props.hold_history?.length ??
                                                         0) +
-                                                    (props.active_hold ? 1 : 0),
+                                                        (props.active_hold
+                                                            ? 1
+                                                            : 0),
+                                                ),
+                                                tone: 'default' as const,
                                             },
                                             {
                                                 key: 'events' as const,
                                                 label: 'Riwayat Sistem',
-                                                count: events.length || 1,
+                                                badge: String(
+                                                    events.length || 1,
+                                                ),
+                                                tone: 'default' as const,
                                             },
+                                            ...(props.work_data !== null
+                                                ? [
+                                                      {
+                                                          key: 'post_mortem' as const,
+                                                          label: 'Post-Mortem',
+                                                          badge:
+                                                              props.work_data
+                                                                  .finalized_at !==
+                                                              null
+                                                                  ? 'Terkunci'
+                                                                  : props.can_finalize_post_mortem
+                                                                    ? 'Perlu Diisi'
+                                                                    : 'Belum Diisi',
+                                                          tone:
+                                                              props.work_data
+                                                                  .finalized_at !==
+                                                              null
+                                                                  ? ('success' as const)
+                                                                  : ('warning' as const),
+                                                      },
+                                                  ]
+                                                : []),
+                                            ...(consolidatedCount > 0
+                                                ? [
+                                                      {
+                                                          key: 'consolidated' as const,
+                                                          label: 'Konsolidasi',
+                                                          badge: String(
+                                                              consolidatedCount,
+                                                          ),
+                                                          tone: 'info' as const,
+                                                      },
+                                                  ]
+                                                : []),
+                                            ...(relatedCount > 0
+                                                ? [
+                                                      {
+                                                          key: 'related' as const,
+                                                          label: 'WO Terkait',
+                                                          badge: String(
+                                                              relatedCount,
+                                                          ),
+                                                          tone: 'default' as const,
+                                                      },
+                                                  ]
+                                                : []),
                                         ]
                                     ).map((t) => {
                                         const isActive = activityTab === t.key;
+                                        const badgeCls =
+                                            t.tone === 'warning'
+                                                ? 'bg-warning-subtle text-warning-ink'
+                                                : t.tone === 'success'
+                                                  ? 'bg-success-subtle text-success-ink'
+                                                  : t.tone === 'info'
+                                                    ? 'bg-info-subtle text-info'
+                                                    : isActive
+                                                      ? 'bg-brand-soft text-brand-deep dark:text-brand-strong'
+                                                      : 'bg-surface-sunken text-ink-muted';
                                         return (
                                             <button
                                                 key={t.key}
@@ -1393,7 +1683,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                                     setActivityTab(t.key)
                                                 }
                                                 className={cn(
-                                                    'inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 pb-2.5 text-xs font-semibold transition-colors',
+                                                    'inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-b-2 pb-2 text-xs font-semibold transition-colors',
                                                     isActive
                                                         ? 'border-brand text-brand-deep dark:text-brand-strong'
                                                         : 'border-transparent text-ink-muted hover:text-ink',
@@ -1402,13 +1692,13 @@ export default function ShowWorkOrder(props: PageProps) {
                                                 <span>{t.label}</span>
                                                 <span
                                                     className={cn(
-                                                        'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
-                                                        isActive
-                                                            ? 'bg-brand-soft text-brand-deep dark:text-brand-strong'
-                                                            : 'bg-surface-sunken text-ink-muted',
+                                                        'rounded-full px-1.5 py-0.5 text-[10px] tabular-nums',
+                                                        t.tone === 'default' &&
+                                                            'font-mono',
+                                                        badgeCls,
                                                     )}
                                                 >
-                                                    {t.count}
+                                                    {t.badge}
                                                 </span>
                                             </button>
                                         );
@@ -1420,7 +1710,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="mb-2 h-7 px-2 text-xs text-ink-muted"
+                                        className="mb-1.5 h-6 px-2 text-xs text-ink-muted"
                                         onClick={() =>
                                             setShowAllEvents((prev) => !prev)
                                         }
@@ -1432,7 +1722,7 @@ export default function ShowWorkOrder(props: PageProps) {
                                 )}
                             </div>
 
-                            <div className="p-4 sm:p-5">
+                            <div className="p-3.5 sm:p-4">
                                 {activityTab === 'logs' && (
                                     <ShiftWorkLogSection
                                         embedded
@@ -1624,256 +1914,170 @@ export default function ShowWorkOrder(props: PageProps) {
                                         )}
                                     </ol>
                                 )}
-                            </div>
-                        </section>
-                    {/* LEFT COLUMN end: Consolidation & Multi-Unit Related Cards */}
-                    {props.merged_requests && props.merged_requests.length > 0 && (
-                        <section className="space-y-3 rounded-xl border border-info/25 bg-card p-4 shadow-card sm:p-5">
-                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-                                <div className="flex items-center gap-2">
-                                    <GitMerge className="size-4 text-info" aria-hidden="true" />
-                                    <h2 className="text-sm font-semibold text-ink">
-                                        Permintaan Konsolidasi (Co-Requester)
-                                    </h2>
-                                </div>
-                                <span className="rounded-full bg-info-subtle px-2.5 py-0.5 font-mono text-[11px] font-semibold text-info">
-                                    Konsolidasi · {props.merged_requests.length + 1} Permintaan
-                                </span>
-                            </div>
-                            <ul className="space-y-2.5">
-                                {props.merged_requests.map((item) => (
-                                    <li
-                                        key={item.id}
-                                        className="rounded-lg border border-border/80 bg-surface-raised/60 p-3 text-xs"
-                                    >
-                                        <div className="flex flex-wrap items-center justify-between gap-2">
-                                            <Link
-                                                href={showWorkOrder({ tenant, workOrder: item.id })}
-                                                className="font-mono font-semibold text-brand-deep hover:underline dark:text-brand-strong"
-                                            >
-                                                {item.nomor_wo}
-                                            </Link>
-                                            <span className="text-[11px] text-ink-muted">
-                                                Pemohon: <strong>{item.requester_name ?? '—'}</strong>
-                                            </span>
-                                        </div>
-                                        <p className="mt-1 font-medium text-ink">{item.title}</p>
-                                        <p className="mt-0.5 text-ink-muted">{item.description}</p>
-                                        {item.merge_notes && (
-                                            <p className="mt-1 text-[11px] text-info">
-                                                Catatan konsolidasi: {item.merge_notes}
-                                            </p>
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        </section>
-                    )}
 
-                    {props.related_work_orders && props.related_work_orders.length > 0 && (
-                        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
-                            <div className="flex items-center justify-between gap-2 border-b border-border pb-3">
-                                <div className="flex items-center gap-2">
-                                    <ClipboardCheck className="size-4 text-brand" aria-hidden="true" />
-                                    <h2 className="text-sm font-semibold text-ink">
-                                        WO Terkait (Multi-Unit Split)
-                                    </h2>
-                                </div>
-                                <span className="rounded-full bg-brand-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand-deep dark:text-brand-strong">
-                                    {props.related_work_orders.length} unit terkait
-                                </span>
-                            </div>
-                            <ul className="space-y-2">
-                                {props.related_work_orders.map((rel) => (
-                                    <li key={rel.id}>
-                                        <Link
-                                            href={showWorkOrder({ tenant, workOrder: rel.id })}
-                                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-raised/50 px-3 py-2.5 text-xs transition-colors hover:border-brand/40 hover:bg-surface-raised"
-                                        >
-                                            <div className="min-w-0 space-y-0.5">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="font-mono font-semibold text-brand-deep dark:text-brand-strong">
-                                                        {rel.nomor_wo}
-                                                    </span>
-                                                    {rel.is_parent && (
-                                                        <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
-                                                            WO Utama
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <p className="truncate text-ink-muted">
-                                                    {rel.is_cross_branch && rel.target_tenant_name
-                                                        ? `${rel.target_tenant_name} · `
-                                                        : ''}
-                                                    {rel.target_unit_label ?? '—'}
+                                {activityTab === 'post_mortem' &&
+                                    props.work_data !== null && (
+                                        <PostMortemCard
+                                            embedded
+                                            workOrderId={workOrder.id}
+                                            workData={props.work_data}
+                                            canFinalize={
+                                                props.can_finalize_post_mortem
+                                            }
+                                            tenant={tenant}
+                                        />
+                                    )}
+
+                                {activityTab === 'consolidated' &&
+                                    props.merged_requests &&
+                                    props.merged_requests.length > 0 && (
+                                        <div className="space-y-3">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                                                    <GitMerge
+                                                        className="size-3.5 text-info"
+                                                        aria-hidden="true"
+                                                    />
+                                                    Permintaan Konsolidasi
+                                                    (Co-Requester)
                                                 </p>
+                                                <span className="rounded-full bg-info-subtle px-2 py-0.5 font-mono text-[10.5px] font-semibold text-info">
+                                                    {props.merged_requests
+                                                        .length + 1}{' '}
+                                                    Permintaan
+                                                </span>
                                             </div>
-                                            <StatusBadge status={rel.status} compact />
-                                        </Link>
-                                    </li>
-                                ))}
-                            </ul>
-                        </section>
-                    )}
+                                            <ul className="space-y-2">
+                                                {props.merged_requests.map(
+                                                    (item) => (
+                                                        <li
+                                                            key={item.id}
+                                                            className="rounded-lg border border-border/80 bg-surface-raised/60 p-3 text-xs"
+                                                        >
+                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                <Link
+                                                                    href={showWorkOrder(
+                                                                        {
+                                                                            tenant,
+                                                                            workOrder:
+                                                                                item.id,
+                                                                        },
+                                                                    )}
+                                                                    className="font-mono font-semibold text-brand-deep hover:underline dark:text-brand-strong"
+                                                                >
+                                                                    {
+                                                                        item.nomor_wo
+                                                                    }
+                                                                </Link>
+                                                                <span className="text-[11px] text-ink-muted">
+                                                                    Pemohon:{' '}
+                                                                    <strong>
+                                                                        {item.requester_name ??
+                                                                            '—'}
+                                                                    </strong>
+                                                                </span>
+                                                            </div>
+                                                            <p className="mt-1 font-medium text-ink">
+                                                                {item.title}
+                                                            </p>
+                                                            <p className="mt-0.5 text-ink-muted">
+                                                                {
+                                                                    item.description
+                                                                }
+                                                            </p>
+                                                            {item.merge_notes && (
+                                                                <p className="mt-1 text-[11px] text-info">
+                                                                    Catatan
+                                                                    konsolidasi:{' '}
+                                                                    {
+                                                                        item.merge_notes
+                                                                    }
+                                                                </p>
+                                                            )}
+                                                        </li>
+                                                    ),
+                                                )}
+                                            </ul>
+                                        </div>
+                                    )}
 
+                                {activityTab === 'related' &&
+                                    props.related_work_orders &&
+                                    props.related_work_orders.length > 0 && (
+                                        <div className="space-y-2.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
+                                                    <ClipboardCheck
+                                                        className="size-3.5 text-brand"
+                                                        aria-hidden="true"
+                                                    />
+                                                    WO Terkait (Multi-Unit Split)
+                                                </p>
+                                                <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-[10.5px] font-semibold text-brand-deep dark:text-brand-strong">
+                                                    {
+                                                        props
+                                                            .related_work_orders
+                                                            .length
+                                                    }{' '}
+                                                    unit terkait
+                                                </span>
+                                            </div>
+                                            <ul className="space-y-1.5">
+                                                {props.related_work_orders.map(
+                                                    (rel) => (
+                                                        <li key={rel.id}>
+                                                            <Link
+                                                                href={showWorkOrder(
+                                                                    {
+                                                                        tenant,
+                                                                        workOrder:
+                                                                            rel.id,
+                                                                    },
+                                                                )}
+                                                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-raised/50 px-3 py-2 text-xs transition-colors hover:border-brand/40 hover:bg-surface-raised"
+                                                            >
+                                                                <div className="min-w-0 space-y-0.5">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <span className="font-mono font-semibold text-brand-deep dark:text-brand-strong">
+                                                                            {
+                                                                                rel.nomor_wo
+                                                                            }
+                                                                        </span>
+                                                                        {rel.is_parent && (
+                                                                            <span className="rounded bg-surface-sunken px-1.5 py-0.5 text-[10px] font-semibold text-ink-muted">
+                                                                                WO
+                                                                                Utama
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
+                                                                    <p className="truncate text-ink-muted">
+                                                                        {rel.is_cross_branch &&
+                                                                        rel.target_tenant_name
+                                                                            ? `${rel.target_tenant_name} · `
+                                                                            : ''}
+                                                                        {rel.target_unit_label ??
+                                                                            '—'}
+                                                                    </p>
+                                                                </div>
+                                                                <StatusBadge
+                                                                    status={
+                                                                        rel.status
+                                                                    }
+                                                                    compact
+                                                                />
+                                                            </Link>
+                                                        </li>
+                                                    ),
+                                                )}
+                                            </ul>
+                                        </div>
+                                    )}
+                            </div>
+                        </section>
                     </div>
 
-                    {/* RIGHT STICKY RAIL (4/12): Role-based Action Slot + Structured Properties Inspector — first on mobile */}
-                    <aside className="order-first min-w-0 space-y-4 lg:sticky lg:top-6 lg:order-last lg:col-span-4">
-                        {props.is_assignee && (
-                            <MyExecutionPanel
-                                workOrderId={workOrder.id}
-                                workOrderStatus={workOrder.status}
-                                progressPercent={execSummary.progress_percent}
-                                myTimeLog={props.my_time_log}
-                                canAccept={props.can_accept_time}
-                                canStart={props.can_start_time}
-                                canPause={props.can_pause_time}
-                                canResume={props.can_resume_time}
-                                canLogWork={Boolean(props.can_log_work)}
-                                canPlaceHold={Boolean(props.can_place_hold)}
-                                canSubmitFinal={canSubmitFinal}
-                                deadlineDate={workOrder.deadline_date}
-                                onOpenShiftDone={() =>
-                                    setShiftDialog({
-                                        open: true,
-                                        mode: 'shift_done',
-                                    })
-                                }
-                                onOpenQuickLog={() =>
-                                    setShiftDialog({
-                                        open: true,
-                                        mode: 'progress_update',
-                                    })
-                                }
-                                onOpenPlaceHold={() => setHoldDialogOpen(true)}
-                                onOpenSubmitFinal={() =>
-                                    setSubmitDialogOpen(true)
-                                }
-                            />
-                        )}
-
-                        {hasUnitExecutionControls && (
-                            <UnitExecutionControlPanel
-                                canManageTeam={canShowManageTeamInInspector}
-                                canLogWork={Boolean(props.can_log_work)}
-                                canPlaceHold={Boolean(props.can_place_hold)}
-                                canSubmitFinal={canSubmitFinal}
-                                canRequestExtend={Boolean(canRequestExtend)}
-                                onOpenManageTeam={() => {
-                                    setTeamDialogMode('manage');
-                                    setManageTeamOpen(true);
-                                }}
-                                onOpenQuickLog={() =>
-                                    setShiftDialog({
-                                        open: true,
-                                        mode: 'progress_update',
-                                    })
-                                }
-                                onOpenPlaceHold={() => setHoldDialogOpen(true)}
-                                onOpenSubmitFinal={() =>
-                                    setSubmitDialogOpen(true)
-                                }
-                                onOpenExtendRequest={() =>
-                                    setExtendDialogOpen(true)
-                                }
-                            />
-                        )}
-
-                        {poolActionMode !== null && (
-                            <OpenPoolClaimPanel
-                                workOrderId={workOrder.id}
-                                mode={poolActionMode}
-                                targetPositionName={props.target_position_name}
-                                matchesPosition={props.pool_matches_position}
-                                activeAssignees={assignees}
-                                handoverFromName={
-                                    props.shift_handover?.from_employee_name
-                                }
-                                handoverNextShift={
-                                    props.shift_handover?.next_shift_label
-                                }
-                                handoverNotes={props.shift_handover?.notes}
-                            />
-                        )}
-
-                        {props.can_decide_request && (
-                            <WoOriginApprovalPanel
-                                workOrder={workOrder}
-                                targetBranches={props.targetBranches ?? []}
-                                duplicateCandidates={props.duplicate_candidates}
-                            />
-                        )}
-
-                        {props.can_edit_request && (
-                            <ReviseRequestPanel
-                                workOrder={workOrder}
-                                departments={props.departments}
-                                targetBranches={props.targetBranches ?? []}
-                                workTypes={props.workTypes ?? []}
-                                canResubmit={props.can_resubmit_request}
-                            />
-                        )}
-
-                        {showUnifiedTargetPanel && (
-                            <WoTargetDecisionPanel
-                                workOrder={workOrder}
-                                employees={employees}
-                                leaderCandidates={props.leader_candidates ?? []}
-                                targetPositions={props.target_positions ?? []}
-                                defaultDispatchMode={
-                                    props.target_default_dispatch_mode ??
-                                    'specific'
-                                }
-                                currentPicLeaderId={
-                                    workOrder.pic_leader_employee_id ?? null
-                                }
-                                isAccident={isAccident}
-                                canAssign={canAssign}
-                                canReview={canReview}
-                                targetBranches={props.targetBranches ?? []}
-                                rerouteState={props.reroute_state}
-                                duplicateCandidates={props.duplicate_candidates}
-                            />
-                        )}
-
-                        {canVerify && verifyable && (
-                            <VerifyPanel workOrderId={workOrder.id} />
-                        )}
-
-                        {pendingExtend && (canExtend || canExtendApprove) && (
-                            <ExtendStatusPanel
-                                workOrderId={workOrder.id}
-                                pendingRequest={pendingExtend}
-                                canDecide={canExtendApprove && canDecideExtend}
-                            />
-                        )}
-
-                        {canRequestExtend && !hasUnitExecutionControls && (
-                            <ExtendRequestTriggerCard
-                                onOpen={() => setExtendDialogOpen(true)}
-                            />
-                        )}
-
-                        {props.planning !== null &&
-                            (props.can_update_planning ||
-                                props.can_decide_schedule) && (
-                                <PlanningPanel
-                                    planning={props.planning}
-                                    workOrderId={workOrder.id}
-                                    canUpdate={props.can_update_planning}
-                                    canDecide={props.can_decide_schedule}
-                                />
-                            )}
-
-                        {!hasPrimaryAction && (
-                            <StatusCalloutCard
-                                workOrder={workOrder}
-                                assignees={assignees}
-                            />
-                        )}
-
-                        {/* CMMS Structured Properties Inspector (Always visible) */}
+                    {/* RIGHT STICKY RAIL (4/12): Pure Compact Properties Inspector */}
+                    <aside className="min-w-0 lg:sticky lg:top-4 lg:col-span-4">
                         <WoPropertiesInspector
                             workOrder={workOrder}
                             requesterDepartmentName={
@@ -1891,17 +2095,6 @@ export default function ShowWorkOrder(props: PageProps) {
                                 setManageTeamOpen(true);
                             }}
                         />
-
-                        {hasSecondaryAction && (
-                            <div className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
-                                <p className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
-                                    Tindakan Lainnya
-                                </p>
-                                {props.can_cancel_request && (
-                                    <CancelRequestPanel workOrder={workOrder} />
-                                )}
-                            </div>
-                        )}
                     </aside>
                 </div>
             </div>
@@ -1963,6 +2156,14 @@ export default function ShowWorkOrder(props: PageProps) {
                 />
             )}
 
+            {props.can_cancel_request && (
+                <CancelRequestDialog
+                    open={cancelDialogOpen}
+                    onOpenChange={setCancelDialogOpen}
+                    workOrder={workOrder}
+                />
+            )}
+
             {/* Image Lightbox Modal */}
             <Dialog
                 open={lightbox !== null}
@@ -2012,7 +2213,8 @@ export default function ShowWorkOrder(props: PageProps) {
 }
 
 /**
- * FR-2.4: Work Planning — detail jadwal & status extend jadwal.
+ * FR-2.4: Contextual Action Ribbon Work Planning — ringkasan jadwal 1-baris,
+ * form edit jadwal di Slide-Over Sheet, dan keputusan extend jadwal via dialog.
  */
 function PlanningPanel({
     planning,
@@ -2025,6 +2227,9 @@ function PlanningPanel({
     canDecide: boolean;
 }) {
     const tenant = useRequiredTenant('work-planning.update');
+    const [sheetOpen, setSheetOpen] = useState(false);
+    const [approveOpen, setApproveOpen] = useState(false);
+    const [rejectOpen, setRejectOpen] = useState(false);
 
     const updateForm = useForm<{
         tgl_jadwal: string;
@@ -2048,170 +2253,307 @@ function PlanningPanel({
     const rejectForm = useForm<{ catatan: string }>({
         catatan: '',
     });
-    const [approveOpen, setApproveOpen] = React.useState(false);
+
+    const summaryParts = [
+        planning.tgl_jadwal ? formatDate(planning.tgl_jadwal) : null,
+        planning.jam_mulai && planning.jam_selesai
+            ? `${planning.jam_mulai}–${planning.jam_selesai}`
+            : null,
+        planning.lama_pekerjaan_hari
+            ? `${planning.lama_pekerjaan_hari} hari`
+            : null,
+        planning.budget !== null ? formatCurrency(planning.budget) : null,
+    ].filter(Boolean);
 
     return (
-        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-                <CalendarRange aria-hidden="true" className="size-4 text-info" />
-                <h2 className="text-sm font-semibold text-ink">Detail Jadwal</h2>
-            </div>
-
-            {planning.pending && canDecide && (
-                <p className="rounded-md border border-amber-200 bg-warning-subtle px-2.5 py-1.5 text-xs font-medium text-warning-ink">
-                    Ada pengajuan extend jadwal menunggu keputusan DGM/GM.
-                </p>
-            )}
-
-            <form
-                className="space-y-3"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    if (canUpdate) {
-                        updateForm.patch(
-                            updatePlanningDetails({
-                                tenant,
-                                workPlanning: planning.id,
-                            }).url,
-                            { preserveScroll: true },
-                        );
-                    }
-                }}
+        <>
+            <section
+                aria-label="Jadwal Terencana"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-info/30 bg-card px-4 py-2.5 shadow-card"
             >
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                        <Label htmlFor="tgl_jadwal" className="text-xs">
-                            Tanggal Jadwal
-                        </Label>
-                        <DatePicker
-                            id="tgl_jadwal"
-                            value={updateForm.data.tgl_jadwal}
-                            onChange={(nextDate) =>
-                                updateForm.setData('tgl_jadwal', nextDate)
-                            }
-                            clearable
-                            disabled={!canUpdate}
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="jenis_pekerjaan" className="text-xs">
-                            Jenis Pekerjaan
-                        </Label>
-                        <Input
-                            id="jenis_pekerjaan"
-                            value={updateForm.data.jenis_pekerjaan}
-                            onChange={(event) =>
-                                updateForm.setData(
-                                    'jenis_pekerjaan',
-                                    event.target.value,
-                                )
-                            }
-                            disabled={!canUpdate}
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="jam_mulai" className="text-xs">
-                            Jam Mulai
-                        </Label>
-                        <Input
-                            id="jam_mulai"
-                            type="time"
-                            value={updateForm.data.jam_mulai}
-                            onChange={(event) =>
-                                updateForm.setData(
-                                    'jam_mulai',
-                                    event.target.value,
-                                )
-                            }
-                            disabled={!canUpdate}
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="jam_selesai" className="text-xs">
-                            Jam Selesai
-                        </Label>
-                        <Input
-                            id="jam_selesai"
-                            type="time"
-                            value={updateForm.data.jam_selesai}
-                            onChange={(event) =>
-                                updateForm.setData(
-                                    'jam_selesai',
-                                    event.target.value,
-                                )
-                            }
-                            disabled={!canUpdate}
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="lama_pekerjaan_hari" className="text-xs">
-                            Lama (hari)
-                        </Label>
-                        <Input
-                            id="lama_pekerjaan_hari"
-                            type="number"
-                            min={1}
-                            value={updateForm.data.lama_pekerjaan_hari}
-                            onChange={(event) =>
-                                updateForm.setData(
-                                    'lama_pekerjaan_hari',
-                                    parseInt(event.target.value) || 1,
-                                )
-                            }
-                            disabled={!canUpdate}
-                        />
-                    </div>
-                    <div className="space-y-1">
-                        <Label htmlFor="budget" className="text-xs">
-                            Anggaran
-                        </Label>
-                        <Input
-                            id="budget"
-                            type="number"
-                            min={0}
-                            step={1000}
-                            value={updateForm.data.budget}
-                            onChange={(event) =>
-                                updateForm.setData(
-                                    'budget',
-                                    parseInt(event.target.value) || 0,
-                                )
-                            }
-                            disabled={!canUpdate}
-                        />
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                        <Label htmlFor="catatan" className="text-xs">
-                            Catatan (opsional)
-                        </Label>
-                        <Textarea
-                            id="catatan"
-                            rows={2}
-                            value={updateForm.data.catatan}
-                            onChange={(event) =>
-                                updateForm.setData('catatan', event.target.value)
-                            }
-                            disabled={!canUpdate}
-                        />
+                <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-info-subtle text-info">
+                        <CalendarRange aria-hidden="true" className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-[13px] font-semibold text-ink">
+                                Jadwal Terencana
+                            </h2>
+                            {planning.pending && (
+                                <span className="rounded-sm border border-warning/35 bg-warning-subtle px-1.5 py-0.5 text-[10.5px] font-semibold text-warning-ink">
+                                    Extend Jadwal Menunggu
+                                </span>
+                            )}
+                        </div>
+                        <p className="truncate text-xs text-ink-muted tabular-nums">
+                            {summaryParts.length > 0
+                                ? summaryParts.join(' · ')
+                                : 'Rincian tanggal dan anggaran jadwal kerja belum lengkap.'}
+                        </p>
                     </div>
                 </div>
 
-                {canUpdate && (
-                    <Button
-                        type="submit"
-                        className="w-full"
-                        disabled={updateForm.processing}
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    {planning.pending && canDecide && (
+                        <>
+                            <Button
+                                type="button"
+                                size="sm"
+                                className="h-8 text-xs"
+                                disabled={
+                                    approveForm.processing ||
+                                    rejectForm.processing
+                                }
+                                onClick={() => setApproveOpen(true)}
+                            >
+                                Setujui Extend
+                            </Button>
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                className="h-8 border-danger/35 text-xs text-danger hover:bg-danger-subtle"
+                                disabled={
+                                    approveForm.processing ||
+                                    rejectForm.processing
+                                }
+                                onClick={() => setRejectOpen(true)}
+                            >
+                                Tolak Extend
+                            </Button>
+                        </>
+                    )}
+                    {canUpdate && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant={
+                                planning.pending && canDecide
+                                    ? 'outline'
+                                    : 'default'
+                            }
+                            className="h-8 text-xs"
+                            onClick={() => setSheetOpen(true)}
+                        >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                            Ubah Jadwal
+                        </Button>
+                    )}
+                </div>
+            </section>
+
+            {canUpdate && (
+                <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+                    <SheetContent
+                        side="right"
+                        className="w-full gap-0 p-0 sm:max-w-lg"
                     >
-                        {updateForm.processing
-                            ? 'Menyimpan…'
-                            : 'Simpan Perubahan Jadwal'}
-                    </Button>
-                )}
-            </form>
+                        <SheetHeader className="border-b border-border px-5 py-4 pr-11">
+                            <SheetTitle className="flex items-center gap-2 text-sm">
+                                <CalendarRange
+                                    className="size-4 text-info"
+                                    aria-hidden="true"
+                                />
+                                Detail Jadwal Terencana
+                            </SheetTitle>
+                            <SheetDescription className="text-xs">
+                                Perbarui tanggal, jam kerja, durasi, atau
+                                estimasi anggaran untuk WO terjadwal ini.
+                            </SheetDescription>
+                        </SheetHeader>
+
+                        <form
+                            className="flex flex-1 flex-col overflow-hidden"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                updateForm.patch(
+                                    updatePlanningDetails({
+                                        tenant,
+                                        workPlanning: planning.id,
+                                    }).url,
+                                    {
+                                        preserveScroll: true,
+                                        onSuccess: () => setSheetOpen(false),
+                                    },
+                                );
+                            }}
+                        >
+                            <div className="flex-1 overflow-y-auto px-5 py-4">
+                                <div className="grid gap-3.5 sm:grid-cols-2">
+                                    <div className="space-y-1">
+                                        <Label
+                                            htmlFor="tgl_jadwal"
+                                            className="text-xs"
+                                        >
+                                            Tanggal Jadwal
+                                        </Label>
+                                        <DatePicker
+                                            id="tgl_jadwal"
+                                            value={updateForm.data.tgl_jadwal}
+                                            onChange={(nextDate) =>
+                                                updateForm.setData(
+                                                    'tgl_jadwal',
+                                                    nextDate,
+                                                )
+                                            }
+                                            clearable
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label
+                                            htmlFor="jenis_pekerjaan"
+                                            className="text-xs"
+                                        >
+                                            Jenis Pekerjaan
+                                        </Label>
+                                        <Input
+                                            id="jenis_pekerjaan"
+                                            value={
+                                                updateForm.data.jenis_pekerjaan
+                                            }
+                                            onChange={(event) =>
+                                                updateForm.setData(
+                                                    'jenis_pekerjaan',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label
+                                            htmlFor="jam_mulai"
+                                            className="text-xs"
+                                        >
+                                            Jam Mulai
+                                        </Label>
+                                        <Input
+                                            id="jam_mulai"
+                                            type="time"
+                                            value={updateForm.data.jam_mulai}
+                                            onChange={(event) =>
+                                                updateForm.setData(
+                                                    'jam_mulai',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label
+                                            htmlFor="jam_selesai"
+                                            className="text-xs"
+                                        >
+                                            Jam Selesai
+                                        </Label>
+                                        <Input
+                                            id="jam_selesai"
+                                            type="time"
+                                            value={updateForm.data.jam_selesai}
+                                            onChange={(event) =>
+                                                updateForm.setData(
+                                                    'jam_selesai',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label
+                                            htmlFor="lama_pekerjaan_hari"
+                                            className="text-xs"
+                                        >
+                                            Lama (hari)
+                                        </Label>
+                                        <Input
+                                            id="lama_pekerjaan_hari"
+                                            type="number"
+                                            min={1}
+                                            value={
+                                                updateForm.data
+                                                    .lama_pekerjaan_hari
+                                            }
+                                            onChange={(event) =>
+                                                updateForm.setData(
+                                                    'lama_pekerjaan_hari',
+                                                    parseInt(
+                                                        event.target.value,
+                                                    ) || 1,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <div className="space-y-1">
+                                        <Label
+                                            htmlFor="budget"
+                                            className="text-xs"
+                                        >
+                                            Anggaran
+                                        </Label>
+                                        <Input
+                                            id="budget"
+                                            type="number"
+                                            min={0}
+                                            step={1000}
+                                            value={updateForm.data.budget}
+                                            onChange={(event) =>
+                                                updateForm.setData(
+                                                    'budget',
+                                                    parseInt(
+                                                        event.target.value,
+                                                    ) || 0,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                    <div className="space-y-1 sm:col-span-2">
+                                        <Label
+                                            htmlFor="catatan"
+                                            className="text-xs"
+                                        >
+                                            Catatan (opsional)
+                                        </Label>
+                                        <Textarea
+                                            id="catatan"
+                                            rows={3}
+                                            value={updateForm.data.catatan}
+                                            onChange={(event) =>
+                                                updateForm.setData(
+                                                    'catatan',
+                                                    event.target.value,
+                                                )
+                                            }
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="flex justify-end gap-2 border-t border-border bg-surface-raised/40 px-5 py-3">
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => setSheetOpen(false)}
+                                >
+                                    Batal
+                                </Button>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    disabled={updateForm.processing}
+                                >
+                                    {updateForm.processing
+                                        ? 'Menyimpan…'
+                                        : 'Simpan Perubahan Jadwal'}
+                                </Button>
+                            </div>
+                        </form>
+                    </SheetContent>
+                </Sheet>
+            )}
 
             {planning.pending && canDecide && (
                 <>
-                    <Separator />
                     <ConfirmDialog
                         title="Setujui Extend Jadwal?"
                         description="Jadwal WO akan bergeser ke tanggal yang diajukan."
@@ -2229,73 +2571,90 @@ function PlanningPanel({
                             )
                         }
                         processing={approveForm.processing}
-                    >
-                        Setujui Extend Jadwal
-                    </ConfirmDialog>
+                    />
 
-                    <Separator />
-
-                    <form
-                        className="space-y-2.5"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            rejectForm.post(
-                                rejectScheduleExtend({
-                                    tenant,
-                                    workPlanning: planning.id,
-                                }).url,
-                                {
-                                    preserveScroll: true,
-                                    onSuccess: () => rejectForm.reset(),
-                                },
-                            );
-                        }}
-                    >
-                        <div className="space-y-1">
-                            <Label
-                                htmlFor="schedule_reject_catatan"
-                                className="text-xs"
+                    <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+                        <DialogContent className="sm:max-w-md">
+                            <DialogHeader>
+                                <DialogTitle>Tolak Extend Jadwal</DialogTitle>
+                                <DialogDescription>
+                                    Berikan alasan penolakan pergeseran jadwal.
+                                </DialogDescription>
+                            </DialogHeader>
+                            <form
+                                className="space-y-4"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    rejectForm.post(
+                                        rejectScheduleExtend({
+                                            tenant,
+                                            workPlanning: planning.id,
+                                        }).url,
+                                        {
+                                            preserveScroll: true,
+                                            onSuccess: () => {
+                                                rejectForm.reset();
+                                                setRejectOpen(false);
+                                            },
+                                        },
+                                    );
+                                }}
                             >
-                                Alasan Penolakan (wajib)
-                            </Label>
-                            <Textarea
-                                id="schedule_reject_catatan"
-                                rows={2}
-                                value={rejectForm.data.catatan}
-                                onChange={(event) =>
-                                    rejectForm.setData(
-                                        'catatan',
-                                        event.target.value,
-                                    )
-                                }
-                                aria-invalid={Boolean(
-                                    rejectForm.errors.catatan,
-                                )}
-                            />
-                            {rejectForm.errors.catatan && (
-                                <p className="text-xs text-danger">
-                                    {rejectForm.errors.catatan}
-                                </p>
-                            )}
-                        </div>
-                        <Button
-                            type="submit"
-                            variant="outline"
-                            className="w-full"
-                            disabled={rejectForm.processing}
-                        >
-                            Tolak Extend Jadwal
-                        </Button>
-                    </form>
+                                <div className="space-y-1.5">
+                                    <Label
+                                        htmlFor="schedule_reject_catatan"
+                                        className="text-xs"
+                                    >
+                                        Alasan Penolakan (wajib)
+                                    </Label>
+                                    <Textarea
+                                        id="schedule_reject_catatan"
+                                        rows={3}
+                                        required
+                                        value={rejectForm.data.catatan}
+                                        onChange={(event) =>
+                                            rejectForm.setData(
+                                                'catatan',
+                                                event.target.value,
+                                            )
+                                        }
+                                        aria-invalid={Boolean(
+                                            rejectForm.errors.catatan,
+                                        )}
+                                    />
+                                    {rejectForm.errors.catatan && (
+                                        <p className="text-xs text-danger">
+                                            {rejectForm.errors.catatan}
+                                        </p>
+                                    )}
+                                </div>
+                                <DialogFooter>
+                                    <Button
+                                        type="button"
+                                        variant="secondary"
+                                        onClick={() => setRejectOpen(false)}
+                                    >
+                                        Batal
+                                    </Button>
+                                    <Button
+                                        type="submit"
+                                        variant="destructive"
+                                        disabled={rejectForm.processing}
+                                    >
+                                        Tolak Extend Jadwal
+                                    </Button>
+                                </DialogFooter>
+                            </form>
+                        </DialogContent>
+                    </Dialog>
                 </>
             )}
-        </section>
+        </>
     );
 }
 
-
 /**
- * R12: revisi permintaan yang ditolak — hanya pemohon.
+ * R12: Contextual Action Ribbon revisi permintaan yang ditolak — form 9 field di Slide-Over Sheet.
  */
 function ReviseRequestPanel({
     workOrder,
@@ -2310,6 +2669,7 @@ function ReviseRequestPanel({
     canResubmit: boolean;
 }) {
     const tenant = useRequiredTenant('work-orders.request.update');
+    const [sheetOpen, setSheetOpen] = useState(false);
     const [specifyPersonnel, setSpecifyPersonnel] = useState(
         workOrder.personnel_count !== null &&
             workOrder.personnel_count !== undefined,
@@ -2343,182 +2703,42 @@ function ReviseRequestPanel({
     });
 
     return (
-        <section className="space-y-3.5 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
-            <div className="flex items-center gap-2 border-b border-border pb-3">
-                <History aria-hidden="true" className="size-4 text-warning" />
-                <div>
-                    <h2 className="text-sm font-semibold text-ink">
-                        Perbaiki Permintaan
-                    </h2>
-                    <p className="text-[11px] text-ink-muted">
-                        Simpan revisi lalu ajukan ulang ke atasan/HOD pengaju.
-                    </p>
-                </div>
-            </div>
-
-            <form
-                className="space-y-3"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    form.patch(
-                        updateRequestAction({ tenant, workOrder: workOrder.id })
-                            .url,
-                        { preserveScroll: true },
-                    );
-                }}
+        <>
+            <section
+                aria-label="Perbaiki Permintaan"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-subtle/30 px-4 py-2.5 shadow-card"
             >
-                <div className="space-y-1">
-                    <Label htmlFor="request-title" className="text-xs">
-                        Judul
-                    </Label>
-                    <Input
-                        id="request-title"
-                        required
-                        value={form.data.title}
-                        onChange={(event) =>
-                            form.setData('title', event.target.value)
-                        }
-                        aria-invalid={Boolean(form.errors.title)}
-                    />
-                    {form.errors.title && (
-                        <p className="text-xs text-danger">
-                            {form.errors.title}
+                <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning-ink">
+                        <History aria-hidden="true" className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                        <h2 className="text-[13px] font-semibold text-ink">
+                            Perbaiki &amp; Ajukan Ulang Permintaan
+                        </h2>
+                        <p className="truncate text-xs text-ink-muted">
+                            Simpan revisi detail permintaan lalu ajukan ulang ke
+                            atasan/HOD pengaju.
                         </p>
-                    )}
-                </div>
-
-                {targetBranches.length > 0 && (
-                    <WorkOrderTargetPicker
-                        branches={targetBranches}
-                        targetTenantId={form.data.target_tenant_id}
-                        targetDepartmentId={form.data.target_department_id}
-                        targetDivisionId={form.data.target_division_id}
-                        onChange={(next) =>
-                            form.setData((prev) => ({ ...prev, ...next }))
-                        }
-                        errors={{
-                            target_tenant_id: form.errors.target_tenant_id,
-                            target_department_id:
-                                form.errors.target_department_id,
-                            target_division_id: form.errors.target_division_id,
-                        }}
-                        idPrefix="request-target"
-                        compact
-                    />
-                )}
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1">
-                        <Label htmlFor="request-location" className="text-xs">
-                            Lokasi (opsional)
-                        </Label>
-                        <Input
-                            id="request-location"
-                            value={form.data.location}
-                            onChange={(event) =>
-                                form.setData('location', event.target.value)
-                            }
-                            aria-invalid={Boolean(form.errors.location)}
-                        />
-                        {form.errors.location && (
-                            <p className="text-xs text-danger">
-                                {form.errors.location}
-                            </p>
-                        )}
                     </div>
-
-                    <WorkTypeSelector
-                        workTypes={workTypes}
-                        workTypeId={form.data.work_type_id}
-                        customText={form.data.damage_type}
-                        onChange={(next) =>
-                            form.setData((prev) => ({
-                                ...prev,
-                                work_type_id: next.work_type_id,
-                                damage_type: next.damage_type,
-                            }))
-                        }
-                        errorWorkTypeId={form.errors.work_type_id}
-                        errorCustomText={form.errors.damage_type}
-                        idPrefix="request-work-type"
-                        compact
-                    />
                 </div>
 
-                <div className="space-y-1">
-                    <Label htmlFor="request-category" className="text-xs">
-                        Tipe Prioritas
-                    </Label>
-                    <select
-                        id="request-category"
-                        className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs"
-                        value={form.data.category}
-                        onChange={(event) =>
-                            form.setData(
-                                'category',
-                                event.target
-                                    .value as PageProps['workOrder']['category'],
-                            )
-                        }
-                    >
-                        <option value="normal">Normal (6 HK)</option>
-                        <option value="accident">
-                            Urgent · Kecelakaan (3 HK)
-                        </option>
-                        <option value="owner">Urgent · Owner (3 HK)</option>
-                    </select>
-                </div>
-
-                <div className="space-y-1">
-                    <Label htmlFor="request-description" className="text-xs">
-                        Keterangan
-                    </Label>
-                    <Textarea
-                        id="request-description"
-                        rows={3}
-                        required
-                        value={form.data.description}
-                        onChange={(event) =>
-                            form.setData('description', event.target.value)
-                        }
-                        aria-invalid={Boolean(form.errors.description)}
-                    />
-                    {form.errors.description && (
-                        <p className="text-xs text-danger">
-                            {form.errors.description}
-                        </p>
-                    )}
-                </div>
-
-                <PersonnelRequirementField
-                    enabled={specifyPersonnel}
-                    count={personnelDraft}
-                    onToggle={(checked) => {
-                        setSpecifyPersonnel(checked);
-                        form.setData(
-                            'personnel_count',
-                            checked ? personnelDraft : null,
-                        );
-                    }}
-                    onChangeCount={(nextCount) => {
-                        setPersonnelDraft(nextCount);
-                        form.setData('personnel_count', nextCount);
-                    }}
-                    error={form.errors.personnel_count}
-                    idPrefix="request-personnel"
-                />
-
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <Button
-                        type="submit"
-                        variant="secondary"
-                        disabled={form.processing}
+                        type="button"
+                        size="sm"
+                        variant={canResubmit ? 'outline' : 'default'}
+                        className="h-8 bg-card text-xs"
+                        onClick={() => setSheetOpen(true)}
                     >
-                        Simpan Revisi
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                        Perbaiki Detail
                     </Button>
                     {canResubmit && (
                         <Button
                             type="button"
+                            size="sm"
+                            className="h-8 text-xs"
                             onClick={() =>
                                 router.post(
                                     resubmitRequestAction({
@@ -2530,110 +2750,334 @@ function ReviseRequestPanel({
                                 )
                             }
                         >
+                            <Send className="size-3.5" aria-hidden="true" />
                             Ajukan Ulang
                         </Button>
                     )}
                 </div>
-            </form>
-        </section>
-    );
-}
+            </section>
 
-/**
- * R12: pembatalan oleh pemohon/approver department pengaju sebelum WO dirilis.
- */
-function CancelRequestPanel({ workOrder }: { workOrder: PageProps['workOrder'] }) {
-    const tenant = useRequiredTenant('work-orders.request.cancel');
-    const [open, setOpen] = useState(false);
-    const form = useForm<{ reason: string }>({ reason: '' });
+            <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+                <SheetContent
+                    side="right"
+                    className="w-full gap-0 p-0 sm:max-w-xl"
+                >
+                    <SheetHeader className="border-b border-border px-5 py-4 pr-11">
+                        <SheetTitle className="flex items-center gap-2 text-sm">
+                            <History
+                                aria-hidden="true"
+                                className="size-4 text-warning"
+                            />
+                            Perbaiki Permintaan
+                        </SheetTitle>
+                        <SheetDescription className="text-xs">
+                            Simpan revisi lalu klik Ajukan Ulang untuk mengirim
+                            kembali ke atasan/HOD pengaju.
+                        </SheetDescription>
+                    </SheetHeader>
 
-    return (
-        <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-                <p className="text-xs font-medium text-ink">
-                    Batalkan Permintaan
-                </p>
-                <p className="text-[11px] text-ink-muted">
-                    Menghentikan WO permanen sebelum dirilis ke tujuan.
-                </p>
-            </div>
-
-            <Button
-                variant="outline"
-                size="sm"
-                className="shrink-0 border-danger/30 text-danger hover:bg-danger-subtle"
-                onClick={() => setOpen(true)}
-            >
-                <Ban className="size-3.5" aria-hidden="true" />
-                Batalkan
-            </Button>
-
-            <Dialog open={open} onOpenChange={setOpen}>
-                <DialogContent className="sm:max-w-md">
-                    <DialogHeader>
-                        <DialogTitle>Batalkan permintaan?</DialogTitle>
-                        <DialogDescription>
-                            {workOrder.nomor_wo} akan berstatus Dibatalkan dan
-                            tidak dapat diajukan ulang.
-                        </DialogDescription>
-                    </DialogHeader>
                     <form
-                        className="space-y-4"
+                        className="flex flex-1 flex-col overflow-hidden"
                         onSubmit={(event) => {
                             event.preventDefault();
-                            form.post(
-                                cancelRequestAction({
+                            form.patch(
+                                updateRequestAction({
                                     tenant,
                                     workOrder: workOrder.id,
                                 }).url,
                                 {
                                     preserveScroll: true,
-                                    onSuccess: () => {
-                                        form.reset();
-                                        setOpen(false);
-                                    },
+                                    onSuccess: () => setSheetOpen(false),
                                 },
                             );
                         }}
                     >
-                        <div className="space-y-1.5">
-                            <Label htmlFor="cancel-reason">
-                                Alasan (opsional, tercatat di histori)
-                            </Label>
-                            <Textarea
-                                id="cancel-reason"
-                                rows={2}
-                                value={form.data.reason}
-                                onChange={(event) =>
-                                    form.setData('reason', event.target.value)
-                                }
-                            />
-                            {form.errors.reason && (
-                                <p className="text-xs text-danger">
-                                    {form.errors.reason}
-                                </p>
+                        <div className="flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
+                            <div className="space-y-1">
+                                <Label
+                                    htmlFor="request-title"
+                                    className="text-xs"
+                                >
+                                    Judul
+                                </Label>
+                                <Input
+                                    id="request-title"
+                                    required
+                                    value={form.data.title}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'title',
+                                            event.target.value,
+                                        )
+                                    }
+                                    aria-invalid={Boolean(form.errors.title)}
+                                />
+                                {form.errors.title && (
+                                    <p className="text-xs text-danger">
+                                        {form.errors.title}
+                                    </p>
+                                )}
+                            </div>
+
+                            {targetBranches.length > 0 && (
+                                <WorkOrderTargetPicker
+                                    branches={targetBranches}
+                                    targetTenantId={form.data.target_tenant_id}
+                                    targetDepartmentId={
+                                        form.data.target_department_id
+                                    }
+                                    targetDivisionId={
+                                        form.data.target_division_id
+                                    }
+                                    onChange={(next) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            ...next,
+                                        }))
+                                    }
+                                    errors={{
+                                        target_tenant_id:
+                                            form.errors.target_tenant_id,
+                                        target_department_id:
+                                            form.errors.target_department_id,
+                                        target_division_id:
+                                            form.errors.target_division_id,
+                                    }}
+                                    idPrefix="request-target"
+                                    compact
+                                />
                             )}
+
+                            <div className="grid gap-3 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <Label
+                                        htmlFor="request-location"
+                                        className="text-xs"
+                                    >
+                                        Lokasi (opsional)
+                                    </Label>
+                                    <Input
+                                        id="request-location"
+                                        value={form.data.location}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'location',
+                                                event.target.value,
+                                            )
+                                        }
+                                        aria-invalid={Boolean(
+                                            form.errors.location,
+                                        )}
+                                    />
+                                    {form.errors.location && (
+                                        <p className="text-xs text-danger">
+                                            {form.errors.location}
+                                        </p>
+                                    )}
+                                </div>
+
+                                <WorkTypeSelector
+                                    workTypes={workTypes}
+                                    workTypeId={form.data.work_type_id}
+                                    customText={form.data.damage_type}
+                                    onChange={(next) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            work_type_id: next.work_type_id,
+                                            damage_type: next.damage_type,
+                                        }))
+                                    }
+                                    errorWorkTypeId={form.errors.work_type_id}
+                                    errorCustomText={form.errors.damage_type}
+                                    idPrefix="request-work-type"
+                                    compact
+                                />
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label
+                                    htmlFor="request-category"
+                                    className="text-xs"
+                                >
+                                    Tipe Prioritas
+                                </Label>
+                                <select
+                                    id="request-category"
+                                    className="h-9 w-full rounded-lg border border-border bg-card px-2.5 text-xs"
+                                    value={form.data.category}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'category',
+                                            event.target
+                                                .value as PageProps['workOrder']['category'],
+                                        )
+                                    }
+                                >
+                                    <option value="normal">Normal (6 HK)</option>
+                                    <option value="accident">
+                                        Urgent · Kecelakaan (3 HK)
+                                    </option>
+                                    <option value="owner">
+                                        Urgent · Owner (3 HK)
+                                    </option>
+                                </select>
+                            </div>
+
+                            <div className="space-y-1">
+                                <Label
+                                    htmlFor="request-description"
+                                    className="text-xs"
+                                >
+                                    Keterangan
+                                </Label>
+                                <Textarea
+                                    id="request-description"
+                                    rows={3}
+                                    required
+                                    value={form.data.description}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'description',
+                                            event.target.value,
+                                        )
+                                    }
+                                    aria-invalid={Boolean(
+                                        form.errors.description,
+                                    )}
+                                />
+                                {form.errors.description && (
+                                    <p className="text-xs text-danger">
+                                        {form.errors.description}
+                                    </p>
+                                )}
+                            </div>
+
+                            <PersonnelRequirementField
+                                enabled={specifyPersonnel}
+                                count={personnelDraft}
+                                onToggle={(checked) => {
+                                    setSpecifyPersonnel(checked);
+                                    form.setData(
+                                        'personnel_count',
+                                        checked ? personnelDraft : null,
+                                    );
+                                }}
+                                onChangeCount={(nextCount) => {
+                                    setPersonnelDraft(nextCount);
+                                    form.setData('personnel_count', nextCount);
+                                }}
+                                error={form.errors.personnel_count}
+                                idPrefix="request-personnel"
+                            />
                         </div>
-                        <DialogFooter>
+
+                        <div className="flex flex-wrap justify-end gap-2 border-t border-border bg-surface-raised/40 px-5 py-3">
                             <Button
                                 type="button"
                                 variant="secondary"
-                                onClick={() => setOpen(false)}
+                                size="sm"
+                                onClick={() => setSheetOpen(false)}
                             >
-                                Kembali
+                                Batal
                             </Button>
                             <Button
                                 type="submit"
-                                variant="destructive"
+                                size="sm"
                                 disabled={form.processing}
                             >
-                                Batalkan Permintaan
+                                {form.processing
+                                    ? 'Menyimpan…'
+                                    : 'Simpan Revisi'}
                             </Button>
-                        </DialogFooter>
+                        </div>
                     </form>
-                </DialogContent>
-            </Dialog>
-        </div>
+                </SheetContent>
+            </Sheet>
+        </>
+    );
+}
+
+/**
+ * R12: Dialog pembatalan permintaan (dipicu dari menu ⋮ Header).
+ */
+function CancelRequestDialog({
+    open,
+    onOpenChange,
+    workOrder,
+}: {
+    open: boolean;
+    onOpenChange: (next: boolean) => void;
+    workOrder: PageProps['workOrder'];
+}) {
+    const tenant = useRequiredTenant('work-orders.request.cancel');
+    const form = useForm<{ reason: string }>({ reason: '' });
+
+    return (
+        <Dialog open={open} onOpenChange={onOpenChange}>
+            <DialogContent className="sm:max-w-md">
+                <DialogHeader>
+                    <DialogTitle>Batalkan permintaan?</DialogTitle>
+                    <DialogDescription>
+                        {workOrder.nomor_wo} akan berstatus Dibatalkan dan tidak
+                        dapat diajukan ulang.
+                    </DialogDescription>
+                </DialogHeader>
+                <form
+                    className="space-y-4"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        form.post(
+                            cancelRequestAction({
+                                tenant,
+                                workOrder: workOrder.id,
+                            }).url,
+                            {
+                                preserveScroll: true,
+                                onSuccess: () => {
+                                    form.reset();
+                                    onOpenChange(false);
+                                },
+                            },
+                        );
+                    }}
+                >
+                    <div className="space-y-1.5">
+                        <Label htmlFor="cancel-reason">
+                            Alasan (opsional, tercatat di histori)
+                        </Label>
+                        <Textarea
+                            id="cancel-reason"
+                            rows={2}
+                            value={form.data.reason}
+                            onChange={(event) =>
+                                form.setData('reason', event.target.value)
+                            }
+                        />
+                        {form.errors.reason && (
+                            <p className="text-xs text-danger">
+                                {form.errors.reason}
+                            </p>
+                        )}
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => onOpenChange(false)}
+                        >
+                            Kembali
+                        </Button>
+                        <Button
+                            type="submit"
+                            variant="destructive"
+                            disabled={form.processing}
+                        >
+                            Batalkan Permintaan
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
     );
 }
 

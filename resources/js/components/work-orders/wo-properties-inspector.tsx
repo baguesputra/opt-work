@@ -138,64 +138,58 @@ export function WoPropertiesInspector({
             aria-label="Detail dan Properti Tiket"
             className="overflow-hidden rounded-xl border border-border bg-card shadow-card"
         >
-            <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-raised/60 px-4 py-2.5">
+            <div className="flex items-center justify-between gap-2 border-b border-border bg-surface-raised/60 px-3.5 py-2">
                 <h2 className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
                     Detail &amp; Properti Tiket
                 </h2>
-                {workOrder.is_cross_branch &&
-                    workOrder.tenant &&
-                    workOrder.target_tenant && (
-                        <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
-                            {workOrder.tenant.code} →{' '}
-                            {workOrder.target_tenant.code}
-                        </span>
-                    )}
             </div>
 
-            <dl className="divide-y divide-border/60 px-4 text-xs">
-                {/* 1. Unit Tujuan */}
-                <div className="py-2.5">
-                    <dt className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+            <dl className="divide-y divide-border/60 px-3.5 text-xs">
+                {/* 1. Unit Tujuan (full-width) */}
+                <div className="py-2">
+                    <dt className="flex items-center gap-1.5 text-[10.5px] font-medium text-ink-muted">
                         <Building2 className="size-3 text-ink-subtle" aria-hidden="true" />
                         Unit Tujuan
                     </dt>
-                    <dd className="mt-1 font-semibold text-ink">{unitName}</dd>
-                    {unitSub && (
-                        <dd className="mt-0.5 font-mono text-[10px] text-ink-subtle uppercase">
-                            {unitSub}
+                    <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                        <span className="font-semibold text-ink">{unitName}</span>
+                        {unitSub && (
+                            <span className="font-mono text-[10px] text-ink-subtle uppercase">
+                                {unitSub}
+                            </span>
+                        )}
+                    </dd>
+                </div>
+
+                {/* 2. Lokasi / Area & Jenis Pekerjaan (2-col mini-grid) */}
+                <div className="grid grid-cols-2 gap-3 py-2">
+                    <div className="min-w-0">
+                        <dt className="flex items-center gap-1 text-[10.5px] font-medium text-ink-muted">
+                            <MapPin className="size-3 shrink-0 text-ink-subtle" aria-hidden="true" />
+                            <span className="truncate">Lokasi / Area</span>
+                        </dt>
+                        <dd className="mt-0.5 truncate font-medium text-ink" title={workOrder.location?.trim() || undefined}>
+                            {workOrder.location?.trim() || '—'}
                         </dd>
-                    )}
+                    </div>
+                    <div className="min-w-0">
+                        <dt className="flex items-center gap-1 text-[10.5px] font-medium text-ink-muted">
+                            <Wrench className="size-3 shrink-0 text-ink-subtle" aria-hidden="true" />
+                            <span className="truncate">Jenis Pekerjaan</span>
+                        </dt>
+                        <dd className="mt-0.5 truncate font-medium text-ink" title={workTypeLabel}>
+                            {workTypeLabel}
+                        </dd>
+                    </div>
                 </div>
 
-                {/* 2. Lokasi / Area */}
-                <div className="flex items-start justify-between gap-3 py-2.5">
-                    <dt className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-                        <MapPin className="size-3 text-ink-subtle" aria-hidden="true" />
-                        Lokasi / Area
-                    </dt>
-                    <dd className="text-right font-medium text-ink">
-                        {workOrder.location?.trim() || '—'}
-                    </dd>
-                </div>
-
-                {/* 3. Jenis Pekerjaan */}
-                <div className="flex items-start justify-between gap-3 py-2.5">
-                    <dt className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-                        <Wrench className="size-3 text-ink-subtle" aria-hidden="true" />
-                        Jenis Pekerjaan
-                    </dt>
-                    <dd className="text-right font-medium text-ink">
-                        {workTypeLabel}
-                    </dd>
-                </div>
-
-                {/* 4. Pemohon & Waktu Dibuat */}
-                <div className="py-2.5">
-                    <dt className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+                {/* 3. Pemohon & Waktu Dibuat (full-width) */}
+                <div className="py-2">
+                    <dt className="flex items-center gap-1.5 text-[10.5px] font-medium text-ink-muted">
                         <User className="size-3 text-ink-subtle" aria-hidden="true" />
                         Pemohon
                     </dt>
-                    <dd className="mt-1 font-medium text-ink">
+                    <dd className="mt-0.5 font-medium text-ink">
                         {workOrder.requester?.name ?? '—'}
                         {requesterDepartmentName ? (
                             <span className="font-normal text-ink-muted">
@@ -204,147 +198,176 @@ export function WoPropertiesInspector({
                             </span>
                         ) : null}
                     </dd>
-                    <dd className="mt-0.5 text-[11px] text-ink-subtle tabular-nums">
+                    <dd className="mt-0.5 text-[10.5px] text-ink-subtle tabular-nums">
                         Dibuat {formatDateTime(workOrder.created_at)}
                     </dd>
                 </div>
 
-                {/* 5. Target Deadline & SLA */}
-                <div className="py-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                        <dt className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-                            <CalendarClock className="size-3 text-ink-subtle" aria-hidden="true" />
-                            Target Deadline
+                {/* 4. Target Deadline & Personel (2-col mini-grid) */}
+                <div className="grid grid-cols-2 gap-3 py-2">
+                    <div className="min-w-0">
+                        <dt className="flex items-center gap-1 text-[10.5px] font-medium text-ink-muted">
+                            <CalendarClock className="size-3 shrink-0 text-ink-subtle" aria-hidden="true" />
+                            <span className="truncate">Target Deadline</span>
                         </dt>
-                        <dd className="font-semibold text-ink tabular-nums">
+                        <dd className="mt-0.5 font-semibold text-ink tabular-nums">
                             {workOrder.deadline_date
                                 ? formatDate(workOrder.deadline_date)
                                 : 'Belum ditetapkan'}
                         </dd>
-                    </div>
-                    <dd className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                        <DeadlineChip
-                            state={workOrder.deadline_state}
-                            label={workOrder.deadline_label}
-                        />
-                        {workOrder.extend_count > 0 && (
-                            <span className="text-[11px] text-ink-muted tabular-nums">
-                                Diperpanjang {workOrder.extend_count}×
-                            </span>
+                        {(workOrder.extend_count > 0 ||
+                            workOrder.scheduled_date ||
+                            workOrder.assigned_at) && (
+                            <dd className="mt-0.5 space-y-0.5 text-[10.5px] text-ink-subtle tabular-nums">
+                                {workOrder.extend_count > 0 && (
+                                    <p>Extend {workOrder.extend_count}×</p>
+                                )}
+                                {workOrder.scheduled_date && (
+                                    <p>
+                                        Jadwal:{' '}
+                                        <span className="font-medium text-ink-muted">
+                                            {formatDate(workOrder.scheduled_date)}
+                                        </span>
+                                    </p>
+                                )}
+                                {workOrder.assigned_at && (
+                                    <p>
+                                        Ditugaskan:{' '}
+                                        <span className="font-medium text-ink-muted">
+                                            {formatDate(workOrder.assigned_at)}
+                                        </span>
+                                    </p>
+                                )}
+                            </dd>
                         )}
-                    </dd>
-                    {(workOrder.scheduled_date || workOrder.assigned_at) && (
-                        <dd className="mt-1.5 space-y-0.5 text-[11px] text-ink-subtle tabular-nums">
-                            {workOrder.scheduled_date && (
-                                <p>
-                                    Jadwal:{' '}
-                                    <span className="font-medium text-ink-muted">
-                                        {formatDate(workOrder.scheduled_date)}
-                                    </span>
-                                </p>
-                            )}
-                            {workOrder.assigned_at && (
-                                <p>
-                                    Ditugaskan:{' '}
-                                    <span className="font-medium text-ink-muted">
-                                        {formatDate(workOrder.assigned_at)}
-                                    </span>
-                                </p>
-                            )}
-                        </dd>
-                    )}
-                </div>
-
-                {/* 6. Kebutuhan Personel */}
-                <div className="flex items-start justify-between gap-3 py-2.5">
-                    <dt className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-                        <Users className="size-3 text-ink-subtle" aria-hidden="true" />
-                        Personel
-                    </dt>
-                    <dd className="text-right font-medium text-ink tabular-nums">
-                        {workOrder.personnel_count
-                            ? `${workOrder.personnel_count} orang (permintaan)`
-                            : 'Ditentukan penerima WO'}
-                    </dd>
-                </div>
-
-                {/* 7. Mode Eksekusi (jika sudah ditentukan HOD/penerima) */}
-                {(workOrder.hod_action !== null ||
-                    workOrder.dispatch_mode === 'team_pool') && (
-                    <div className="flex items-start justify-between gap-3 py-2.5">
-                        <dt className="text-[11px] font-medium text-ink-muted">
-                            Mode Penugasan
+                    </div>
+                    <div className="min-w-0">
+                        <dt className="flex items-center gap-1 text-[10.5px] font-medium text-ink-muted">
+                            <Users className="size-3 shrink-0 text-ink-subtle" aria-hidden="true" />
+                            <span className="truncate">Personel</span>
                         </dt>
-                        <dd className="flex flex-col items-end gap-1">
-                            {workOrder.dispatch_mode === 'team_pool' && (
-                                <span className="inline-flex items-center gap-1 rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand-deep dark:text-brand-strong">
-                                    <Radio className="size-3" aria-hidden="true" />
-                                    Papan Tim / Shift
-                                </span>
+                        <dd className="mt-0.5 font-medium text-ink tabular-nums">
+                            {workOrder.personnel_count
+                                ? `${workOrder.personnel_count} orang`
+                                : 'Oleh penerima'}
+                        </dd>
+                    </div>
+                </div>
+
+                {/* 5. Mode Penugasan & Leader Pengawas (conditional, 2-col when both present) */}
+                {(() => {
+                    const showMode =
+                        workOrder.hod_action !== null ||
+                        workOrder.dispatch_mode === 'team_pool';
+                    const showLeader =
+                        picLeader !== null ||
+                        (hasLeaders && workOrder.assigned_at !== null);
+
+                    if (!showMode && !showLeader) {
+                        return null;
+                    }
+
+                    return (
+                        <div
+                            className={cn(
+                                'py-2',
+                                showMode && showLeader
+                                    ? 'grid grid-cols-2 gap-3'
+                                    : '',
                             )}
-                            {targetPositionName && (
-                                <span className="text-[10.5px] font-medium text-ink-muted">
-                                    Target: {targetPositionName}
-                                </span>
-                            )}
-                            {workOrder.hod_action !== null && (
-                                <span className="inline-flex items-center gap-1 rounded-sm border border-info/25 bg-info-subtle px-2 py-0.5 text-[11px] font-semibold text-info">
-                                    {workOrder.hod_action === 'schedule' ? (
-                                        <>
-                                            <CalendarRange className="size-3" aria-hidden="true" />
-                                            Dijadwalkan
-                                        </>
-                                    ) : (
-                                        <>
-                                            <Zap className="size-3" aria-hidden="true" />
-                                            Eksekusi Langsung
-                                        </>
+                        >
+                            {showMode && (
+                                <div className="min-w-0">
+                                    <dt className="text-[10.5px] font-medium text-ink-muted">
+                                        Mode Penugasan
+                                    </dt>
+                                    <dd className="mt-1 flex flex-wrap items-center gap-1">
+                                        {workOrder.dispatch_mode ===
+                                            'team_pool' && (
+                                            <span className="inline-flex items-center gap-1 rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10.5px] font-semibold text-brand-deep dark:text-brand-strong">
+                                                <Radio
+                                                    className="size-3 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                                Papan Tim / Shift
+                                            </span>
+                                        )}
+                                        {workOrder.hod_action !== null && (
+                                            <span className="inline-flex items-center gap-1 rounded-sm border border-info/25 bg-info-subtle px-1.5 py-0.5 text-[10.5px] font-semibold text-info">
+                                                {workOrder.hod_action ===
+                                                'schedule' ? (
+                                                    <>
+                                                        <CalendarRange
+                                                            className="size-3 shrink-0"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Dijadwalkan
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <Zap
+                                                            className="size-3 shrink-0"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Eksekusi Langsung
+                                                    </>
+                                                )}
+                                            </span>
+                                        )}
+                                    </dd>
+                                    {targetPositionName && (
+                                        <dd className="mt-0.5 truncate text-[10.5px] font-medium text-ink-muted">
+                                            Target: {targetPositionName}
+                                        </dd>
                                     )}
-                                </span>
+                                </div>
                             )}
-                        </dd>
-                    </div>
-                )}
 
-                {/* 8. Leader Pengawas (jika ditunjuk atau unit ber-Leader) */}
-                {(picLeader !== null ||
-                    (hasLeaders && workOrder.assigned_at !== null)) && (
-                    <div className="py-2.5">
-                        <dt className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
-                            <ShieldCheck
-                                className="size-3 text-ink-subtle"
-                                aria-hidden="true"
-                            />
-                            Leader Pengawas
-                        </dt>
-                        {picLeader ? (
-                            <dd className="mt-1.5 flex items-center gap-2">
-                                <EmployeeAvatar
-                                    src={picLeader.photo_url}
-                                    name={picLeader.nama_employee}
-                                    size="size-5"
-                                    textClass="text-[9px]"
-                                />
-                                <span className="truncate font-semibold text-ink">
-                                    {picLeader.nama_employee}
-                                </span>
-                                <span className="shrink-0 rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
-                                    PIC
-                                </span>
-                            </dd>
-                        ) : (
-                            <dd className="mt-1 text-[11px] font-medium text-ink-muted">
-                                Semua Leader Unit
-                            </dd>
-                        )}
-                    </div>
-                )}
+                            {showLeader && (
+                                <div className="min-w-0">
+                                    <dt className="flex items-center gap-1 text-[10.5px] font-medium text-ink-muted">
+                                        <ShieldCheck
+                                            className="size-3 shrink-0 text-ink-subtle"
+                                            aria-hidden="true"
+                                        />
+                                        <span className="truncate">
+                                            Leader Pengawas
+                                        </span>
+                                    </dt>
+                                    {picLeader ? (
+                                        <dd className="mt-1 flex items-center gap-1.5">
+                                            <EmployeeAvatar
+                                                src={picLeader.photo_url}
+                                                name={picLeader.nama_employee}
+                                                size="size-4"
+                                                textClass="text-[8px]"
+                                            />
+                                            <span
+                                                className="truncate font-semibold text-ink"
+                                                title={picLeader.nama_employee}
+                                            >
+                                                {picLeader.nama_employee}
+                                            </span>
+                                            <span className="shrink-0 rounded border border-brand/25 bg-brand-soft px-1 py-0.5 text-[9.5px] font-semibold leading-none text-brand-deep dark:text-brand-strong">
+                                                PIC
+                                            </span>
+                                        </dd>
+                                    ) : (
+                                        <dd className="mt-1 text-[11px] font-medium text-ink-muted">
+                                            Semua Leader Unit
+                                        </dd>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    );
+                })()}
 
-                {/* 9. Tim Pelaksana + Live Status */}
+                {/* 6. Tim Pelaksana + Live Status */}
                 {showTeamSection && (
-                    <div className="py-2.5">
+                    <div className="py-2">
                         <div className="flex items-center justify-between gap-2">
-                            <dt className="text-[11px] font-medium text-ink-muted">
+                            <dt className="text-[10.5px] font-medium text-ink-muted">
                                 Tim Pelaksana ({assignees.length})
                             </dt>
                             {canManageTeam && onOpenManageTeam && (
@@ -353,7 +376,7 @@ export function WoPropertiesInspector({
                                     variant="ghost"
                                     size="sm"
                                     onClick={onOpenManageTeam}
-                                    className="h-6 px-2 text-[11px] font-semibold text-brand hover:text-brand-hover"
+                                    className="h-6 px-1.5 text-[10.5px] font-semibold text-brand hover:text-brand-hover"
                                 >
                                     <Pencil className="size-3" aria-hidden="true" />
                                     Ubah Tim
@@ -367,7 +390,7 @@ export function WoPropertiesInspector({
                                     : 'Belum ditugaskan'}
                             </dd>
                         ) : (
-                            <dd className="mt-2 space-y-1.5">
+                            <dd className="mt-1.5 max-h-48 space-y-1 overflow-y-auto pr-0.5">
                                 {assignees.map((assignee) => {
                                     const badge = liveStatusBadge(
                                         assignee.live_state,
@@ -375,32 +398,30 @@ export function WoPropertiesInspector({
                                     return (
                                         <div
                                             key={assignee.id}
-                                            className="flex items-center justify-between gap-2 rounded-lg border border-border/80 bg-surface-raised/60 px-2.5 py-1.5"
+                                            className="flex items-center justify-between gap-2 rounded-md border border-border/80 bg-surface-raised/60 px-2 py-1"
                                         >
-                                            <div className="flex min-w-0 items-center gap-2">
+                                            <div className="flex min-w-0 items-center gap-1.5">
                                                 <EmployeeAvatar
                                                     src={assignee.photo_url}
                                                     name={assignee.nama_employee}
-                                                    size="size-6"
+                                                    size="size-5"
                                                     textClass="text-[9px]"
                                                 />
-                                                <div className="min-w-0">
-                                                    <p className="truncate text-[11.5px] font-semibold text-ink">
-                                                        {assignee.nama_employee}
-                                                    </p>
-                                                    {assignee.position_name && (
-                                                        <p className="truncate text-[10px] text-ink-subtle">
-                                                            {
-                                                                assignee.position_name
-                                                            }
-                                                        </p>
-                                                    )}
-                                                </div>
+                                                <span
+                                                    className="truncate text-[11.5px] font-semibold text-ink"
+                                                    title={
+                                                        assignee.position_name
+                                                            ? `${assignee.nama_employee} — ${assignee.position_name}`
+                                                            : assignee.nama_employee
+                                                    }
+                                                >
+                                                    {assignee.nama_employee}
+                                                </span>
                                             </div>
                                             {badge && (
                                                 <span
                                                     className={cn(
-                                                        'shrink-0 rounded-sm border px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap',
+                                                        'shrink-0 rounded-sm border px-1.5 py-0.5 text-[9.5px] font-semibold leading-none whitespace-nowrap',
                                                         badge.cls,
                                                     )}
                                                 >

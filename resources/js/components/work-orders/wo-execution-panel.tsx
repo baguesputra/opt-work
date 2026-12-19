@@ -1,5 +1,6 @@
 import { router, useForm } from '@inertiajs/react';
 import {
+    CalendarClock,
     CheckCircle2,
     ImagePlus,
     MessageSquarePlus,
@@ -279,8 +280,8 @@ export function SubmitResultDialog({
 }
 
 /**
- * Panel eksekusi pelaksana 1-kartu terpadu (2A + 3A):
- * Timer + progress bar + tombol jelas sesuai tahap + trigger modal Serahkan Hasil Final.
+ * Contextual Action Ribbon pelaksana 1-baris terpadu (1A):
+ * Timer + progress mini-bar + tombol aksi lapangan + optional Ajukan Extend + Serahkan Hasil Final.
  */
 export function MyExecutionPanel({
     workOrderId,
@@ -294,11 +295,13 @@ export function MyExecutionPanel({
     canLogWork,
     canPlaceHold,
     canSubmitFinal,
+    canRequestExtend = false,
     deadlineDate,
     onOpenShiftDone,
     onOpenQuickLog,
     onOpenPlaceHold,
     onOpenSubmitFinal,
+    onOpenExtendRequest,
 }: {
     workOrderId: string;
     workOrderStatus: ShowPageProps['workOrder']['status'];
@@ -311,11 +314,13 @@ export function MyExecutionPanel({
     canLogWork: boolean;
     canPlaceHold: boolean;
     canSubmitFinal: boolean;
+    canRequestExtend?: boolean;
     deadlineDate: string | null;
     onOpenShiftDone: () => void;
     onOpenQuickLog: () => void;
     onOpenPlaceHold: () => void;
     onOpenSubmitFinal: () => void;
+    onOpenExtendRequest?: () => void;
 }) {
     const tenant = useRequiredTenant('work-orders.work-time.accept');
     const state = myTimeLog?.state ?? 'not_started';
@@ -341,145 +346,194 @@ export function MyExecutionPanel({
     const isHeld = workOrderStatus === 'on_hold';
     const isRunningOrPaused = state === 'running' || state === 'paused';
 
+    const stateHint = isHeld
+        ? 'Tertunda (Kendala) — gunakan banner kendala untuk melanjutkan.'
+        : state === 'not_started'
+          ? 'Terima penugasan lalu mulai bekerja.'
+          : state === 'paused'
+            ? 'Dijeda — lanjutkan atau klik Selesai Shift.'
+            : state === 'finished'
+              ? 'Timer selesai — menunggu verifikasi.'
+              : null;
+
     return (
-        <section className="space-y-3 rounded-xl border border-blue-200 bg-info-subtle/30 p-4 shadow-card dark:border-blue-500/30 sm:p-5">
-            <div className="flex items-center justify-between gap-2">
+        <section
+            aria-label="Tugasan Saya"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-info-subtle/35 px-4 py-2.5 shadow-card dark:border-blue-500/30"
+        >
+            <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
                 <div className="flex items-center gap-2">
-                    <UserCheck aria-hidden="true" className="size-4 text-info" />
-                    <h2 className="text-sm font-semibold text-ink">
-                        Tugasan Saya
-                    </h2>
-                </div>
-                {deadlineDate !== null && remainingDays !== null && !isHeld && (
-                    <span
-                        className={cn(
-                            'text-xs font-semibold tabular-nums',
-                            remainingDays < 0
-                                ? 'text-danger'
-                                : remainingDays <= 1
-                                  ? 'text-warning-ink'
-                                  : 'text-ink-muted',
-                        )}
-                    >
-                        {remainingDays < 0
-                            ? `Lewat ${Math.abs(remainingDays)} hari`
-                            : remainingDays === 0
-                              ? 'Deadline hari ini'
-                              : `Sisa ${remainingDays} hari`}
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-info/15 text-info">
+                        <UserCheck aria-hidden="true" className="size-4" />
                     </span>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-[13px] font-semibold text-ink">
+                                Tugasan Saya
+                            </h2>
+                            {deadlineDate !== null &&
+                                remainingDays !== null &&
+                                !isHeld && (
+                                    <span
+                                        className={cn(
+                                            'rounded-sm border px-1.5 py-0.5 text-[10.5px] font-semibold tabular-nums',
+                                            remainingDays < 0
+                                                ? 'border-danger/30 bg-danger-subtle text-danger'
+                                                : remainingDays <= 1
+                                                  ? 'border-warning/30 bg-warning-subtle text-warning-ink'
+                                                  : 'border-border bg-card text-ink-muted',
+                                        )}
+                                    >
+                                        {remainingDays < 0
+                                            ? `Lewat ${Math.abs(remainingDays)} hari`
+                                            : remainingDays === 0
+                                              ? 'Deadline hari ini'
+                                              : `Sisa ${remainingDays} hari`}
+                                    </span>
+                                )}
+                        </div>
+                        {stateHint && (
+                            <p
+                                className={cn(
+                                    'truncate text-[11px]',
+                                    isHeld
+                                        ? 'font-medium text-warning-ink'
+                                        : 'text-ink-muted',
+                                )}
+                            >
+                                {stateHint}
+                            </p>
+                        )}
+                    </div>
+                </div>
+
+                {!isHeld && (
+                    <div className="flex flex-wrap items-center gap-2.5 border-l border-blue-200/80 pl-3 dark:border-blue-500/25">
+                        <LiveTimer elapsedSeconds={elapsed} state={state} />
+                        <div className="flex items-center gap-1.5">
+                            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-sunken">
+                                <div
+                                    className="h-full rounded-full bg-brand transition-[width] duration-300"
+                                    style={{
+                                        width: `${Math.min(100, Math.max(0, progressPercent))}%`,
+                                    }}
+                                />
+                            </div>
+                            <span className="font-mono text-[11px] font-semibold text-ink tabular-nums">
+                                {progressPercent}%
+                            </span>
+                        </div>
+                    </div>
                 )}
             </div>
 
-            {!isHeld && (
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <LiveTimer elapsedSeconds={elapsed} state={state} />
-                    <span className="font-mono text-xs font-semibold text-ink-muted tabular-nums">
-                        Progres {progressPercent}%
-                    </span>
-                </div>
-            )}
-
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
-                <div
-                    className="h-full rounded-full bg-brand transition-[width] duration-300"
-                    style={{
-                        width: `${Math.min(100, Math.max(0, progressPercent))}%`,
-                    }}
-                />
-            </div>
-
-            {isHeld ? (
-                <p className="text-xs text-warning-ink">
-                    Work Order sedang Tertunda (Kendala). Klik{' '}
-                    <strong>Lanjutkan Pengerjaan</strong> di banner kendala bila
-                    sudah siap diteruskan.
-                </p>
-            ) : state === 'not_started' ? (
-                <p className="text-xs text-ink-muted">
-                    Terima penugasan lalu mulai bekerja agar durasi tercatat
-                    otomatis.
-                </p>
-            ) : state === 'paused' ? (
-                <p className="text-xs text-ink-muted">
-                    Timer sedang dijeda. Lanjutkan atau klik{' '}
-                    <strong>Selesai Shift</strong> bila berakhir untuk hari ini.
-                </p>
-            ) : state === 'finished' ? (
-                <p className="text-xs text-ink-muted">
-                    Timer selesai — hasil telah diserahkan untuk verifikasi.
-                </p>
-            ) : null}
-
-            <div className="flex flex-wrap gap-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                 {canAccept && (
-                    <Button className="flex-1" onClick={() => act('accept')}>
+                    <Button
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={() => act('accept')}
+                    >
                         Terima Penugasan
                     </Button>
                 )}
                 {canStart && (
-                    <Button className="flex-1" onClick={() => act('start')}>
+                    <Button
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={() => act('start')}
+                    >
                         Mulai Bekerja
                     </Button>
                 )}
                 {canPause && (
                     <Button
+                        size="sm"
                         variant="outline"
-                        className="bg-card"
+                        className="h-8 bg-card text-xs"
                         onClick={() => act('pause')}
                     >
                         Jeda
                     </Button>
                 )}
                 {canResume && (
-                    <Button className="flex-1" onClick={() => act('resume')}>
+                    <Button
+                        size="sm"
+                        className="h-8 text-xs"
+                        onClick={() => act('resume')}
+                    >
                         Lanjutkan
                     </Button>
                 )}
                 {isRunningOrPaused && canLogWork && (
-                    <Button className="flex-1" onClick={onOpenShiftDone}>
+                    <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 bg-card text-xs"
+                        onClick={onOpenShiftDone}
+                    >
                         Selesai Shift
                     </Button>
                 )}
                 {!isRunningOrPaused && canLogWork && (
                     <Button
+                        size="sm"
                         variant="outline"
-                        className="flex-1 bg-card"
+                        className="h-8 bg-card text-xs"
                         onClick={onOpenQuickLog}
                     >
-                        <MessageSquarePlus className="size-3.5" aria-hidden="true" />
+                        <MessageSquarePlus
+                            className="size-3.5"
+                            aria-hidden="true"
+                        />
                         Catat Progres
                     </Button>
                 )}
                 {canPlaceHold && (
                     <Button
                         type="button"
+                        size="sm"
                         variant="outline"
-                        className="border-amber-300 bg-card text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200"
+                        className="h-8 border-amber-300 bg-card text-xs text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200"
                         onClick={onOpenPlaceHold}
                     >
-                        <TriangleAlert className="size-3.5" aria-hidden="true" />
+                        <TriangleAlert
+                            className="size-3.5"
+                            aria-hidden="true"
+                        />
                         Kendala
                     </Button>
                 )}
-            </div>
-
-            {canSubmitFinal && (
-                <div className="space-y-1.5 border-t border-blue-200/70 pt-3 dark:border-blue-500/20">
+                {canRequestExtend && onOpenExtendRequest && (
                     <Button
                         type="button"
-                        onClick={onOpenSubmitFinal}
-                        className="w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 bg-card text-xs"
+                        onClick={onOpenExtendRequest}
                     >
-                        <CheckCircle2 className="size-4" aria-hidden="true" />
-                        Serahkan Hasil Final (100%)
+                        <CalendarClock
+                            className="size-3.5"
+                            aria-hidden="true"
+                        />
+                        Ajukan Extend
                     </Button>
-                    <p className="text-[11px] text-ink-muted">
-                        Gunakan <strong>Selesai Shift</strong> untuk estafet
-                        harian; <strong>Serahkan Hasil Final</strong> menutup
-                        sesi dan mengirim ke verifikasi.
-                    </p>
-                </div>
-            )}
+                )}
+                {canSubmitFinal && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        onClick={onOpenSubmitFinal}
+                        className="h-8 bg-emerald-700 text-xs text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                    >
+                        <CheckCircle2
+                            className="size-3.5"
+                            aria-hidden="true"
+                        />
+                        Serahkan Hasil Final
+                    </Button>
+                )}
+            </div>
         </section>
     );
 }

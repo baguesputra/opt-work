@@ -46,9 +46,7 @@ import {
 import { formatDateTime } from '@/components/work-orders/wo-types';
 
 /**
- * Panel Kontrol Eksekusi Unit terpadu untuk Admin/HOD/Pimpinan unit tujuan (non-pelaksana):
- * Menyatukan Serahkan Hasil Final, Kelola Tim, Catat Progres, Kendala/Tunda, dan Ajukan Extend
- * ke dalam 1 kartu fokus tanpa memecah menjadi beberapa kartu kecil.
+ * Contextual Action Ribbon Kontrol Eksekusi Unit untuk Admin/HOD/Pimpinan unit tujuan (non-pelaksana).
  */
 export function UnitExecutionControlPanel({
     canManageTeam,
@@ -74,40 +72,32 @@ export function UnitExecutionControlPanel({
     onOpenExtendRequest: () => void;
 }) {
     return (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card sm:p-5">
-            <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                    <Users aria-hidden="true" className="size-4 text-brand" />
-                    <div>
-                        <h2 className="text-sm font-semibold text-ink">
-                            Kontrol Eksekusi Unit
-                        </h2>
-                        <p className="text-[11px] text-ink-muted">
-                            Kelola tim shift, progres lapangan, kendala, atau
-                            penyerahan hasil.
-                        </p>
-                    </div>
+        <section
+            aria-label="Kontrol Eksekusi Unit"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-brand/25 bg-card px-4 py-2.5 shadow-card"
+        >
+            <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+                    <Users aria-hidden="true" className="size-4" />
+                </span>
+                <div className="min-w-0">
+                    <h2 className="text-[13px] font-semibold text-ink">
+                        Kontrol Eksekusi Unit
+                    </h2>
+                    <p className="truncate text-xs text-ink-muted">
+                        Kelola tim shift, progres lapangan, kendala, atau
+                        penyerahan hasil.
+                    </p>
                 </div>
             </div>
 
-            {canSubmitFinal && (
-                <Button
-                    type="button"
-                    onClick={onOpenSubmitFinal}
-                    className="w-full bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                >
-                    <Send className="size-3.5" aria-hidden="true" />
-                    Serahkan Hasil Final (100%)
-                </Button>
-            )}
-
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                 {canManageTeam && (
                     <Button
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="justify-start"
+                        className="h-8 text-xs"
                         onClick={onOpenManageTeam}
                     >
                         <Users className="size-3.5" aria-hidden="true" />
@@ -119,7 +109,7 @@ export function UnitExecutionControlPanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="justify-start"
+                        className="h-8 text-xs"
                         onClick={onOpenQuickLog}
                     >
                         <MessageSquarePlus className="size-3.5" aria-hidden="true" />
@@ -131,7 +121,7 @@ export function UnitExecutionControlPanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="justify-start border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200"
+                        className="h-8 border-amber-300 text-xs text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200"
                         onClick={onOpenPlaceHold}
                     >
                         <TriangleAlert className="size-3.5" aria-hidden="true" />
@@ -143,11 +133,22 @@ export function UnitExecutionControlPanel({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="justify-start"
+                        className="h-8 text-xs"
                         onClick={onOpenExtendRequest}
                     >
                         <CalendarClock className="size-3.5" aria-hidden="true" />
                         Ajukan Extend
+                    </Button>
+                )}
+                {canSubmitFinal && (
+                    <Button
+                        type="button"
+                        size="sm"
+                        onClick={onOpenSubmitFinal}
+                        className="h-8 bg-emerald-700 text-xs text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                    >
+                        <Send className="size-3.5" aria-hidden="true" />
+                        Serahkan Hasil Final
                     </Button>
                 )}
             </div>
@@ -156,7 +157,7 @@ export function UnitExecutionControlPanel({
 }
 
 /**
- * FR-1.8: HOD memverifikasi hasil submit — tombol aksi 2 langkah bersih,
+ * FR-1.8: Contextual Action Ribbon verifikasi hasil submit — tombol aksi horizontal bersih,
  * form catatan revisi dibuka lewat dialog terfokus.
  */
 export function VerifyPanel({ workOrderId }: { workOrderId: string }) {
@@ -171,36 +172,43 @@ export function VerifyPanel({ workOrderId }: { workOrderId: string }) {
 
     return (
         <>
-            <section className="space-y-3.5 rounded-xl border border-warning/35 bg-card p-4 shadow-card sm:p-5">
-                <div className="flex items-center gap-2 border-b border-border pb-3">
-                    <ShieldCheck aria-hidden="true" className="size-4 text-warning" />
-                    <div>
-                        <h2 className="text-sm font-semibold text-ink">
+            <section
+                aria-label="Verifikasi Hasil Pekerjaan"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning-subtle/30 px-4 py-2.5 shadow-card"
+            >
+                <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning/15 text-warning-ink">
+                        <ShieldCheck aria-hidden="true" className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                        <h2 className="text-[13px] font-semibold text-ink">
                             Verifikasi Hasil Pekerjaan
                         </h2>
-                        <p className="text-[11px] text-ink-muted">
+                        <p className="truncate text-xs text-ink-muted">
                             Setujui untuk menutup WO atau kembalikan ke
                             pelaksana untuk revisi.
                         </p>
                     </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <Button
                         type="button"
+                        size="sm"
+                        className="h-8 text-xs"
                         disabled={approveForm.processing || rejectForm.processing}
                         onClick={() => setApproveOpen(true)}
-                        className="w-full"
                     >
-                        <CircleCheck className="size-4" aria-hidden="true" />
+                        <CircleCheck className="size-3.5" aria-hidden="true" />
                         Setujui &amp; Tutup WO
                     </Button>
                     <Button
                         type="button"
+                        size="sm"
                         variant="outline"
                         disabled={approveForm.processing || rejectForm.processing}
                         onClick={() => setRejectOpen(true)}
-                        className="w-full border-danger/35 text-danger hover:bg-danger-subtle"
+                        className="h-8 border-danger/35 bg-card text-xs text-danger hover:bg-danger-subtle"
                     >
                         <RotateCcw className="size-3.5" aria-hidden="true" />
                         Kembalikan Revisi
@@ -437,8 +445,8 @@ export function ExtendRequestDialog({
 }
 
 /**
- * Trigger card kompak untuk mengajukan extend ketika user berada di tampilan
- * di mana UnitExecutionControlPanel tidak aktif (mis. pelaksana lapangan).
+ * Trigger ribbon kompak untuk mengajukan extend ketika user berada di tampilan
+ * di mana UnitExecutionControlPanel / MyExecutionPanel tidak aktif.
  */
 export function ExtendRequestTriggerCard({
     onOpen,
@@ -446,24 +454,28 @@ export function ExtendRequestTriggerCard({
     onOpen: () => void;
 }) {
     return (
-        <section className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
-            <div className="min-w-0">
-                <p className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                    <CalendarClock
-                        aria-hidden="true"
-                        className="size-3.5 text-warning"
-                    />
-                    Perpanjangan Deadline
-                </p>
-                <p className="mt-0.5 text-[11px] text-ink-muted">
-                    Ajukan tambahan maksimal 3 hari kerja.
-                </p>
+        <section
+            aria-label="Perpanjangan Deadline"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-2.5 shadow-card"
+        >
+            <div className="flex min-w-0 items-center gap-2.5">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning-subtle text-warning-ink">
+                    <CalendarClock aria-hidden="true" className="size-4" />
+                </span>
+                <div className="min-w-0">
+                    <h2 className="text-[13px] font-semibold text-ink">
+                        Perpanjangan Deadline
+                    </h2>
+                    <p className="truncate text-xs text-ink-muted">
+                        Ajukan tambahan maksimal 3 hari kerja.
+                    </p>
+                </div>
             </div>
             <Button
                 type="button"
                 variant="outline"
                 size="sm"
-                className="shrink-0"
+                className="h-8 shrink-0 text-xs"
                 onClick={onOpen}
             >
                 Ajukan Extend
@@ -473,8 +485,8 @@ export function ExtendRequestTriggerCard({
 }
 
 /**
- * FR-2.3: status pengajuan extend yang masih berjalan,
- * dengan aksi Setujui & Tolak melalui dialog agar sidebar tetap ringkas.
+ * FR-2.3: Ribbon status pengajuan extend yang masih berjalan,
+ * dengan aksi Setujui & Tolak melalui dialog agar halaman tetap ringkas.
  */
 export function ExtendStatusPanel({
     workOrderId,
@@ -501,49 +513,39 @@ export function ExtendStatusPanel({
 
     return (
         <>
-            <section className="space-y-3 rounded-xl border border-warning/35 bg-card p-4 shadow-card sm:p-5">
-                <div className="flex items-center gap-2 border-b border-border pb-3">
-                    <Hourglass
-                        aria-hidden="true"
-                        className="size-4 text-warning"
-                    />
-                    <h2 className="text-sm font-semibold text-ink">
-                        Pengajuan Extend Deadline
-                    </h2>
-                </div>
-
-                <dl className="divide-y divide-border overflow-hidden rounded-lg border border-border text-xs">
-                    <div className="flex items-center justify-between gap-3 px-3 py-2">
-                        <dt className="text-ink-muted">Status</dt>
-                        <dd className="text-right font-semibold text-ink">
-                            {stageLabel}
-                        </dd>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 px-3 py-2">
-                        <dt className="text-ink-muted">Diajukan</dt>
-                        <dd className="text-right text-ink tabular-nums">
+            <section
+                aria-label="Pengajuan Extend Deadline"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/35 bg-card px-4 py-2.5 shadow-card"
+            >
+                <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-warning-subtle text-warning-ink">
+                        <Hourglass aria-hidden="true" className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="text-[13px] font-semibold text-ink">
+                                Pengajuan Extend +{pendingRequest.days} Hari Kerja
+                            </h2>
+                            <span className="rounded-sm border border-warning/30 bg-warning-subtle px-1.5 py-0.5 text-[10.5px] font-semibold text-warning-ink">
+                                {stageLabel}
+                            </span>
+                        </div>
+                        <p className="truncate text-xs text-ink-muted">
                             {pendingRequest.requester_name ?? '—'} ·{' '}
                             {formatDateTime(pendingRequest.created_at)}
-                        </dd>
+                            {pendingRequest.reason
+                                ? ` · "${pendingRequest.reason}"`
+                                : ''}
+                        </p>
                     </div>
-                    <div className="flex items-center justify-between gap-3 px-3 py-2">
-                        <dt className="text-ink-muted">Tambahan</dt>
-                        <dd className="font-semibold text-ink tabular-nums">
-                            +{pendingRequest.days} hari kerja
-                        </dd>
-                    </div>
-                    <div className="flex items-start justify-between gap-3 px-3 py-2">
-                        <dt className="text-ink-muted">Alasan</dt>
-                        <dd className="max-w-[200px] text-right text-ink">
-                            {pendingRequest.reason}
-                        </dd>
-                    </div>
-                </dl>
+                </div>
 
                 {canDecide && (
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                         <Button
                             type="button"
+                            size="sm"
+                            className="h-8 text-xs"
                             disabled={
                                 approveForm.processing || rejectForm.processing
                             }
@@ -553,12 +555,13 @@ export function ExtendStatusPanel({
                         </Button>
                         <Button
                             type="button"
+                            size="sm"
                             variant="outline"
                             disabled={
                                 approveForm.processing || rejectForm.processing
                             }
                             onClick={() => setRejectOpen(true)}
-                            className="border-danger/35 text-danger hover:bg-danger-subtle"
+                            className="h-8 border-danger/35 text-xs text-danger hover:bg-danger-subtle"
                         >
                             Tolak Extend
                         </Button>
@@ -784,18 +787,18 @@ export function StatusCalloutCard({
 
     return (
         <section
+            role="status"
             className={cn(
-                'flex items-start gap-2.5 rounded-xl border p-4 shadow-card',
+                'flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-xs shadow-card',
                 guidance.tone,
             )}
         >
-            <Icon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <div className="min-w-0">
-                <p className="text-xs font-semibold">{guidance.title}</p>
-                <p className="mt-1 text-xs leading-relaxed opacity-90">
-                    {guidance.body}
-                </p>
-            </div>
+            <Icon className="size-4 shrink-0" aria-hidden="true" />
+            <p className="min-w-0 leading-snug">
+                <strong className="font-semibold">{guidance.title}</strong>
+                <span className="mx-1.5 opacity-60">·</span>
+                <span className="opacity-90">{guidance.body}</span>
+            </p>
         </section>
     );
 }
@@ -861,67 +864,60 @@ export function OpenPoolClaimPanel({
 
     return (
         <section
+            aria-label={title}
             className={cn(
-                'space-y-3 rounded-xl border p-4 shadow-card sm:p-5',
+                'flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-2.5 shadow-card',
                 isHandover
-                    ? 'border-indigo-300 bg-indigo-50/70 dark:border-indigo-500/40 dark:bg-indigo-950/35'
+                    ? 'border-indigo-300 bg-indigo-50/75 dark:border-indigo-500/40 dark:bg-indigo-950/35'
                     : 'border-brand/35 bg-brand-soft/45',
             )}
         >
-            <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2">
-                    <Icon
-                        aria-hidden="true"
-                        className={cn(
-                            'size-4 shrink-0',
-                            isHandover
-                                ? 'text-indigo-700 dark:text-indigo-300'
-                                : 'text-brand',
-                        )}
-                    />
-                    <h2 className="text-sm font-semibold text-ink">{title}</h2>
-                </div>
-                {matchesPosition && (
-                    <span className="shrink-0 rounded-full border border-emerald-200 bg-success-subtle px-2 py-0.5 text-[10px] font-semibold text-success">
-                        Sesuai Keahlian
-                    </span>
-                )}
-            </div>
-
-            {targetPositionName && !matchesPosition && (
-                <p className="text-[11px] font-medium text-ink-muted">
-                    Keahlian disarankan:{' '}
-                    <span className="text-ink">{targetPositionName}</span>{' '}
-                    (tetap dapat diambil anggota unit lain).
-                </p>
-            )}
-
-            {isHandover && (handoverFromName || handoverNotes) && (
-                <div className="rounded-lg border border-indigo-200/80 bg-card/85 px-3 py-2 text-xs dark:border-indigo-500/30">
-                    <p className="font-semibold text-ink">
-                        Dari: {handoverFromName ?? 'Shift sebelumnya'}
-                        {handoverNextShift
-                            ? ` → ${NEXT_SHIFT_LABEL[handoverNextShift] ?? handoverNextShift}`
-                            : ''}
-                    </p>
-                    {handoverNotes && (
-                        <p className="mt-0.5 text-ink-muted">
-                            &ldquo;{handoverNotes}&rdquo;
-                        </p>
+            <div className="flex min-w-0 items-center gap-2.5">
+                <span
+                    className={cn(
+                        'flex size-8 shrink-0 items-center justify-center rounded-lg',
+                        isHandover
+                            ? 'bg-indigo-600/15 text-indigo-700 dark:text-indigo-300'
+                            : 'bg-brand/15 text-brand',
                     )}
+                >
+                    <Icon aria-hidden="true" className="size-4" />
+                </span>
+                <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <h2 className="text-[13px] font-semibold text-ink">
+                            {title}
+                        </h2>
+                        {matchesPosition && (
+                            <span className="shrink-0 rounded-full border border-emerald-200 bg-success-subtle px-2 py-0.5 text-[10px] font-semibold text-success">
+                                Sesuai Keahlian
+                            </span>
+                        )}
+                        {targetPositionName && !matchesPosition && (
+                            <span className="rounded-sm border border-border bg-card/80 px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted">
+                                Disarankan: {targetPositionName}
+                            </span>
+                        )}
+                    </div>
+                    <p className="truncate text-xs text-ink-muted">
+                        {isHandover && (handoverFromName || handoverNotes)
+                            ? `Dari ${handoverFromName ?? 'Shift sebelumnya'}${
+                                  handoverNextShift
+                                      ? ` → ${NEXT_SHIFT_LABEL[handoverNextShift] ?? handoverNextShift}`
+                                      : ''
+                              }${handoverNotes ? ` — "${handoverNotes}"` : ''}`
+                            : description}
+                    </p>
                 </div>
-            )}
-
-            <p className="text-xs leading-relaxed text-ink-muted">
-                {description}
-            </p>
+            </div>
 
             <Button
                 type="button"
+                size="sm"
                 disabled={submitting}
                 onClick={submitClaim}
                 className={cn(
-                    'w-full',
+                    'h-8 shrink-0 text-xs',
                     isHandover &&
                         'bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500',
                 )}
@@ -977,7 +973,7 @@ export function ShiftHandoverBanner({
     return (
         <section
             role="status"
-            className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/75 px-4 py-3 text-xs shadow-card dark:border-indigo-500/35 dark:bg-indigo-950/35"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50/75 px-4 py-2.5 text-xs shadow-card dark:border-indigo-500/35 dark:bg-indigo-950/35"
         >
             <div className="flex min-w-0 items-start gap-2.5">
                 <RefreshCw
