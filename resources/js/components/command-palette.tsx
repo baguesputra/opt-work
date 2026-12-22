@@ -95,7 +95,7 @@ type CommandPaletteProps = {
 };
 
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
-    const { activeTenant, auth } =
+    const { activeTenant, auth, navCounts } =
         usePage<InertiaConfig['sharedPageProps']>().props;
 
     const [query, setQuery] = useState('');
@@ -252,13 +252,15 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                           },
                       ]
                     : []),
-                ...(can?.['work-order.approve-request']
+                ...(Boolean(can?.['work-order.approve-request']) ||
+                Boolean(navCounts?.canApproveRequests) ||
+                Boolean(auth?.isSuperAdmin)
                     ? [
                           {
                               id: 'nav-approvals',
                               group: 'Navigasi' as const,
-                              title: 'Approval Permintaan',
-                              subtitle: 'Persetujuan WO lintas departemen',
+                              title: 'Persetujuan Pengajuan WO',
+                              subtitle: 'Otorisasi pengajuan WO tim & lintas departemen',
                               href: toUrl(workOrdersApprovals({ tenant })),
                               icon: FileClock,
                           },
@@ -342,7 +344,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         }
 
         return list;
-    }, [activeTenant, auth]);
+    }, [activeTenant, auth, navCounts]);
 
     const entries = useMemo<PaletteEntry[]>(() => {
         const q = query.trim().toLowerCase();

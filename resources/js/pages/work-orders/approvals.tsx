@@ -2,8 +2,9 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
 import {
     AlertCircle,
-    Building2,
+    ArrowUpRight,
     Camera,
+    Check,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
@@ -11,13 +12,13 @@ import {
     MapPin,
     Search,
     TriangleAlert,
-    UserCheck,
     Wrench,
     X,
 } from 'lucide-react';
 import React, { useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { ApprovalTabsHeader } from '@/components/work-orders/approval-tabs-header';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -29,6 +30,14 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
@@ -87,31 +96,15 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
 const CATEGORY_PILLS: { key: string; label: string }[] = [
     { key: '', label: 'Semua' },
     { key: 'normal', label: 'Normal' },
-    { key: 'accident', label: 'Urgent Kecelakaan' },
-    { key: 'owner', label: 'Instruksi Owner' },
+    { key: 'owner', label: 'Prioritas Owner' },
+    { key: 'accident', label: 'Urgent' },
 ];
 
-const formatDate = (value: string): string =>
+const formatDateShort = (value: string): string =>
     new Date(value).toLocaleDateString('id-ID', {
         day: '2-digit',
         month: 'short',
-        year: 'numeric',
     });
-
-function DuplicateHint({ numbers }: { numbers: string[] }) {
-    if (numbers.length === 0) return null;
-
-    return (
-        <p className="flex items-start gap-1.5 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning-ink">
-            <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-            <span>
-                Kemungkinan duplikat:{' '}
-                <span className="font-mono font-semibold">{numbers.join(', ')}</span> —
-                buka detail bila ingin menggabungkan ke WO Induk.
-            </span>
-        </p>
-    );
-}
 
 function Pagination({
     currentPage,
@@ -168,147 +161,6 @@ function Pagination({
                 <ChevronRight aria-hidden="true" className="size-4" />
             </Button>
         </nav>
-    );
-}
-
-function ApprovalCard({
-    request,
-    tenant,
-    onReject,
-}: {
-    request: ApprovalRequest;
-    tenant: string;
-    onReject: (request: ApprovalRequest) => void;
-}) {
-    const [confirmingApprove, setConfirmingApprove] = useState(false);
-
-    const approve = () => {
-        router.post(
-            approveRequest({ tenant, workOrder: request.id }).url,
-            {},
-            { preserveScroll: true },
-        );
-    };
-
-    return (
-        <article className="rounded-xl border border-border bg-card p-4 shadow-card transition-colors hover:border-border-strong sm:p-5">
-            <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-sm border border-border bg-surface-raised px-2 py-0.5 font-mono text-xs font-semibold text-ink">
-                            {request.nomor_wo}
-                        </span>
-                        <CategoryBadge category={request.category} />
-                        {request.is_cross_branch && request.target_tenant_code && (
-                            <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
-                                Lintas Unit · {request.target_tenant_code}
-                            </span>
-                        )}
-                    </div>
-                    <time className="text-xs text-ink-subtle tabular-nums">
-                        {formatDate(request.created_at)}
-                    </time>
-                </div>
-
-                <div>
-                    <Link
-                        href={showWorkOrder({ tenant, workOrder: request.id })}
-                        className="text-sm font-bold leading-snug text-ink hover:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none sm:text-base"
-                    >
-                        {request.title}
-                    </Link>
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                        {request.description}
-                    </p>
-                </div>
-
-                <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs text-ink-subtle sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="flex items-center gap-1.5 truncate">
-                        <UserCheck className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">
-                            Pemohon:{' '}
-                            <strong className="font-medium text-ink">
-                                {request.requester_name ?? '—'}
-                            </strong>
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 truncate">
-                        <Building2 className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">
-                            Tujuan:{' '}
-                            <strong className="font-medium text-ink">
-                                {request.is_cross_branch && request.target_tenant_name
-                                    ? `${request.target_tenant_name} · `
-                                    : ''}
-                                {request.target_unit_label ?? request.target_department ?? '—'}
-                            </strong>
-                        </span>
-                    </div>
-                    {request.work_type_label && (
-                        <div className="flex items-center gap-1.5 truncate">
-                            <Wrench className="size-3.5 shrink-0" aria-hidden="true" />
-                            <span className="truncate font-medium text-ink-muted">
-                                {request.work_type_label}
-                            </span>
-                        </div>
-                    )}
-                    {request.location && (
-                        <div className="flex items-center gap-1.5 truncate">
-                            <MapPin className="size-3.5 shrink-0" aria-hidden="true" />
-                            <span className="truncate font-medium text-ink-muted">
-                                {request.location}
-                            </span>
-                        </div>
-                    )}
-                </dl>
-
-                <DuplicateHint numbers={request.duplicate_numbers} />
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            size="sm"
-                            className="h-9"
-                            onClick={() => setConfirmingApprove(true)}
-                        >
-                            Setujui &amp; Teruskan
-                        </Button>
-                        <Button
-                            size="sm"
-                            variant="destructive"
-                            className="h-9"
-                            onClick={() => onReject(request)}
-                        >
-                            Tolak
-                        </Button>
-                        <Button asChild size="sm" variant="outline" className="h-9">
-                            <Link href={showWorkOrder({ tenant, workOrder: request.id })}>
-                                Ubah Tujuan / Split / Gabung
-                            </Link>
-                        </Button>
-                    </div>
-
-                    {(request.attachments_count ?? 0) > 0 && (
-                        <span className="inline-flex items-center gap-1 text-[11px] text-ink-subtle tabular-nums">
-                            <Camera className="size-3.5" aria-hidden="true" />
-                            {request.attachments_count} foto
-                        </span>
-                    )}
-                </div>
-            </div>
-
-            <ConfirmDialog
-                title="Setujui permintaan ini?"
-                description={`Permintaan "${request.title}" akan dirilis ke ${request.target_unit_label ?? request.target_department ?? 'unit tujuan'} dan masuk antrian penerimaan di sana.`}
-                confirmLabel="Setujui"
-                open={confirmingApprove}
-                onOpenChange={setConfirmingApprove}
-                onConfirm={() => {
-                    setConfirmingApprove(false);
-                    approve();
-                }}
-            />
-        </article>
     );
 }
 
@@ -405,6 +257,7 @@ export default function WorkOrderApprovals({
 }: PageProps) {
     const tenant = useRequiredTenant('work-orders.approvals');
     const [rejectTarget, setRejectTarget] = useState<ApprovalRequest | null>(null);
+    const [confirmApproveTarget, setConfirmApproveTarget] = useState<ApprovalRequest | null>(null);
     const activeCategory = filters?.category ?? '';
     const [searchDraft, setSearchDraft] = useState(filters?.search ?? '');
 
@@ -433,30 +286,42 @@ export default function WorkOrderApprovals({
         );
     };
 
-    const kpis = [
-        { label: 'Menunggu Keputusan', value: stats.total, tone: 'text-ink' },
-        {
-            label: 'Urgent / Owner',
-            value: stats.urgent,
-            tone: stats.urgent > 0 ? 'text-danger' : 'text-ink-muted',
-        },
-        { label: 'Lintas Cabang', value: stats.crossBranch, tone: 'text-brand-deep dark:text-brand-strong' },
-        {
-            label: 'Terindikasi Duplikat',
-            value: stats.withDuplicates,
-            tone: stats.withDuplicates > 0 ? 'text-warning-ink' : 'text-ink-muted',
-        },
-    ];
+    const inlineMeta = (
+        <>
+            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-raised px-2 py-0.5 text-ink">
+                Menunggu
+                <strong className="font-mono font-bold tabular-nums">{stats.total}</strong>
+            </span>
+            {stats.urgent > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-danger/25 bg-danger-subtle px-2 py-0.5 text-danger">
+                    Urgent/Owner
+                    <strong className="font-mono font-bold tabular-nums">{stats.urgent}</strong>
+                </span>
+            )}
+            {stats.crossBranch > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-brand/25 bg-brand-soft px-2 py-0.5 text-brand-deep dark:text-brand-strong">
+                    Lintas Cabang
+                    <strong className="font-mono font-bold tabular-nums">{stats.crossBranch}</strong>
+                </span>
+            )}
+            {stats.withDuplicates > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-warning/30 bg-warning/10 px-2 py-0.5 text-warning-ink">
+                    Duplikat
+                    <strong className="font-mono font-bold tabular-nums">{stats.withDuplicates}</strong>
+                </span>
+            )}
+        </>
+    );
 
     return (
         <>
-            <Head title="Persetujuan Atasan" />
+            <Head title="Persetujuan — Pengajuan WO" />
 
             <div className="mx-auto w-full max-w-[1280px] space-y-3">
                 {flash?.success && (
                     <div
                         role="status"
-                        className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-success-subtle px-4 py-2.5 text-xs font-medium text-success"
+                        className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-success-subtle px-4 py-2 text-xs font-medium text-success"
                     >
                         <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
                         <span>{flash.success}</span>
@@ -465,132 +330,431 @@ export default function WorkOrderApprovals({
                 {flash?.error && (
                     <div
                         role="alert"
-                        className="flex items-center gap-2 rounded-lg border border-red-200 bg-danger-subtle px-4 py-2.5 text-xs font-medium text-danger"
+                        className="flex items-center gap-2 rounded-lg border border-red-200 bg-danger-subtle px-4 py-2 text-xs font-medium text-danger"
                     >
                         <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
                         <span>{flash.error}</span>
                     </div>
                 )}
 
-                {/* Slim 1-Row Horizontal KPI Strip */}
-                <section className="grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-card sm:grid-cols-4 sm:divide-y-0">
-                    {kpis.map((item) => (
+                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+                    {/* Tab Strip + Inline KPI Meta */}
+                    <ApprovalTabsHeader activeTab="requests" className="px-3" meta={inlineMeta} />
+
+                    {/* Compact Filter Toolbar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-raised/40 px-3 py-2">
                         <div
-                            key={item.label}
-                            className="flex items-center justify-between gap-2 px-3.5 py-2"
+                            className="flex flex-wrap items-center gap-1"
+                            role="tablist"
+                            aria-label="Filter Kategori"
                         >
-                            <p className="truncate text-[11.5px] font-medium text-ink-muted">
-                                {item.label}
-                            </p>
-                            <p
-                                className={cn(
-                                    'shrink-0 font-mono text-base font-bold tabular-nums',
-                                    item.tone,
-                                )}
-                            >
-                                {item.value}
-                            </p>
+                            {CATEGORY_PILLS.map((pill) => {
+                                const isActive = activeCategory === pill.key;
+                                return (
+                                    <button
+                                        key={pill.key || 'all'}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        onClick={() => navigateWith({ category: pill.key, page: 1 })}
+                                        className={cn(
+                                            'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            isActive
+                                                ? 'bg-brand text-brand-foreground shadow-2xs'
+                                                : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                                        )}
+                                    >
+                                        {pill.label}
+                                    </button>
+                                );
+                            })}
                         </div>
-                    ))}
-                </section>
 
-                {/* Filter Toolbar */}
-                <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
-                    <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Filter Kategori">
-                        {CATEGORY_PILLS.map((pill) => {
-                            const isActive = activeCategory === pill.key;
-                            return (
-                                <button
-                                    key={pill.key || 'all'}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={isActive}
-                                    onClick={() => navigateWith({ category: pill.key, page: 1 })}
-                                    className={cn(
-                                        'cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
-                                        isActive
-                                            ? 'bg-brand text-brand-foreground shadow-2xs'
-                                            : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
-                                    )}
-                                >
-                                    {pill.label}
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    <form
-                        className="flex w-full items-center gap-1.5 sm:w-72"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            navigateWith({ search: searchDraft, page: 1 });
-                        }}
-                    >
-                        <div className="relative flex-1">
-                            <Search
-                                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                aria-hidden="true"
-                            />
-                            <Input
-                                value={searchDraft}
-                                onChange={(e) => setSearchDraft(e.target.value)}
-                                placeholder="Cari nomor, pemohon, unit..."
-                                className="h-8 pl-8 text-xs"
-                            />
-                        </div>
-                        {filters?.search && (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="h-8 px-2"
-                                onClick={() => {
-                                    setSearchDraft('');
-                                    navigateWith({ search: '', page: 1 });
-                                }}
-                                aria-label="Reset pencarian"
-                            >
-                                <X className="size-3.5" />
-                            </Button>
-                        )}
-                        <Button type="submit" size="sm" variant="outline" className="h-8 text-xs">
-                            Cari
-                        </Button>
-                    </form>
-                </section>
-
-                {/* List */}
-                {requests.data.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-                        <Clock className="mx-auto size-8 text-ink-subtle" aria-hidden="true" />
-                        <p className="mt-2 text-sm font-medium text-ink">
-                            Tidak ada permintaan Work Order yang menunggu persetujuan atasan.
-                        </p>
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                            Pengajuan baru dari staf unit Anda akan muncul di sini sebelum diteruskan ke unit tujuan.
-                        </p>
-                    </div>
-                ) : (
-                    <>
-                        <div className="space-y-3">
-                            {requests.data.map((request) => (
-                                <ApprovalCard
-                                    key={request.id}
-                                    request={request}
-                                    tenant={tenant}
-                                    onReject={setRejectTarget}
+                        <form
+                            className="flex w-full items-center gap-1.5 sm:w-72"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                navigateWith({ search: searchDraft, page: 1 });
+                            }}
+                        >
+                            <div className="relative flex-1">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                    aria-hidden="true"
                                 />
-                            ))}
-                        </div>
+                                <Input
+                                    value={searchDraft}
+                                    onChange={(e) => setSearchDraft(e.target.value)}
+                                    placeholder="Cari nomor, pemohon, unit..."
+                                    className="h-8 bg-card pl-8 text-xs"
+                                />
+                            </div>
+                            {filters?.search && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 px-2"
+                                    onClick={() => {
+                                        setSearchDraft('');
+                                        navigateWith({ search: '', page: 1 });
+                                    }}
+                                    aria-label="Reset pencarian"
+                                >
+                                    <X className="size-3.5" />
+                                </Button>
+                            )}
+                            <Button type="submit" size="sm" variant="outline" className="h-8 text-xs">
+                                Cari
+                            </Button>
+                        </form>
+                    </div>
 
-                        <Pagination
-                            currentPage={requests.current_page}
-                            lastPage={requests.last_page}
-                            onPageChange={(page) => navigateWith({ page })}
-                        />
-                    </>
-                )}
+                    {/* Dense Table / Mobile Compact List */}
+                    {requests.data.length === 0 ? (
+                        <div className="px-6 py-8 text-center">
+                            <Clock className="mx-auto size-7 text-ink-subtle" aria-hidden="true" />
+                            <p className="mt-2 text-sm font-medium text-ink">
+                                Tidak ada permintaan Work Order yang menunggu persetujuan atasan.
+                            </p>
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                                Pengajuan baru dari staf unit Anda akan muncul di sini sebelum diteruskan ke unit tujuan.
+                            </p>
+                        </div>
+                    ) : (
+                        <>
+                            {/* Desktop Dense Table */}
+                            <div className="hidden md:block">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                            <TableHead className="w-[195px]">
+                                                No. WO &amp; Prioritas
+                                            </TableHead>
+                                            <TableHead className="min-w-[260px]">
+                                                Pekerjaan &amp; Keterangan
+                                            </TableHead>
+                                            <TableHead className="w-[240px]">
+                                                Pemohon &amp; Tujuan
+                                            </TableHead>
+                                            <TableHead className="w-[88px]">Tanggal</TableHead>
+                                            <TableHead className="w-[168px] text-right">
+                                                Aksi
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {requests.data.map((request) => {
+                                            const detailUrl = showWorkOrder({
+                                                tenant,
+                                                workOrder: request.id,
+                                            }).url;
+                                            const hasDuplicate =
+                                                request.duplicate_numbers.length > 0;
+                                            const targetLabel = [
+                                                request.is_cross_branch &&
+                                                request.target_tenant_code
+                                                    ? request.target_tenant_code.toUpperCase()
+                                                    : null,
+                                                request.target_unit_label ??
+                                                    request.target_department ??
+                                                    '—',
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' · ');
+
+                                            return (
+                                                <TableRow
+                                                    key={request.id}
+                                                    onClick={() => router.visit(detailUrl)}
+                                                    className={cn(
+                                                        'cursor-pointer transition-colors hover:bg-surface-raised/60',
+                                                        hasDuplicate &&
+                                                            'border-l-2 border-l-warning bg-warning/[0.03] hover:bg-warning/[0.06]',
+                                                    )}
+                                                >
+                                                    <TableCell className="py-2 align-middle">
+                                                        <div className="flex flex-col items-start gap-1">
+                                                            <span className="font-mono text-xs font-semibold text-ink">
+                                                                {request.nomor_wo}
+                                                            </span>
+                                                            <div className="flex flex-wrap items-center gap-1">
+                                                                <CategoryBadge
+                                                                    category={request.category}
+                                                                />
+                                                                {request.is_cross_branch && (
+                                                                    <span className="rounded border border-brand/25 bg-brand-soft px-1 py-0 font-mono text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                                                        Lintas
+                                                                    </span>
+                                                                )}
+                                                                {(request.attachments_count ?? 0) >
+                                                                    0 && (
+                                                                    <span className="inline-flex items-center gap-0.5 text-[10px] text-ink-subtle tabular-nums">
+                                                                        <Camera
+                                                                            className="size-3"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        {request.attachments_count}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </TableCell>
+
+                                                    <TableCell className="max-w-[380px] py-2 align-middle">
+                                                        <p className="truncate text-sm font-medium text-ink">
+                                                            {request.title}
+                                                        </p>
+                                                        {hasDuplicate ? (
+                                                            <p className="flex items-center gap-1 truncate text-[11px] font-medium text-warning-ink">
+                                                                <TriangleAlert
+                                                                    aria-hidden="true"
+                                                                    className="size-3 shrink-0"
+                                                                />
+                                                                <span className="truncate">
+                                                                    Duplikat:{' '}
+                                                                    <span className="font-mono">
+                                                                        {request.duplicate_numbers.join(
+                                                                            ', ',
+                                                                        )}
+                                                                    </span>
+                                                                </span>
+                                                            </p>
+                                                        ) : (
+                                                            <p className="truncate text-xs text-ink-muted">
+                                                                {request.description}
+                                                            </p>
+                                                        )}
+                                                    </TableCell>
+
+                                                    <TableCell className="max-w-[260px] py-2 align-middle">
+                                                        <p className="truncate text-xs font-medium text-ink">
+                                                            {request.requester_name ?? '—'}{' '}
+                                                            <span className="font-normal text-ink-subtle">
+                                                                →
+                                                            </span>{' '}
+                                                            <span className="text-ink-muted">
+                                                                {targetLabel}
+                                                            </span>
+                                                        </p>
+                                                        {(request.work_type_label ||
+                                                            request.location) && (
+                                                            <p className="flex items-center gap-1.5 truncate text-[11px] text-ink-subtle">
+                                                                {request.work_type_label && (
+                                                                    <span className="inline-flex shrink-0 items-center gap-0.5">
+                                                                        <Wrench
+                                                                            className="size-2.5"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        {request.work_type_label}
+                                                                    </span>
+                                                                )}
+                                                                {request.location && (
+                                                                    <span className="inline-flex truncate items-center gap-0.5">
+                                                                        <MapPin
+                                                                            className="size-2.5 shrink-0"
+                                                                            aria-hidden="true"
+                                                                        />
+                                                                        <span className="truncate">
+                                                                            {request.location}
+                                                                        </span>
+                                                                    </span>
+                                                                )}
+                                                            </p>
+                                                        )}
+                                                    </TableCell>
+
+                                                    <TableCell className="py-2 align-middle">
+                                                        <time className="font-mono text-xs whitespace-nowrap text-ink-muted tabular-nums">
+                                                            {formatDateShort(request.created_at)}
+                                                        </time>
+                                                    </TableCell>
+
+                                                    <TableCell
+                                                        className="py-2 text-right align-middle"
+                                                        onClick={(event) => event.stopPropagation()}
+                                                    >
+                                                        <div className="inline-flex items-center justify-end gap-1">
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                className="h-7.5 px-2 text-xs"
+                                                                onClick={() =>
+                                                                    setConfirmApproveTarget(request)
+                                                                }
+                                                            >
+                                                                <Check
+                                                                    className="size-3.5"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                Setujui
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                size="icon"
+                                                                variant="outline"
+                                                                title="Tolak pengajuan"
+                                                                aria-label={`Tolak ${request.nomor_wo}`}
+                                                                className="size-7.5"
+                                                                onClick={() =>
+                                                                    setRejectTarget(request)
+                                                                }
+                                                            >
+                                                                <X
+                                                                    className="size-3.5 text-danger"
+                                                                    aria-hidden="true"
+                                                                />
+                                                            </Button>
+                                                            <Button
+                                                                asChild
+                                                                size="icon"
+                                                                variant="outline"
+                                                                title="Detail / Ubah Tujuan / Split / Gabung"
+                                                                aria-label={`Detail ${request.nomor_wo}`}
+                                                                className="size-7.5"
+                                                            >
+                                                                <Link href={detailUrl}>
+                                                                    <ArrowUpRight
+                                                                        className="size-3.5"
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                </Link>
+                                                            </Button>
+                                                        </div>
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
+                                    </TableBody>
+                                </Table>
+                            </div>
+
+                            {/* Mobile Compact List */}
+                            <div className="divide-y divide-border md:hidden">
+                                {requests.data.map((request) => {
+                                    const detailUrl = showWorkOrder({
+                                        tenant,
+                                        workOrder: request.id,
+                                    }).url;
+                                    const hasDuplicate = request.duplicate_numbers.length > 0;
+
+                                    return (
+                                        <div
+                                            key={request.id}
+                                            onClick={() => router.visit(detailUrl)}
+                                            className={cn(
+                                                'flex cursor-pointer flex-col gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-raised/60',
+                                                hasDuplicate &&
+                                                    'border-l-2 border-l-warning bg-warning/[0.03]',
+                                            )}
+                                        >
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    <span className="font-mono text-xs font-semibold text-ink">
+                                                        {request.nomor_wo}
+                                                    </span>
+                                                    <CategoryBadge category={request.category} />
+                                                    {request.is_cross_branch && (
+                                                        <span className="rounded border border-brand/25 bg-brand-soft px-1 py-0 font-mono text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                                            Lintas
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <time className="font-mono text-[11px] text-ink-subtle tabular-nums">
+                                                    {formatDateShort(request.created_at)}
+                                                </time>
+                                            </div>
+
+                                            <div>
+                                                <p className="truncate text-sm font-medium text-ink">
+                                                    {request.title}
+                                                </p>
+                                                <p className="truncate text-xs text-ink-muted">
+                                                    {request.requester_name ?? '—'} →{' '}
+                                                    {request.target_unit_label ??
+                                                        request.target_department ??
+                                                        '—'}
+                                                </p>
+                                                {hasDuplicate && (
+                                                    <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] font-medium text-warning-ink">
+                                                        <TriangleAlert
+                                                            className="size-3 shrink-0"
+                                                            aria-hidden="true"
+                                                        />
+                                                        Duplikat:{' '}
+                                                        {request.duplicate_numbers.join(', ')}
+                                                    </p>
+                                                )}
+                                            </div>
+
+                                            <div
+                                                className="flex items-center justify-end gap-1.5"
+                                                onClick={(event) => event.stopPropagation()}
+                                            >
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    variant="outline"
+                                                    className="h-7 px-2 text-xs text-danger"
+                                                    onClick={() => setRejectTarget(request)}
+                                                >
+                                                    Tolak
+                                                </Button>
+                                                <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    className="h-7 px-2.5 text-xs"
+                                                    onClick={() => setConfirmApproveTarget(request)}
+                                                >
+                                                    <Check
+                                                        className="size-3.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                    Setujui
+                                                </Button>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+
+                            {requests.last_page > 1 && (
+                                <div className="border-t border-border bg-surface-raised/40 px-3 py-2">
+                                    <Pagination
+                                        currentPage={requests.current_page}
+                                        lastPage={requests.last_page}
+                                        onPageChange={(page) => navigateWith({ page })}
+                                    />
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
             </div>
+
+            <ConfirmDialog
+                title="Setujui permintaan ini?"
+                description={
+                    confirmApproveTarget
+                        ? `Permintaan "${confirmApproveTarget.title}" akan dirilis ke ${confirmApproveTarget.target_unit_label ?? confirmApproveTarget.target_department ?? 'unit tujuan'} dan masuk antrian penerimaan di sana.`
+                        : ''
+                }
+                confirmLabel="Setujui"
+                open={confirmApproveTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) setConfirmApproveTarget(null);
+                }}
+                onConfirm={() => {
+                    if (!confirmApproveTarget) return;
+                    const targetId = confirmApproveTarget.id;
+                    setConfirmApproveTarget(null);
+                    router.post(
+                        approveRequest({ tenant, workOrder: targetId }).url,
+                        {},
+                        { preserveScroll: true },
+                    );
+                }}
+            />
 
             <RejectDialog
                 request={rejectTarget}
@@ -601,8 +765,8 @@ export default function WorkOrderApprovals({
 }
 
 WorkOrderApprovals.layout = {
-    breadcrumbs: [{ title: 'Work Order' }, { title: 'Persetujuan Atasan' }],
-    title: 'Persetujuan Atasan',
+    breadcrumbs: [{ title: 'Work Order' }, { title: 'Persetujuan' }],
+    title: 'Persetujuan — Pengajuan WO',
     description:
         'Pengajuan Work Order tim Anda yang menunggu otorisasi, penyesuaian tujuan, multi-unit split, atau konsolidasi sebelum diteruskan ke unit pelaksana',
 };

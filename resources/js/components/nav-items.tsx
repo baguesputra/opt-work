@@ -4,7 +4,6 @@ import {
     ClipboardList,
     FileClock,
     House,
-    Hourglass,
     LayoutGrid,
     LifeBuoy,
     ListChecks,
@@ -295,31 +294,20 @@ export function navGroups({
                           ),
                       ]
                     : []),
-                ...(canApproveRequests
+                ...(canApproveRequests || canDecideExtends
                     ? [
                           tenantItem(
                               {
-                                  title: 'Approval Permintaan',
+                                  title: 'Persetujuan',
                                   shortTitle: 'Approval',
                                   icon: FileClock,
                                   tone: 'ops',
                               },
                               tenant,
-                              (t) => workOrdersApprovals({ tenant: t }),
-                          ),
-                      ]
-                    : []),
-                ...(canDecideExtends
-                    ? [
-                          tenantItem(
-                              {
-                                  title: 'Persetujuan Extend',
-                                  shortTitle: 'Extend',
-                                  icon: Hourglass,
-                                  tone: 'ops',
-                              },
-                              tenant,
-                              (t) => workOrdersExtendApprovals({ tenant: t }),
+                              (t) =>
+                                  canApproveRequests
+                                      ? workOrdersApprovals({ tenant: t })
+                                      : workOrdersExtendApprovals({ tenant: t }),
                           ),
                       ]
                     : []),

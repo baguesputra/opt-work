@@ -8,8 +8,6 @@ import {
     ClipboardList,
     FileClock,
     HelpCircle,
-    Hourglass,
-    Inbox,
     LayoutDashboard,
     ListChecks,
     ListTree,
@@ -97,6 +95,7 @@ function TopNavLink({
     icon: Icon,
     label,
     badge,
+    badgeTone = 'neutral',
     exact = false,
     isActiveOverride,
 }: {
@@ -104,6 +103,7 @@ function TopNavLink({
     icon: LucideIcon;
     label: string;
     badge?: number;
+    badgeTone?: 'neutral' | 'danger';
     exact?: boolean;
     isActiveOverride?: boolean;
 }) {
@@ -141,9 +141,11 @@ function TopNavLink({
                 <span
                     className={cn(
                         'ml-0.5 inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 font-mono text-[11px] leading-none font-medium tabular-nums',
-                        active
-                            ? 'bg-brand-soft text-brand-strong'
-                            : 'bg-muted text-ink-muted',
+                        badgeTone === 'danger'
+                            ? 'bg-danger-subtle font-semibold text-danger'
+                            : active
+                              ? 'bg-brand-soft text-brand-strong'
+                              : 'bg-muted text-ink-muted',
                     )}
                 >
                     {badge > 999 ? '999+' : badge}
@@ -180,10 +182,7 @@ function isDropdownEntryActive(
     }
 
     if (targetUrl.pathname.endsWith('/daily-work/team')) {
-        return (
-            currentParsed.pathname === targetUrl.pathname &&
-            currentParsed.searchParams.get('tab') !== 'verification'
-        );
+        return currentParsed.pathname === targetUrl.pathname;
     }
 
     return isCurrentOrParentUrl(entry.href);
@@ -326,12 +325,14 @@ export function AppTopNavbar() {
     const canReadWhatsApp = Boolean(can?.['whatsapp.read']);
     const canReadGate = Boolean(can?.['gate.read']);
     const canReadWorkTypes = Boolean(can?.['work-type.read']);
+    const canReadEscalation = Boolean(can?.['escalation.read']);
     const canAccessSettings =
         canReadRoles ||
         canReadPermissions ||
         canReadWhatsApp ||
         canReadGate ||
         canReadWorkTypes ||
+        canReadEscalation ||
         isSuperAdmin;
     const settingsHref = canReadRoles
         ? rolesIndex()
@@ -339,17 +340,20 @@ export function AppTopNavbar() {
           ? permissionsIndex()
           : canReadWorkTypes
             ? workTypesIndex()
-            : canReadWhatsApp
-              ? whatsappIndex()
-              : canReadGate
-                ? '/settings/gate'
-                : null;
+            : canReadEscalation
+              ? '/settings/escalation'
+              : canReadWhatsApp
+                ? whatsappIndex()
+                : canReadGate
+                  ? '/settings/gate'
+                  : null;
     const isSettingsTabActive =
         currentUrl.startsWith('/hak-akses') ||
         currentUrl.startsWith('/settings/permissions') ||
         currentUrl.startsWith('/settings/whatsapp') ||
         currentUrl.startsWith('/settings/gate') ||
-        currentUrl.startsWith('/settings/work-types');
+        currentUrl.startsWith('/settings/work-types') ||
+        currentUrl.startsWith('/settings/escalation');
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
     const canManageDailyWork = Boolean(can?.['daily-work.create']);
     const canVerifyDailyWork = Boolean(can?.['daily-work.verify']);
@@ -368,14 +372,22 @@ export function AppTopNavbar() {
     const pendingDailyVerifications = navCounts?.pendingDailyVerifications ?? 0;
     const myAssignmentsCount = navCounts?.myAssignments ?? 0;
     const poolAvailableCount = navCounts?.poolAvailable ?? 0;
-    const pendingUnitActions = navCounts?.pendingUnitActions ?? 0;
-    const hasUnitInbox = Boolean(navCounts?.hasUnitInbox);
-    const dispatchBadgeCount =
-        pendingApprovalsCount + pendingExtendsCount + pendingUnitActions;
+    const myTasksTotal = myAssignmentsCount + poolAvailableCount;
+    const canAccessApprovals = canApproveRequests || canDecideExtends;
+    const totalApprovalsCount = pendingApprovalsCount + pendingExtendsCount;
+    const approvalsHref = activeTenant
+        ? canApproveRequests &&
+          (pendingApprovalsCount > 0 || !canDecideExtends || pendingExtendsCount === 0)
+            ? workOrdersApprovals({ tenant: activeTenant })
+            : workOrdersExtendApprovals({ tenant: activeTenant })
+        : null;
+    const isApprovalsTabActive =
+        currentUrl.includes('/work-orders/approvals') ||
+        currentUrl.includes('/work-orders/extend-approvals');
 
     const brandHref = activeTenant ? dashboard({ tenant: activeTenant }) : '/admin/dashboard';
 
-    // Daily Work dropdown items (untuk staf, HOD, TL, GM, Super Admin)
+    // Daily Work dropdown items (3 item bersih: Antrean Verifikasi digabung ke Pantau Tim Harian)
     const dailyWorkItems: DropdownEntry[] = activeTenant
         ? [
               ...(canReadDailyWork
@@ -392,22 +404,9 @@ export function AppTopNavbar() {
                   ? [
                         {
                             title: 'Pantau Tim Harian',
-                            description: 'Progres tugas harian departemen & divisi',
+                            description: 'Progres tim & antrean verifikasi harian',
                             href: dailyWorkTeam({ tenant: activeTenant }),
                             icon: Users,
-                        },
-                    ]
-                  : []),
-              ...(canVerifyDailyWork
-                  ? [
-                        {
-                            title: 'Antrean Verifikasi',
-                            description: 'Setujui atau revisi hasil tugas tim',
-                            href: dailyWorkTeam(
-                                { tenant: activeTenant },
-                                { query: { tab: 'verification' } },
-                            ),
-                            icon: ListChecks,
                             badge: pendingDailyVerifications,
                         },
                     ]
@@ -419,62 +418,6 @@ export function AppTopNavbar() {
                             description: 'Atur tugas rutin & tambahan',
                             href: dailyWorkTemplates({ tenant: activeTenant }),
                             icon: ListChecks,
-                        },
-                    ]
-                  : []),
-          ]
-        : [];
-
-    // Tugas & Approval dropdown
-    const dispatchItems: DropdownEntry[] = activeTenant
-        ? [
-              ...(hasEmployeeLink
-                  ? [
-                        {
-                            title: 'Tugasan Saya',
-                            description:
-                                poolAvailableCount > 0
-                                    ? `${myAssignmentsCount} tugas Anda · ${poolAvailableCount} di Papan Unit`
-                                    : 'WO yang ditugaskan kepada Anda',
-                            href: workOrdersMy({ tenant: activeTenant }),
-                            icon: Wrench,
-                            badge: myAssignmentsCount + poolAvailableCount,
-                        },
-                    ]
-                  : []),
-              ...(hasUnitInbox || pendingUnitActions > 0
-                  ? [
-                        {
-                            title: 'Masuk Unit Saya',
-                            description: 'Terima, delegasi & verifikasi WO unit Anda',
-                            href: workOrdersIndex(
-                                { tenant: activeTenant },
-                                { query: { tab: 'unit' } },
-                            ),
-                            icon: Inbox,
-                            badge: pendingUnitActions,
-                        },
-                    ]
-                  : []),
-              ...(canApproveRequests
-                  ? [
-                        {
-                            title: 'Persetujuan Atasan',
-                            description: 'Review & otorisasi pengajuan WO tim Anda',
-                            href: workOrdersApprovals({ tenant: activeTenant }),
-                            icon: FileClock,
-                            badge: pendingApprovalsCount,
-                        },
-                    ]
-                  : []),
-              ...(canDecideExtends
-                  ? [
-                        {
-                            title: 'Persetujuan Extend',
-                            description: 'Keputusan perpanjangan tenggat',
-                            href: workOrdersExtendApprovals({ tenant: activeTenant }),
-                            icon: Hourglass,
-                            badge: pendingExtendsCount,
                         },
                     ]
                   : []),
@@ -657,7 +600,7 @@ export function AppTopNavbar() {
                                     <div className="space-y-2 rounded-lg border border-border bg-surface-raised p-2.5 text-xs">
                                         <p className="font-semibold text-ink">Standar SLA Work Order</p>
                                         <div className="flex items-center justify-between text-ink-muted">
-                                            <span>Urgent (Kecelakaan / Owner)</span>
+                                            <span>Urgent / Prioritas Owner</span>
                                             <span className="font-mono font-semibold text-danger">
                                                 3 hari kerja
                                             </span>
@@ -671,7 +614,7 @@ export function AppTopNavbar() {
                                         <div className="flex items-center justify-between text-ink-muted">
                                             <span>Eskalasi Otomatis</span>
                                             <span className="font-mono font-semibold text-warning">
-                                                H+3 · H+5 · H+6
+                                                H+7 · H+10 · H+12
                                             </span>
                                         </div>
                                     </div>
@@ -754,6 +697,24 @@ export function AppTopNavbar() {
                                         badge={openWoCount}
                                         isActiveOverride={isWorkOrdersTabActive}
                                     />
+                                    {hasEmployeeLink && (
+                                        <TopNavLink
+                                            href={workOrdersMy({ tenant: activeTenant })}
+                                            icon={Wrench}
+                                            label="Tugasan Saya"
+                                            badge={myTasksTotal}
+                                        />
+                                    )}
+                                    {canAccessApprovals && approvalsHref && (
+                                        <TopNavLink
+                                            href={approvalsHref}
+                                            icon={FileClock}
+                                            label="Persetujuan"
+                                            badge={totalApprovalsCount}
+                                            badgeTone="danger"
+                                            isActiveOverride={isApprovalsTabActive}
+                                        />
+                                    )}
                                     {dailyWorkItems.length === 1 ? (
                                         <TopNavLink
                                             href={dailyWorkItems[0].href}
@@ -769,14 +730,6 @@ export function AppTopNavbar() {
                                             badge={pendingDailyVerifications}
                                         />
                                     ) : null}
-                                    {dispatchItems.length > 0 && (
-                                        <TopNavDropdown
-                                            icon={Wrench}
-                                            label="Tugas & Approval"
-                                            items={dispatchItems}
-                                            badge={dispatchBadgeCount}
-                                        />
-                                    )}
                                 </>
                             )}
 
