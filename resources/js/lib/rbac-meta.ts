@@ -1,4 +1,5 @@
 import {
+    AlarmClock,
     BriefcaseBusiness,
     Building2,
     CalendarClock,
@@ -228,6 +229,13 @@ export const GROUP_META: Record<string, GroupMeta> = {
         icon: Wrench,
         order: 10,
     },
+    escalation: {
+        label: 'Eskalasi Keterlambatan SLA',
+        description: 'Aturan jenjang dan penerima eskalasi Work Order lewat deadline (H+7, H+10, H+12)',
+        macro: 'operasional',
+        icon: AlarmClock,
+        order: 5,
+    },
     akun: {
         label: 'Akun & Penetapan Peran',
         description: 'Penetapan peran pengguna pada akun karyawan yang tertaut',
@@ -449,6 +457,17 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
         label: 'Hapus Jenis Pekerjaan',
         description: 'Menghapus jenis pekerjaan yang belum digunakan pada Work Order.',
         verb: 'Hapus',
+    },
+
+    'escalation.read': {
+        label: 'Lihat Pengaturan Eskalasi SLA',
+        description: 'Melihat jenjang hari, penerima notifikasi, dan riwayat eskalasi Work Order.',
+        verb: 'Lihat',
+    },
+    'escalation.update': {
+        label: 'Kelola Pengaturan Eskalasi SLA',
+        description: 'Menambah, mengubah, menghapus jenjang eskalasi serta menyalin aturan antar cabang.',
+        verb: 'Kelola',
     },
 
     'akun.read': {

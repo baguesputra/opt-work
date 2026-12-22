@@ -53,6 +53,8 @@ export type Auth = {
         'work-type.create': boolean;
         'work-type.update': boolean;
         'work-type.delete': boolean;
+        'escalation.read': boolean;
+        'escalation.update': boolean;
         'work-order.read': boolean;
         'work-order.create': boolean;
         'work-order.update': boolean;

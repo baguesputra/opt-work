@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Settings\EscalationController;
 use App\Http\Controllers\Settings\GateSyncController;
 use App\Http\Controllers\Settings\PermissionController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -31,6 +32,10 @@ Route::middleware(['auth'])->group(function () {
 
         if ($user?->can('work-type.read')) {
             return to_route('work-types.index');
+        }
+
+        if ($user?->can('escalation.read')) {
+            return to_route('escalation.index');
         }
 
         return to_route('profile.edit');
@@ -88,4 +93,14 @@ Route::middleware(['auth'])->prefix('settings/work-types')->name('work-types.')-
     Route::post('/', [WorkTypeController::class, 'store'])->name('store');
     Route::patch('{workType}', [WorkTypeController::class, 'update'])->name('update');
     Route::delete('{workType}', [WorkTypeController::class, 'destroy'])->name('destroy');
+});
+
+// Pengaturan Eskalasi Keterlambatan SLA per cabang (terkontrol escalation.*).
+Route::middleware(['auth'])->prefix('settings/escalation')->name('escalation.')->group(function (): void {
+    Route::get('/', [EscalationController::class, 'index'])->name('index');
+    Route::post('/rules', [EscalationController::class, 'store'])->name('rules.store');
+    Route::patch('/rules/{rule}', [EscalationController::class, 'update'])->name('rules.update');
+    Route::delete('/rules/{rule}', [EscalationController::class, 'destroy'])->name('rules.destroy');
+    Route::post('/copy', [EscalationController::class, 'copyToTenants'])->name('copy');
+    Route::get('/simulate', [EscalationController::class, 'simulate'])->name('simulate');
 });

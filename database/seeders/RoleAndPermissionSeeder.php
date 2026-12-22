@@ -195,9 +195,14 @@ class RoleAndPermissionSeeder extends Seeder
             'work-type.read', 'work-type.create', 'work-type.update', 'work-type.delete',
         ];
 
+        $escalationPermissions = [
+            'escalation.read', 'escalation.update',
+        ];
+
         return [
             ...$masterDataPermissions,
             ...$workTypePermissions,
+            ...$escalationPermissions,
             ...$workOrderPermissions,
             ...$workPlanningPermissions,
             ...$dailyWorkPermissions,
@@ -268,12 +273,17 @@ class RoleAndPermissionSeeder extends Seeder
             'work-type.read', 'work-type.create', 'work-type.update', 'work-type.delete',
         ];
 
+        $escalationPermissions = [
+            'escalation.read', 'escalation.update',
+        ];
+
         return [
             'super_admin' => [],
 
             'admin_tenant' => [
                 ...$masterDataAdminPermissions,
                 ...$workTypePermissions,
+                ...$escalationPermissions,
                 ...$akunPermissions,
                 ...$whatsappPermissions,
                 ...$gatePermissions,
@@ -285,6 +295,7 @@ class RoleAndPermissionSeeder extends Seeder
 
             'general_manager' => [
                 ...$masterDataReadPermissions,
+                ...$escalationPermissions,
                 'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.approve-request', 'work-order.finalize',
                 ...$workPlanningPermissions,
                 ...$dailyWorkPermissions,
@@ -293,6 +304,7 @@ class RoleAndPermissionSeeder extends Seeder
 
             'deputy_general_manager' => [
                 ...$masterDataReadPermissions,
+                ...$escalationPermissions,
                 'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.approve-request', 'work-order.finalize',
                 ...$workPlanningPermissions,
                 ...$dailyWorkPermissions,
@@ -355,6 +367,7 @@ class RoleAndPermissionSeeder extends Seeder
                 'work-order.read',
                 'work-planning.read',
                 'daily-work.read',
+                'escalation.read',
                 'dashboard.read',
             ],
 

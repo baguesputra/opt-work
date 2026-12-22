@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
-import { MessageCircle, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, MessageCircle, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
@@ -34,22 +34,38 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const canSeeWhatsApp = Boolean(auth?.can?.['whatsapp.read']);
     const canSeeGate = Boolean(auth?.can?.['gate.read']);
     const canSeeWorkTypes = Boolean(auth?.can?.['work-type.read']);
+    const canSeeEscalation = Boolean(auth?.can?.['escalation.read']);
 
     const sections: SettingsNavSection[] = [
         {
             id: 'operational',
             label: 'Master Operasional',
-            items: canSeeWorkTypes
-                ? [
-                      {
-                          title: 'Jenis Pekerjaan',
-                          description: 'Kategori pekerjaan Work Order',
-                          href: workTypesIndex(),
-                          icon: Wrench,
-                          isActive: isCurrentOrParentUrl('/settings/work-types'),
-                      },
-                  ]
-                : [],
+            items: [
+                ...(canSeeWorkTypes
+                    ? [
+                          {
+                              title: 'Jenis Pekerjaan',
+                              description: 'Kategori pekerjaan Work Order',
+                              href: workTypesIndex(),
+                              icon: Wrench,
+                              isActive:
+                                  isCurrentOrParentUrl('/settings/work-types'),
+                          } satisfies SettingsNavEntry,
+                      ]
+                    : []),
+                ...(canSeeEscalation
+                    ? [
+                          {
+                              title: 'Eskalasi SLA',
+                              description: 'Jenjang eskalasi H+7, H+10, H+12',
+                              href: '/settings/escalation',
+                              icon: AlarmClock,
+                              isActive:
+                                  isCurrentOrParentUrl('/settings/escalation'),
+                          } satisfies SettingsNavEntry,
+                      ]
+                    : []),
+            ],
         },
         {
             id: 'access',

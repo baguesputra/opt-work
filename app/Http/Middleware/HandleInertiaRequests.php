@@ -131,6 +131,9 @@ class HandleInertiaRequests extends Middleware
                     'work-type.create' => (bool) ($user?->can('work-type.create')),
                     'work-type.update' => (bool) ($user?->can('work-type.update')),
                     'work-type.delete' => (bool) ($user?->can('work-type.delete')),
+                    // Eskalasi keterlambatan SLA per cabang.
+                    'escalation.read' => (bool) ($user?->can('escalation.read')),
+                    'escalation.update' => (bool) ($user?->can('escalation.update')),
                     // Work Order & Work Planning.
                     'work-order.read' => (bool) ($user?->can('work-order.read')),
                     'work-order.create' => (bool) ($user?->can('work-order.create')),
