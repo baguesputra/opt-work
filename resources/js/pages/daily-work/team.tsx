@@ -13,24 +13,29 @@ import {
     Clock,
     ListChecks,
     MapPin,
-    PenLine,
-    RefreshCw,
     Search,
     ShieldCheck,
-    Sparkles,
     UserRound,
     Users,
     X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
+    DailyWorkDetailDialog,
+    type DailyWorkListItem,
+    DailyWorkPhotoThumbnails,
+    DailyWorkSourceBadge,
+    DailyWorkStatusBadge,
+} from '@/components/daily-work/daily-work-detail-dialog';
+import {
     type DepartmentOption,
     type EscalatableDailyWork,
     EscalateToWoDialog,
 } from '@/components/daily-work/escalate-to-wo-dialog';
+import { ImageLightbox, type LightboxImage } from '@/components/enterprise/image-lightbox';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
@@ -62,9 +67,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
-    DAILY_WORK_STATUS_META,
     EXCUSE_PRESETS,
-    type DailyWorkStatus,
     formatDateId,
     formatTimeShort,
     shiftDateLocal,
@@ -83,40 +86,7 @@ import {
 import { excuseDay } from '@/routes/daily-work/team';
 import { show as workOrdersShow } from '@/routes/work-orders';
 
-type DailyWorkItem = {
-    id: string;
-    work_date: string;
-    title: string;
-    description: string | null;
-    location: string | null;
-    due_time: string | null;
-    require_photo: boolean;
-    require_verification: boolean;
-    status: DailyWorkStatus;
-    done_at: string | null;
-    result_notes: string | null;
-    attachments_urls: string[];
-    attachments_count: number;
-    submitted_at: string | null;
-    verified_at: string | null;
-    verifier_name: string | null;
-    verification_notes: string | null;
-    rejected_at: string | null;
-    rejecter_name: string | null;
-    rejection_reason: string | null;
-    rejection_count: number;
-    excused_at: string | null;
-    excuser_name: string | null;
-    excuse_reason: string | null;
-    is_late: boolean;
-    source: 'template' | 'adhoc' | 'self_log';
-    template_id: string | null;
-    escalated_work_order: {
-        id: string;
-        nomor_wo: string;
-        status: string;
-    } | null;
-};
+type DailyWorkItem = DailyWorkListItem;
 
 type VerificationEntry = DailyWorkItem & {
     employee_id: string;
@@ -231,23 +201,6 @@ type DetailProps = InertiaConfig['sharedPageProps'] & {
 };
 
 type PageProps = OverviewProps | DetailProps;
-
-function StatusChip({ status }: { status: DailyWorkStatus }) {
-    const meta = DAILY_WORK_STATUS_META[status] ?? DAILY_WORK_STATUS_META.pending;
-    const Icon = meta.icon;
-
-    return (
-        <span
-            className={cn(
-                'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
-                meta.badge,
-            )}
-        >
-            <Icon aria-hidden="true" className="size-3.5" />
-            {meta.shortLabel}
-        </span>
-    );
-}
 
 function RejectDialog({
     target,
@@ -470,9 +423,23 @@ function OverviewView(props: OverviewProps) {
         item: EscalatableDailyWork;
         defaultDepartmentId: string | null;
     } | null>(null);
-    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+    const [detailItem, setDetailItem] = useState<VerificationEntry | null>(null);
+    const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number } | null>(
+        null,
+    );
     const [busyId, setBusyId] = useState<string | null>(null);
     const skipFirstQuery = useRef(true);
+
+    const openLightbox = (urls: string[], startIndex: number, title: string) => {
+        setLightbox({
+            images: urls.map((url, idx) => ({
+                url,
+                alt: `Bukti ${idx + 1} - ${title}`,
+                caption: title,
+            })),
+            index: startIndex,
+        });
+    };
 
     useEffect(() => {
         setSearchTerm(filters.search);
@@ -616,47 +583,47 @@ function OverviewView(props: OverviewProps) {
                     )}
                 </div>
 
-                {/* Stat Strip */}
+                {/* Stat Strip (compact) */}
                 <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-4">
-                    <div className="bg-card p-3.5">
+                    <div className="bg-card p-2.5 sm:p-3">
                         <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Kepatuhan Tim (SOP)</p>
-                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
+                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
                             {teamStats.completion_rate}%
                         </p>
-                        <p className="text-[11px] text-ink-subtle">
+                        <p className="mt-0.5 text-[11px] text-ink-subtle">
                             {teamStats.completed}/{teamStats.effective_total} selesai
                             {teamStats.self_log_total > 0
                                 ? ` · +${teamStats.self_log_verified}/${teamStats.self_log_total} mandiri`
                                 : ''}
                         </p>
                     </div>
-                    <div className="bg-card p-3.5">
+                    <div className="bg-card p-2.5 sm:p-3">
                         <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Karyawan Terpantau</p>
-                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
+                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
                             {teamStats.employees_count}
                         </p>
-                        <p className="text-[11px] text-ink-subtle">
+                        <p className="mt-0.5 text-[11px] text-ink-subtle">
                             {teamStats.pending + teamStats.in_progress} tugas berjalan/belum
                         </p>
                     </div>
-                    <div className="bg-card p-3.5">
+                    <div className="bg-card p-2.5 sm:p-3">
                         <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Menunggu Verifikasi</p>
-                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-warning tabular-nums">
+                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-warning tabular-nums">
                             {teamStats.pending_verifications}
                         </p>
-                        <p className="text-[11px] text-ink-subtle">
+                        <p className="mt-0.5 text-[11px] text-ink-subtle">
                             Antrean aktif semua tanggal
                             {filters.verification_scope === 'date'
                                 ? ` · ${teamStats.verification_queue_total ?? verificationQueue.length} pada tanggal ini`
                                 : ''}
                         </p>
                     </div>
-                    <div className="bg-card p-3.5">
+                    <div className="bg-card p-2.5 sm:p-3">
                         <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Revisi / Dikecualikan</p>
-                        <p className="mt-1 font-sans text-[26px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
+                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
                             {teamStats.rejected} / {teamStats.excused}
                         </p>
-                        <p className="text-[11px] text-ink-subtle">Revisi / Cuti & Libur</p>
+                        <p className="mt-0.5 text-[11px] text-ink-subtle">Revisi / Cuti & Libur</p>
                     </div>
                 </div>
 
@@ -760,12 +727,27 @@ function OverviewView(props: OverviewProps) {
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
-                                        {employeeSummaries.map((emp) => (
-                                            <TableRow key={emp.employee_id}>
-                                                <TableCell className="font-medium text-ink">
+                                        {employeeSummaries.map((emp) => {
+                                            const detailUrl = team(
+                                                { tenant },
+                                                {
+                                                    query: {
+                                                        employee: emp.employee_id,
+                                                        date,
+                                                    },
+                                                },
+                                            ).url;
+
+                                            return (
+                                            <TableRow
+                                                key={emp.employee_id}
+                                                onClick={() => router.visit(detailUrl)}
+                                                className="cursor-pointer transition-colors hover:bg-surface-raised/60"
+                                            >
+                                                <TableCell className="py-2 font-medium text-ink">
                                                     {emp.nama_employee}
                                                 </TableCell>
-                                                <TableCell className="text-xs text-ink-muted">
+                                                <TableCell className="py-2 text-xs text-ink-muted">
                                                     <div>{emp.department_name ?? '—'}</div>
                                                     {emp.division_name && (
                                                         <div className="text-ink-subtle">
@@ -773,7 +755,7 @@ function OverviewView(props: OverviewProps) {
                                                         </div>
                                                     )}
                                                 </TableCell>
-                                                <TableCell className="min-w-[160px]">
+                                                <TableCell className="min-w-[160px] py-2">
                                                     <div className="flex items-center gap-2">
                                                         <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-sunken">
                                                             <div
@@ -837,13 +819,17 @@ function OverviewView(props: OverviewProps) {
                                                         )}
                                                     </div>
                                                 </TableCell>
-                                                <TableCell className="text-right">
+                                                <TableCell
+                                                    className="py-2 text-right"
+                                                    onClick={(event) => event.stopPropagation()}
+                                                >
                                                     <div className="inline-flex items-center gap-1.5">
                                                         {can_verify && emp.total > emp.completed + emp.excused && (
                                                             <Button
                                                                 type="button"
                                                                 variant="ghost"
                                                                 size="sm"
+                                                                className="h-7.5 px-2 text-xs"
                                                                 onClick={() =>
                                                                     setExcuseTarget({
                                                                         mode: 'day',
@@ -861,26 +847,21 @@ function OverviewView(props: OverviewProps) {
                                                                 Libur/Cuti
                                                             </Button>
                                                         )}
-                                                        <Button asChild variant="outline" size="sm">
-                                                            <Link
-                                                                href={team(
-                                                                    { tenant },
-                                                                    {
-                                                                        query: {
-                                                                            employee:
-                                                                                emp.employee_id,
-                                                                            date,
-                                                                        },
-                                                                    },
-                                                                )}
-                                                            >
+                                                        <Button
+                                                            asChild
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-7.5 px-2.5 text-xs"
+                                                        >
+                                                            <Link href={detailUrl}>
                                                                 Detail
                                                             </Link>
                                                         </Button>
                                                     </div>
                                                 </TableCell>
                                             </TableRow>
-                                        ))}
+                                            );
+                                        })}
                                     </TableBody>
                                 </Table>
                             </Card>
@@ -982,58 +963,350 @@ function OverviewView(props: OverviewProps) {
                         )}
 
                         {verificationQueue.length > 0 ? (
-                            <div className="flex flex-col gap-3">
-                                {verificationQueue.map((item) => {
-                                    const checked = selectedIds.includes(item.id);
-                                    return (
-                                        <Card key={item.id} className="border-border py-4 shadow-card">
-                                            <CardContent className="flex flex-col gap-3 px-4">
-                                                <div className="flex items-start justify-between gap-3">
-                                                    <div className="flex items-start gap-3">
-                                                        {can_verify && (
-                                                            <Checkbox
-                                                                checked={checked}
-                                                                className="mt-1"
-                                                                onCheckedChange={(val) =>
-                                                                    setSelectedIds((prev) =>
-                                                                        val
-                                                                            ? [...prev, item.id]
-                                                                            : prev.filter(
-                                                                                  (id) =>
-                                                                                      id !==
-                                                                                      item.id,
-                                                                              ),
-                                                                    )
-                                                                }
-                                                            />
+                            <>
+                                {/* Desktop Dense Table */}
+                                <Card className="hidden overflow-hidden border-border py-0 shadow-card md:block">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                                {can_verify && (
+                                                    <TableHead className="w-10 pr-0">
+                                                        <Checkbox
+                                                            aria-label="Pilih semua antrean"
+                                                            checked={allSelected}
+                                                            onCheckedChange={(checked) =>
+                                                                setSelectedIds(
+                                                                    checked ? allQueueIds : [],
+                                                                )
+                                                            }
+                                                        />
+                                                    </TableHead>
+                                                )}
+                                                <TableHead className="w-[200px]">
+                                                    Karyawan &amp; Unit
+                                                </TableHead>
+                                                <TableHead className="min-w-[260px]">
+                                                    Tugas &amp; Catatan
+                                                </TableHead>
+                                                <TableHead className="w-[155px]">
+                                                    Tanggal &amp; Waktu
+                                                </TableHead>
+                                                <TableHead className="w-[110px]">Bukti</TableHead>
+                                                <TableHead className="w-[180px] text-right">
+                                                    Aksi
+                                                </TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {verificationQueue.map((item) => {
+                                                const checked = selectedIds.includes(item.id);
+                                                return (
+                                                    <TableRow
+                                                        key={item.id}
+                                                        onClick={() => setDetailItem(item)}
+                                                        className={cn(
+                                                            'cursor-pointer transition-colors hover:bg-surface-raised/60',
+                                                            checked && 'bg-brand-soft/40',
                                                         )}
-                                                        <div>
-                                                            <div className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
-                                                                <span className="font-semibold text-ink">
-                                                                    {item.employee_name}
-                                                                </span>
-                                                                {item.department_name && (
-                                                                    <span>
-                                                                        · {item.department_name}
+                                                    >
+                                                        {can_verify && (
+                                                            <TableCell
+                                                                className="py-2 pr-0 align-middle"
+                                                                onClick={(event) =>
+                                                                    event.stopPropagation()
+                                                                }
+                                                            >
+                                                                <Checkbox
+                                                                    aria-label={`Pilih ${item.title}`}
+                                                                    checked={checked}
+                                                                    onCheckedChange={(val) =>
+                                                                        setSelectedIds((prev) =>
+                                                                            val
+                                                                                ? [...prev, item.id]
+                                                                                : prev.filter(
+                                                                                      (id) =>
+                                                                                          id !==
+                                                                                          item.id,
+                                                                                  ),
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </TableCell>
+                                                        )}
+                                                        <TableCell className="max-w-[220px] py-2 align-middle">
+                                                            <p className="truncate text-sm font-medium text-ink">
+                                                                {item.employee_name}
+                                                            </p>
+                                                            <p className="truncate text-[11px] text-ink-muted">
+                                                                {[
+                                                                    item.department_name,
+                                                                    item.division_name
+                                                                        ? `Div. ${item.division_name}`
+                                                                        : null,
+                                                                ]
+                                                                    .filter(Boolean)
+                                                                    .join(' · ') || '—'}
+                                                            </p>
+                                                        </TableCell>
+
+                                                        <TableCell className="max-w-[360px] py-2 align-middle">
+                                                            <div className="flex flex-col gap-0.5">
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <DailyWorkSourceBadge
+                                                                        source={item.source}
+                                                                        className="shrink-0"
+                                                                    />
+                                                                    <span className="truncate text-sm font-medium text-ink">
+                                                                        {item.title}
                                                                     </span>
-                                                                )}
-                                                                {item.division_name && (
-                                                                    <span>
-                                                                        · Div. {item.division_name}
-                                                                    </span>
+                                                                    {item.escalated_work_order && (
+                                                                        <Link
+                                                                            href={workOrdersShow({
+                                                                                tenant,
+                                                                                workOrder:
+                                                                                    item
+                                                                                        .escalated_work_order
+                                                                                        .id,
+                                                                            })}
+                                                                            onClick={(event) =>
+                                                                                event.stopPropagation()
+                                                                            }
+                                                                            className="inline-flex shrink-0 items-center gap-0.5 rounded border border-brand/30 bg-brand-soft px-1.5 py-0 font-mono text-[10px] font-semibold text-brand hover:underline"
+                                                                        >
+                                                                            {
+                                                                                item
+                                                                                    .escalated_work_order
+                                                                                    .nomor_wo
+                                                                            }
+                                                                        </Link>
+                                                                    )}
+                                                                </div>
+                                                                {(item.result_notes ||
+                                                                    item.location) && (
+                                                                    <p className="truncate text-xs text-ink-muted">
+                                                                        {item.result_notes
+                                                                            ? `"${item.result_notes}"`
+                                                                            : ''}
+                                                                        {item.result_notes &&
+                                                                        item.location
+                                                                            ? ' · '
+                                                                            : ''}
+                                                                        {item.location && (
+                                                                            <span className="inline-flex items-center gap-0.5 text-ink-subtle">
+                                                                                <MapPin
+                                                                                    aria-hidden="true"
+                                                                                    className="inline size-3"
+                                                                                />
+                                                                                {item.location}
+                                                                            </span>
+                                                                        )}
+                                                                    </p>
                                                                 )}
                                                             </div>
-                                                            <p className="mt-0.5 text-base font-semibold text-ink">
-                                                                {item.title}
-                                                            </p>
-                                                        </div>
-                                                    </div>
+                                                        </TableCell>
 
+                                                        <TableCell className="py-2 align-middle">
+                                                            <div className="flex flex-col items-start gap-0.5 text-xs">
+                                                                <span className="font-mono text-[11px] whitespace-nowrap text-ink tabular-nums">
+                                                                    {item.work_date}
+                                                                    {item.submitted_at
+                                                                        ? ` · ${formatTimeShort(item.submitted_at)}`
+                                                                        : ''}
+                                                                </span>
+                                                                {item.due_time &&
+                                                                item.submitted_at ? (
+                                                                    <span
+                                                                        className={cn(
+                                                                            'rounded px-1.5 py-0 text-[10px] font-semibold',
+                                                                            item.is_late
+                                                                                ? 'bg-red-500/10 text-red-700 dark:text-red-300'
+                                                                                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                                                                        )}
+                                                                    >
+                                                                        {item.is_late
+                                                                            ? `Lewat ${item.due_time}`
+                                                                            : 'Tepat waktu'}
+                                                                    </span>
+                                                                ) : item.due_time ? (
+                                                                    <span className="inline-flex items-center gap-0.5 text-[10px] text-ink-subtle">
+                                                                        <Clock
+                                                                            aria-hidden="true"
+                                                                            className="size-2.5"
+                                                                        />
+                                                                        Target {item.due_time}
+                                                                    </span>
+                                                                ) : null}
+                                                            </div>
+                                                        </TableCell>
+
+                                                        <TableCell className="py-2 align-middle">
+                                                            <DailyWorkPhotoThumbnails
+                                                                urls={item.attachments_urls}
+                                                                title={item.title}
+                                                                requirePhoto={item.require_photo}
+                                                                isCompleted={false}
+                                                                onOpenLightbox={openLightbox}
+                                                            />
+                                                        </TableCell>
+
+                                                        <TableCell
+                                                            className="py-2 text-right align-middle"
+                                                            onClick={(event) =>
+                                                                event.stopPropagation()
+                                                            }
+                                                        >
+                                                            <div className="inline-flex items-center justify-end gap-1">
+                                                                {can_verify && (
+                                                                    <>
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="sm"
+                                                                            disabled={
+                                                                                busyId === item.id
+                                                                            }
+                                                                            onClick={() =>
+                                                                                handleVerifyOne(
+                                                                                    item.id,
+                                                                                )
+                                                                            }
+                                                                            className="h-7.5 px-2 text-xs"
+                                                                        >
+                                                                            <Check
+                                                                                aria-hidden="true"
+                                                                                className="size-3.5"
+                                                                            />
+                                                                            Setujui
+                                                                        </Button>
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="icon"
+                                                                            variant="outline"
+                                                                            title="Tolak / Revisi"
+                                                                            aria-label={`Tolak ${item.title}`}
+                                                                            disabled={
+                                                                                busyId === item.id
+                                                                            }
+                                                                            onClick={() =>
+                                                                                setRejectTarget({
+                                                                                    id: item.id,
+                                                                                    title: item.title,
+                                                                                    employee_name:
+                                                                                        item.employee_name,
+                                                                                })
+                                                                            }
+                                                                            className="size-7.5"
+                                                                        >
+                                                                            <X
+                                                                                aria-hidden="true"
+                                                                                className="size-3.5 text-danger"
+                                                                            />
+                                                                        </Button>
+                                                                    </>
+                                                                )}
+                                                                {can_create_wo &&
+                                                                    !item.escalated_work_order && (
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="icon"
+                                                                            variant="outline"
+                                                                            title="Eskalasi ke Work Order"
+                                                                            aria-label={`Eskalasi ${item.title} ke Work Order`}
+                                                                            onClick={() =>
+                                                                                setEscalateTarget({
+                                                                                    item,
+                                                                                    defaultDepartmentId:
+                                                                                        item.department_id,
+                                                                                })
+                                                                            }
+                                                                            className="size-7.5"
+                                                                        >
+                                                                            <ArrowUpRight
+                                                                                aria-hidden="true"
+                                                                                className="size-3.5"
+                                                                            />
+                                                                        </Button>
+                                                                    )}
+                                                            </div>
+                                                        </TableCell>
+                                                    </TableRow>
+                                                );
+                                            })}
+                                        </TableBody>
+                                    </Table>
+                                </Card>
+
+                                {/* Mobile Compact List */}
+                                <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card md:hidden">
+                                    {verificationQueue.map((item) => {
+                                        const checked = selectedIds.includes(item.id);
+                                        return (
+                                            <div
+                                                key={item.id}
+                                                onClick={() => setDetailItem(item)}
+                                                className={cn(
+                                                    'flex cursor-pointer flex-col gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-raised/60',
+                                                    checked && 'bg-brand-soft/40',
+                                                )}
+                                            >
+                                                <div className="flex items-start gap-2.5">
+                                                    {can_verify && (
+                                                        <Checkbox
+                                                            checked={checked}
+                                                            className="mt-0.5"
+                                                            onClick={(event) =>
+                                                                event.stopPropagation()
+                                                            }
+                                                            onCheckedChange={(val) =>
+                                                                setSelectedIds((prev) =>
+                                                                    val
+                                                                        ? [...prev, item.id]
+                                                                        : prev.filter(
+                                                                              (id) =>
+                                                                                  id !== item.id,
+                                                                          ),
+                                                                )
+                                                            }
+                                                        />
+                                                    )}
+                                                    <div className="min-w-0 flex-1">
+                                                        <div className="flex items-center justify-between gap-2">
+                                                            <p className="truncate text-xs font-medium text-ink-muted">
+                                                                {item.employee_name}
+                                                            </p>
+                                                            <span className="shrink-0 font-mono text-[10px] text-ink-subtle tabular-nums">
+                                                                {item.work_date}
+                                                                {item.submitted_at
+                                                                    ? ` · ${formatTimeShort(item.submitted_at)}`
+                                                                    : ''}
+                                                            </span>
+                                                        </div>
+                                                        <p className="truncate text-sm font-medium text-ink">
+                                                            {item.title}
+                                                        </p>
+                                                        {item.result_notes && (
+                                                            <p className="truncate text-xs text-ink-muted">
+                                                                "{item.result_notes}"
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                </div>
+
+                                                <div
+                                                    className="flex items-center justify-between gap-2"
+                                                    onClick={(event) => event.stopPropagation()}
+                                                >
                                                     <div className="flex items-center gap-1.5">
+                                                        <DailyWorkPhotoThumbnails
+                                                            urls={item.attachments_urls}
+                                                            title={item.title}
+                                                            requirePhoto={item.require_photo}
+                                                            isCompleted={false}
+                                                            onOpenLightbox={openLightbox}
+                                                        />
                                                         {item.due_time && item.submitted_at && (
-                                                            <Badge
+                                                            <span
                                                                 className={cn(
-                                                                    'border-transparent',
+                                                                    'rounded px-1.5 py-0.5 text-[10px] font-semibold',
                                                                     item.is_late
                                                                         ? 'bg-red-500/10 text-red-700 dark:text-red-300'
                                                                         : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
@@ -1041,182 +1314,56 @@ function OverviewView(props: OverviewProps) {
                                                             >
                                                                 {item.is_late
                                                                     ? `Lewat ${item.due_time}`
-                                                                    : `Tepat waktu`}
-                                                            </Badge>
+                                                                    : 'Tepat waktu'}
+                                                            </span>
                                                         )}
-                                                        <StatusChip status={item.status} />
                                                     </div>
-                                                </div>
-
-                                                <div className="flex flex-wrap items-center gap-3 text-xs text-ink-muted">
-                                                    {item.source === 'adhoc' ? (
-                                                        <Badge className="gap-1 border-transparent bg-owner-urgent-subtle text-owner-urgent">
-                                                            <Sparkles
-                                                                aria-hidden="true"
-                                                                className="size-3"
-                                                            />
-                                                            Tugas tambahan
-                                                        </Badge>
-                                                    ) : item.source === 'self_log' ? (
-                                                        <Badge className="gap-1 border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
-                                                            <PenLine
-                                                                aria-hidden="true"
-                                                                className="size-3"
-                                                            />
-                                                            Aktivitas Mandiri
-                                                        </Badge>
-                                                    ) : (
-                                                        <Badge className="gap-1 border-transparent bg-info-subtle text-info">
-                                                            <RefreshCw
-                                                                aria-hidden="true"
-                                                                className="size-3"
-                                                            />
-                                                            Rutin
-                                                        </Badge>
-                                                    )}
-                                                    {item.escalated_work_order && (
-                                                        <Link
-                                                            href={workOrdersShow({
-                                                                tenant,
-                                                                workOrder:
-                                                                    item.escalated_work_order.id,
-                                                            })}
-                                                            className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand hover:underline"
-                                                        >
-                                                            {item.escalated_work_order.nomor_wo}
-                                                            <ArrowUpRight
-                                                                aria-hidden="true"
-                                                                className="size-3"
-                                                            />
-                                                        </Link>
-                                                    )}
-                                                    <span>
-                                                        Tanggal: {formatDateId(item.work_date)}
-                                                    </span>
-                                                    {item.submitted_at && (
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <Clock
-                                                                aria-hidden="true"
-                                                                className="size-3.5"
-                                                            />
-                                                            Diserahkan{' '}
-                                                            {formatTimeShort(item.submitted_at)}
-                                                        </span>
-                                                    )}
-                                                    {item.location && (
-                                                        <span className="inline-flex items-center gap-1">
-                                                            <MapPin
-                                                                aria-hidden="true"
-                                                                className="size-3.5"
-                                                            />
-                                                            {item.location}
-                                                        </span>
+                                                    {can_verify && (
+                                                        <div className="flex items-center gap-1">
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                disabled={busyId === item.id}
+                                                                onClick={() =>
+                                                                    setRejectTarget({
+                                                                        id: item.id,
+                                                                        title: item.title,
+                                                                        employee_name:
+                                                                            item.employee_name,
+                                                                    })
+                                                                }
+                                                                className="h-7 px-2 text-xs"
+                                                            >
+                                                                <X
+                                                                    aria-hidden="true"
+                                                                    className="size-3.5 text-danger"
+                                                                />
+                                                                Tolak
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                disabled={busyId === item.id}
+                                                                onClick={() =>
+                                                                    handleVerifyOne(item.id)
+                                                                }
+                                                                className="h-7 px-2 text-xs"
+                                                            >
+                                                                <Check
+                                                                    aria-hidden="true"
+                                                                    className="size-3.5"
+                                                                />
+                                                                Setujui
+                                                            </Button>
+                                                        </div>
                                                     )}
                                                 </div>
-
-                                                {(item.result_notes ||
-                                                    item.attachments_urls.length > 0) && (
-                                                    <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface-sunken/60 p-3">
-                                                        {item.result_notes && (
-                                                            <p className="text-xs text-ink">
-                                                                {item.result_notes}
-                                                            </p>
-                                                        )}
-                                                        {item.attachments_urls.length > 0 && (
-                                                            <div className="flex flex-wrap gap-2">
-                                                                {item.attachments_urls.map(
-                                                                    (url, idx) => (
-                                                                        <button
-                                                                            key={url}
-                                                                            type="button"
-                                                                            onClick={() =>
-                                                                                setLightboxUrl(url)
-                                                                            }
-                                                                            className="overflow-hidden rounded-lg border border-border"
-                                                                        >
-                                                                            <img
-                                                                                src={url}
-                                                                                alt={`Bukti ${idx + 1}`}
-                                                                                className="size-18 object-cover"
-                                                                            />
-                                                                        </button>
-                                                                    ),
-                                                                )}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                )}
-
-                                                {(can_verify ||
-                                                    (can_create_wo &&
-                                                        !item.escalated_work_order)) && (
-                                                    <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
-                                                        {can_create_wo &&
-                                                            !item.escalated_work_order && (
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    variant="outline"
-                                                                    onClick={() =>
-                                                                        setEscalateTarget({
-                                                                            item,
-                                                                            defaultDepartmentId:
-                                                                                item.department_id,
-                                                                        })
-                                                                    }
-                                                                >
-                                                                    <ArrowUpRight
-                                                                        aria-hidden="true"
-                                                                        className="size-3.5"
-                                                                    />
-                                                                    Eskalasi ke WO
-                                                                </Button>
-                                                            )}
-                                                        {can_verify && (
-                                                            <>
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    variant="outline"
-                                                                    disabled={busyId === item.id}
-                                                                    onClick={() =>
-                                                                        setRejectTarget({
-                                                                            id: item.id,
-                                                                            title: item.title,
-                                                                            employee_name:
-                                                                                item.employee_name,
-                                                                        })
-                                                                    }
-                                                                >
-                                                                    <X
-                                                                        aria-hidden="true"
-                                                                        className="size-3.5 text-danger"
-                                                                    />
-                                                                    Tolak / Revisi
-                                                                </Button>
-                                                                <Button
-                                                                    type="button"
-                                                                    size="sm"
-                                                                    disabled={busyId === item.id}
-                                                                    onClick={() =>
-                                                                        handleVerifyOne(item.id)
-                                                                    }
-                                                                >
-                                                                    <Check
-                                                                        aria-hidden="true"
-                                                                        className="size-3.5"
-                                                                    />
-                                                                    Setujui Selesai
-                                                                </Button>
-                                                            </>
-                                                        )}
-                                                    </div>
-                                                )}
-                                            </CardContent>
-                                        </Card>
-                                    );
-                                })}
-                            </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </>
                         ) : (
                             <EmptyState
                                 icon={ShieldCheck}
@@ -1249,17 +1396,92 @@ function OverviewView(props: OverviewProps) {
                 defaultDepartmentId={escalateTarget?.defaultDepartmentId ?? null}
             />
 
-            <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
-                <DialogContent className="max-w-2xl p-3">
-                    {lightboxUrl && (
-                        <img
-                            src={lightboxUrl}
-                            alt="Pratinjau foto bukti"
-                            className="max-h-[80vh] w-full rounded-lg object-contain"
-                        />
-                    )}
-                </DialogContent>
-            </Dialog>
+            <DailyWorkDetailDialog
+                item={detailItem}
+                employee={
+                    detailItem
+                        ? {
+                              name: detailItem.employee_name,
+                              department_name: detailItem.department_name,
+                              division_name: detailItem.division_name,
+                          }
+                        : null
+                }
+                open={detailItem !== null}
+                onOpenChange={(open) => !open && setDetailItem(null)}
+                onOpenLightbox={openLightbox}
+                footer={
+                    detailItem && (
+                        <>
+                            {can_create_wo && !detailItem.escalated_work_order && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => {
+                                        const target = detailItem;
+                                        setDetailItem(null);
+                                        setEscalateTarget({
+                                            item: target,
+                                            defaultDepartmentId: target.department_id,
+                                        });
+                                    }}
+                                >
+                                    <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                                    Eskalasi ke WO
+                                </Button>
+                            )}
+                            {can_verify && (
+                                <>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={busyId === detailItem.id}
+                                        onClick={() => {
+                                            const target = detailItem;
+                                            setDetailItem(null);
+                                            setRejectTarget({
+                                                id: target.id,
+                                                title: target.title,
+                                                employee_name: target.employee_name,
+                                            });
+                                        }}
+                                    >
+                                        <X aria-hidden="true" className="size-3.5 text-danger" />
+                                        Tolak / Revisi
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={busyId === detailItem.id}
+                                        onClick={() => {
+                                            const targetId = detailItem.id;
+                                            setDetailItem(null);
+                                            handleVerifyOne(targetId);
+                                        }}
+                                    >
+                                        <Check aria-hidden="true" className="size-3.5" />
+                                        Setujui Selesai
+                                    </Button>
+                                </>
+                            )}
+                        </>
+                    )
+                }
+            />
+
+            <ImageLightbox
+                images={lightbox?.images ?? []}
+                index={lightbox?.index ?? null}
+                onIndexChange={(next) => {
+                    if (next === null) {
+                        setLightbox(null);
+                    } else {
+                        setLightbox((prev) => (prev ? { ...prev, index: next } : null));
+                    }
+                }}
+            />
         </>
     );
 }
@@ -1291,8 +1513,22 @@ function DetailView(props: DetailProps) {
         | null
     >(null);
     const [escalateItem, setEscalateItem] = useState<EscalatableDailyWork | null>(null);
-    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+    const [detailItem, setDetailItem] = useState<DailyWorkItem | null>(null);
+    const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number } | null>(
+        null,
+    );
     const [busyId, setBusyId] = useState<string | null>(null);
+
+    const openLightbox = (urls: string[], startIndex: number, title: string) => {
+        setLightbox({
+            images: urls.map((url, idx) => ({
+                url,
+                alt: `Bukti ${idx + 1} - ${title}`,
+                caption: title,
+            })),
+            index: startIndex,
+        });
+    };
 
     const goTo = (overrides: Record<string, string | undefined> = {}) => {
         setNavigating(true);
@@ -1457,196 +1693,367 @@ function DetailView(props: DetailProps) {
                 </div>
 
                 {navigating ? (
-                    <div className="flex flex-col gap-3" aria-busy="true">
-                        <Skeleton className="h-24 w-full rounded-xl" />
-                        <Skeleton className="h-24 w-full rounded-xl" />
-                    </div>
+                    <Card className="overflow-hidden border-border py-0 shadow-card" aria-busy="true">
+                        <div className="divide-y divide-border p-3">
+                            {Array.from({ length: 5 }).map((_, idx) => (
+                                <div key={idx} className="flex items-center gap-3 py-2.5">
+                                    <Skeleton className="h-4 flex-1" />
+                                    <Skeleton className="h-4 w-24" />
+                                    <Skeleton className="h-6 w-20 rounded-full" />
+                                    <Skeleton className="h-7 w-24" />
+                                </div>
+                            ))}
+                        </div>
+                    </Card>
                 ) : hasItems ? (
-                    <div className="flex flex-col gap-3">
-                        {dailyWork.data.map((item) => (
-                            <Card key={item.id} className="gap-0 border-border py-4 shadow-card">
-                                <CardContent className="flex flex-col gap-2.5 px-4">
-                                    <div className="flex items-start justify-between gap-3">
-                                        <p className="text-base leading-snug font-semibold text-ink">
-                                            {item.title}
-                                        </p>
-                                        <StatusChip status={item.status} />
-                                    </div>
-                                    {item.description && (
-                                        <p className="text-sm text-ink-muted">{item.description}</p>
-                                    )}
-                                    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                                        {item.source === 'adhoc' ? (
-                                            <Badge className="gap-1 border-transparent bg-owner-urgent-subtle text-owner-urgent">
-                                                <Sparkles aria-hidden="true" className="size-3" />
-                                                Tugas tambahan
-                                            </Badge>
-                                        ) : item.source === 'self_log' ? (
-                                            <Badge className="gap-1 border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
-                                                <PenLine aria-hidden="true" className="size-3" />
-                                                Aktivitas Mandiri
-                                            </Badge>
-                                        ) : (
-                                            <Badge className="gap-1 border-transparent bg-info-subtle text-info">
-                                                <RefreshCw aria-hidden="true" className="size-3" />
-                                                Rutin
-                                            </Badge>
-                                        )}
-                                        {item.escalated_work_order && (
-                                            <Link
-                                                href={workOrdersShow({
-                                                    tenant,
-                                                    workOrder: item.escalated_work_order.id,
-                                                })}
-                                                className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-brand hover:underline"
+                    <>
+                        {/* Desktop Dense Table */}
+                        <Card className="hidden overflow-hidden border-border py-0 shadow-card md:block">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                        <TableHead className="min-w-[260px]">
+                                            Tugas &amp; Lokasi
+                                        </TableHead>
+                                        <TableHead className="w-[165px]">
+                                            Sumber &amp; Target
+                                        </TableHead>
+                                        <TableHead className="w-[210px]">
+                                            Bukti &amp; Catatan
+                                        </TableHead>
+                                        <TableHead className="w-[130px]">Status</TableHead>
+                                        <TableHead className="w-[210px] text-right">Aksi</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {dailyWork.data.map((item) => {
+                                        const isCompleted =
+                                            item.status === 'verified' ||
+                                            item.status === 'done' ||
+                                            item.status === 'excused';
+                                        const isRejected = item.status === 'rejected';
+                                        const rowTime = item.verified_at
+                                            ? `Ver. ${formatTimeShort(item.verified_at)}`
+                                            : item.submitted_at
+                                              ? `Kirim ${formatTimeShort(item.submitted_at)}`
+                                              : null;
+
+                                        return (
+                                            <TableRow
+                                                key={item.id}
+                                                onClick={() => setDetailItem(item)}
+                                                className={cn(
+                                                    'cursor-pointer transition-colors hover:bg-surface-raised/60',
+                                                    isRejected &&
+                                                        'border-l-2 border-l-danger bg-red-500/[0.03] hover:bg-red-500/[0.06]',
+                                                )}
                                             >
-                                                {item.escalated_work_order.nomor_wo}
-                                                <ArrowUpRight
-                                                    aria-hidden="true"
-                                                    className="size-3"
-                                                />
-                                            </Link>
-                                        )}
-                                        {item.due_time && <span>Target {item.due_time}</span>}
-                                        {item.location && (
-                                            <span className="inline-flex items-center gap-1">
-                                                <MapPin aria-hidden="true" className="size-3.5" />
-                                                {item.location}
-                                            </span>
-                                        )}
-                                        {item.submitted_at && (
-                                            <span>Diserahkan {formatTimeShort(item.submitted_at)}</span>
-                                        )}
-                                    </div>
+                                                <TableCell className="max-w-[360px] py-2 align-middle">
+                                                    <div className="flex flex-col gap-0.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="truncate text-sm font-medium text-ink">
+                                                                {item.title}
+                                                            </span>
+                                                            {item.escalated_work_order && (
+                                                                <Link
+                                                                    href={workOrdersShow({
+                                                                        tenant,
+                                                                        workOrder:
+                                                                            item
+                                                                                .escalated_work_order
+                                                                                .id,
+                                                                    })}
+                                                                    onClick={(event) =>
+                                                                        event.stopPropagation()
+                                                                    }
+                                                                    className="inline-flex shrink-0 items-center gap-0.5 rounded border border-brand/30 bg-brand-soft px-1.5 py-0 font-mono text-[10px] font-semibold text-brand hover:underline"
+                                                                >
+                                                                    {
+                                                                        item.escalated_work_order
+                                                                            .nomor_wo
+                                                                    }
+                                                                </Link>
+                                                            )}
+                                                        </div>
+                                                        {isRejected && item.rejection_reason ? (
+                                                            <p className="flex items-center gap-1 truncate text-xs font-medium text-danger">
+                                                                <AlertTriangle
+                                                                    aria-hidden="true"
+                                                                    className="size-3 shrink-0"
+                                                                />
+                                                                <span className="truncate">
+                                                                    {item.rejection_reason}
+                                                                </span>
+                                                            </p>
+                                                        ) : item.location || item.description ? (
+                                                            <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                                                {item.location && (
+                                                                    <span className="inline-flex shrink-0 items-center gap-1">
+                                                                        <MapPin
+                                                                            aria-hidden="true"
+                                                                            className="size-3 text-ink-subtle"
+                                                                        />
+                                                                        <span className="max-w-[160px] truncate">
+                                                                            {item.location}
+                                                                        </span>
+                                                                    </span>
+                                                                )}
+                                                                {item.description && (
+                                                                    <span className="truncate text-ink-subtle">
+                                                                        {item.location ? '· ' : ''}
+                                                                        {item.description}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ) : null}
+                                                    </div>
+                                                </TableCell>
 
-                                    {item.status === 'rejected' && item.rejection_reason && (
-                                        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">
-                                            <AlertTriangle
-                                                aria-hidden="true"
-                                                className="mr-1 inline size-3.5"
-                                            />
-                                            Revisi: {item.rejection_reason}
-                                        </div>
-                                    )}
+                                                <TableCell className="py-2 align-middle">
+                                                    <div className="flex items-center gap-1.5">
+                                                        <DailyWorkSourceBadge
+                                                            source={item.source}
+                                                        />
+                                                        {item.due_time && (
+                                                            <span className="font-mono text-[11px] font-medium text-ink tabular-nums">
+                                                                {item.due_time}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
 
-                                    {(item.result_notes || item.attachments_urls.length > 0) && (
-                                        <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface-sunken/60 p-3">
-                                            {item.result_notes && (
-                                                <p className="text-xs text-ink">{item.result_notes}</p>
-                                            )}
-                                            {item.attachments_urls.length > 0 && (
-                                                <div className="flex flex-wrap gap-2">
-                                                    {item.attachments_urls.map((url, idx) => (
-                                                        <button
-                                                            key={url}
-                                                            type="button"
-                                                            onClick={() => setLightboxUrl(url)}
-                                                            className="overflow-hidden rounded-lg border border-border"
-                                                        >
-                                                            <img
-                                                                src={url}
-                                                                alt={`Bukti ${idx + 1}`}
-                                                                className="size-16 object-cover"
-                                                            />
-                                                        </button>
-                                                    ))}
+                                                <TableCell className="max-w-[220px] py-2 align-middle">
+                                                    <div className="flex items-center gap-2">
+                                                        <DailyWorkPhotoThumbnails
+                                                            urls={item.attachments_urls}
+                                                            title={item.title}
+                                                            requirePhoto={item.require_photo}
+                                                            isCompleted={isCompleted}
+                                                            onOpenLightbox={openLightbox}
+                                                        />
+                                                        {item.result_notes && (
+                                                            <span className="truncate text-xs text-ink-muted">
+                                                                {item.result_notes}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+
+                                                <TableCell className="py-2 align-middle">
+                                                    <div className="flex flex-col items-start gap-0.5">
+                                                        <DailyWorkStatusBadge
+                                                            status={item.status}
+                                                        />
+                                                        {rowTime && (
+                                                            <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+                                                                {rowTime}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+
+                                                <TableCell
+                                                    className="py-2 text-right align-middle"
+                                                    onClick={(event) => event.stopPropagation()}
+                                                >
+                                                    <div className="inline-flex items-center justify-end gap-1">
+                                                        {can_verify &&
+                                                            item.status === 'submitted' && (
+                                                                <>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="sm"
+                                                                        disabled={
+                                                                            busyId === item.id
+                                                                        }
+                                                                        onClick={() =>
+                                                                            handleVerifyOne(item.id)
+                                                                        }
+                                                                        className="h-7.5 px-2 text-xs"
+                                                                    >
+                                                                        <Check
+                                                                            aria-hidden="true"
+                                                                            className="size-3.5"
+                                                                        />
+                                                                        Setujui
+                                                                    </Button>
+                                                                    <Button
+                                                                        type="button"
+                                                                        size="icon"
+                                                                        variant="outline"
+                                                                        title="Tolak / Revisi"
+                                                                        aria-label={`Tolak ${item.title}`}
+                                                                        disabled={
+                                                                            busyId === item.id
+                                                                        }
+                                                                        onClick={() =>
+                                                                            setRejectTarget({
+                                                                                id: item.id,
+                                                                                title: item.title,
+                                                                                employee_name:
+                                                                                    employee.nama_employee,
+                                                                            })
+                                                                        }
+                                                                        className="size-7.5"
+                                                                    >
+                                                                        <X
+                                                                            aria-hidden="true"
+                                                                            className="size-3.5 text-danger"
+                                                                        />
+                                                                    </Button>
+                                                                </>
+                                                            )}
+                                                        {can_verify && !isCompleted && (
+                                                            <Button
+                                                                type="button"
+                                                                size="icon"
+                                                                variant="ghost"
+                                                                title="Kecualikan dari KPI"
+                                                                aria-label={`Kecualikan ${item.title}`}
+                                                                onClick={() =>
+                                                                    setExcuseTarget({
+                                                                        mode: 'item',
+                                                                        id: item.id,
+                                                                        title: item.title,
+                                                                    })
+                                                                }
+                                                                className="size-7.5"
+                                                            >
+                                                                <CalendarOff
+                                                                    aria-hidden="true"
+                                                                    className="size-3.5 text-ink-muted"
+                                                                />
+                                                            </Button>
+                                                        )}
+                                                        {can_create_wo &&
+                                                            !item.escalated_work_order &&
+                                                            item.status !== 'excused' && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="icon"
+                                                                    variant="outline"
+                                                                    title="Eskalasi ke Work Order"
+                                                                    aria-label={`Eskalasi ${item.title} ke Work Order`}
+                                                                    onClick={() =>
+                                                                        setEscalateItem({
+                                                                            ...item,
+                                                                            employee_name:
+                                                                                employee.nama_employee,
+                                                                        })
+                                                                    }
+                                                                    className="size-7.5"
+                                                                >
+                                                                    <ArrowUpRight
+                                                                        aria-hidden="true"
+                                                                        className="size-3.5"
+                                                                    />
+                                                                </Button>
+                                                            )}
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
+                                </TableBody>
+                            </Table>
+                        </Card>
+
+                        {/* Mobile Compact List */}
+                        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card md:hidden">
+                            {dailyWork.data.map((item) => {
+                                const isCompleted =
+                                    item.status === 'verified' ||
+                                    item.status === 'done' ||
+                                    item.status === 'excused';
+                                const isRejected = item.status === 'rejected';
+
+                                return (
+                                    <div
+                                        key={item.id}
+                                        onClick={() => setDetailItem(item)}
+                                        className={cn(
+                                            'flex cursor-pointer flex-col gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-raised/60',
+                                            isRejected &&
+                                                'border-l-2 border-l-danger bg-red-500/[0.03]',
+                                        )}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-medium text-ink">
+                                                    {item.title}
+                                                </p>
+                                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                                                    <DailyWorkSourceBadge source={item.source} />
+                                                    {item.due_time && (
+                                                        <span className="font-mono tabular-nums">
+                                                            {item.due_time}
+                                                        </span>
+                                                    )}
+                                                    {item.location && (
+                                                        <span className="truncate">
+                                                            · {item.location}
+                                                        </span>
+                                                    )}
                                                 </div>
-                                            )}
+                                            </div>
+                                            <DailyWorkStatusBadge status={item.status} />
                                         </div>
-                                    )}
 
-                                    {(can_verify ||
-                                        (can_create_wo &&
-                                            !item.escalated_work_order &&
-                                            item.status !== 'excused')) && (
-                                        <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-2.5">
-                                            {can_create_wo &&
-                                                !item.escalated_work_order &&
-                                                item.status !== 'excused' && (
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        onClick={() =>
-                                                            setEscalateItem({
-                                                                ...item,
-                                                                employee_name:
-                                                                    employee.nama_employee,
-                                                            })
-                                                        }
-                                                    >
-                                                        <ArrowUpRight
-                                                            aria-hidden="true"
-                                                            className="size-3.5"
-                                                        />
-                                                        Eskalasi ke WO
-                                                    </Button>
+                                        {isRejected && item.rejection_reason && (
+                                            <p className="truncate text-xs font-medium text-danger">
+                                                Revisi: {item.rejection_reason}
+                                            </p>
+                                        )}
+
+                                        <div
+                                            className="flex items-center justify-between gap-2"
+                                            onClick={(event) => event.stopPropagation()}
+                                        >
+                                            <DailyWorkPhotoThumbnails
+                                                urls={item.attachments_urls}
+                                                title={item.title}
+                                                requirePhoto={item.require_photo}
+                                                isCompleted={isCompleted}
+                                                onOpenLightbox={openLightbox}
+                                            />
+                                            <div className="flex items-center gap-1">
+                                                {can_verify && item.status === 'submitted' && (
+                                                    <>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            disabled={busyId === item.id}
+                                                            onClick={() =>
+                                                                setRejectTarget({
+                                                                    id: item.id,
+                                                                    title: item.title,
+                                                                    employee_name:
+                                                                        employee.nama_employee,
+                                                                })
+                                                            }
+                                                            className="h-7 px-2 text-xs"
+                                                        >
+                                                            Tolak
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            disabled={busyId === item.id}
+                                                            onClick={() => handleVerifyOne(item.id)}
+                                                            className="h-7 px-2 text-xs"
+                                                        >
+                                                            Setujui
+                                                        </Button>
+                                                    </>
                                                 )}
-                                            {can_verify && item.status === 'submitted' && (
-                                                <>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="outline"
-                                                        disabled={busyId === item.id}
-                                                        onClick={() =>
-                                                            setRejectTarget({
-                                                                id: item.id,
-                                                                title: item.title,
-                                                                employee_name:
-                                                                    employee.nama_employee,
-                                                            })
-                                                        }
-                                                    >
-                                                        <X
-                                                            aria-hidden="true"
-                                                            className="size-3.5 text-danger"
-                                                        />
-                                                        Tolak
-                                                    </Button>
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        disabled={busyId === item.id}
-                                                        onClick={() => handleVerifyOne(item.id)}
-                                                    >
-                                                        <Check
-                                                            aria-hidden="true"
-                                                            className="size-3.5"
-                                                        />
-                                                        Setujui
-                                                    </Button>
-                                                </>
-                                            )}
-                                            {can_verify &&
-                                                item.status !== 'verified' &&
-                                                item.status !== 'done' &&
-                                                item.status !== 'excused' && (
-                                                    <Button
-                                                        type="button"
-                                                        size="sm"
-                                                        variant="ghost"
-                                                        onClick={() =>
-                                                            setExcuseTarget({
-                                                                mode: 'item',
-                                                                id: item.id,
-                                                                title: item.title,
-                                                            })
-                                                        }
-                                                    >
-                                                        <CalendarOff
-                                                            aria-hidden="true"
-                                                            className="size-3.5"
-                                                        />
-                                                        Kecualikan
-                                                    </Button>
-                                                )}
+                                            </div>
                                         </div>
-                                    )}
-                                </CardContent>
-                            </Card>
-                        ))}
-                    </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </>
                 ) : (
                     <EmptyState
                         icon={CalendarDays}
@@ -1706,17 +2113,112 @@ function DetailView(props: DetailProps) {
                 defaultDepartmentId={employee.department_id}
             />
 
-            <Dialog open={lightboxUrl !== null} onOpenChange={(open) => !open && setLightboxUrl(null)}>
-                <DialogContent className="max-w-2xl p-3">
-                    {lightboxUrl && (
-                        <img
-                            src={lightboxUrl}
-                            alt="Pratinjau foto bukti"
-                            className="max-h-[80vh] w-full rounded-lg object-contain"
-                        />
-                    )}
-                </DialogContent>
-            </Dialog>
+            <DailyWorkDetailDialog
+                item={detailItem}
+                employee={{
+                    name: employee.nama_employee,
+                    department_name: employee.department_name,
+                    division_name: employee.division_name,
+                }}
+                open={detailItem !== null}
+                onOpenChange={(open) => !open && setDetailItem(null)}
+                onOpenLightbox={openLightbox}
+                footer={
+                    detailItem && (
+                        <>
+                            {can_create_wo &&
+                                !detailItem.escalated_work_order &&
+                                detailItem.status !== 'excused' && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            const target = detailItem;
+                                            setDetailItem(null);
+                                            setEscalateItem({
+                                                ...target,
+                                                employee_name: employee.nama_employee,
+                                            });
+                                        }}
+                                    >
+                                        <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                                        Eskalasi ke WO
+                                    </Button>
+                                )}
+                            {can_verify &&
+                                detailItem.status !== 'verified' &&
+                                detailItem.status !== 'done' &&
+                                detailItem.status !== 'excused' && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => {
+                                            const target = detailItem;
+                                            setDetailItem(null);
+                                            setExcuseTarget({
+                                                mode: 'item',
+                                                id: target.id,
+                                                title: target.title,
+                                            });
+                                        }}
+                                    >
+                                        <CalendarOff aria-hidden="true" className="size-3.5" />
+                                        Kecualikan
+                                    </Button>
+                                )}
+                            {can_verify && detailItem.status === 'submitted' && (
+                                <>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={busyId === detailItem.id}
+                                        onClick={() => {
+                                            const target = detailItem;
+                                            setDetailItem(null);
+                                            setRejectTarget({
+                                                id: target.id,
+                                                title: target.title,
+                                                employee_name: employee.nama_employee,
+                                            });
+                                        }}
+                                    >
+                                        <X aria-hidden="true" className="size-3.5 text-danger" />
+                                        Tolak
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={busyId === detailItem.id}
+                                        onClick={() => {
+                                            const targetId = detailItem.id;
+                                            setDetailItem(null);
+                                            handleVerifyOne(targetId);
+                                        }}
+                                    >
+                                        <Check aria-hidden="true" className="size-3.5" />
+                                        Setujui
+                                    </Button>
+                                </>
+                            )}
+                        </>
+                    )
+                }
+            />
+
+            <ImageLightbox
+                images={lightbox?.images ?? []}
+                index={lightbox?.index ?? null}
+                onIndexChange={(next) => {
+                    if (next === null) {
+                        setLightbox(null);
+                    } else {
+                        setLightbox((prev) => (prev ? { ...prev, index: next } : null));
+                    }
+                }}
+            />
         </>
     );
 }

@@ -4,9 +4,6 @@ import {
     AlertTriangle,
     ArrowUpRight,
     CalendarDays,
-    CalendarOff,
-    Camera,
-    CheckCircle2,
     ChevronLeft,
     ChevronRight,
     Clock,
@@ -14,18 +11,21 @@ import {
     ListChecks,
     Lock,
     MapPin,
-    PenLine,
     Play,
     Plus,
-    RefreshCw,
     Search,
     Send,
-    ShieldCheck,
-    Sparkles,
     Trash2,
     Users,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import {
+    DailyWorkDetailDialog,
+    type DailyWorkListItem,
+    DailyWorkPhotoThumbnails,
+    DailyWorkSourceBadge,
+    DailyWorkStatusBadge,
+} from '@/components/daily-work/daily-work-detail-dialog';
 import {
     type DepartmentOption,
     EscalateToWoDialog,
@@ -34,7 +34,6 @@ import type {
     TargetBranchOption,
     WorkTypeOption,
 } from '@/components/work-orders/work-order-target-fields';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -46,7 +45,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { ImageLightbox } from '@/components/enterprise/image-lightbox';
+import { ImageLightbox, type LightboxImage } from '@/components/enterprise/image-lightbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -57,10 +56,16 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import {
-    DAILY_WORK_STATUS_META,
-    type DailyWorkStatus,
     formatDateId,
     formatTimeShort,
     shiftDateLocal,
@@ -77,40 +82,7 @@ import {
 } from '@/routes/daily-work';
 import { show as workOrdersShow } from '@/routes/work-orders';
 
-type DailyWorkItem = {
-    id: string;
-    work_date: string;
-    title: string;
-    description: string | null;
-    location: string | null;
-    due_time: string | null;
-    require_photo: boolean;
-    require_verification: boolean;
-    status: DailyWorkStatus;
-    done_at: string | null;
-    result_notes: string | null;
-    attachments_urls: string[];
-    attachments_count: number;
-    submitted_at: string | null;
-    verified_at: string | null;
-    verifier_name: string | null;
-    verification_notes: string | null;
-    rejected_at: string | null;
-    rejecter_name: string | null;
-    rejection_reason: string | null;
-    rejection_count: number;
-    excused_at: string | null;
-    excuser_name: string | null;
-    excuse_reason: string | null;
-    is_late: boolean;
-    source: 'template' | 'adhoc' | 'self_log';
-    template_id: string | null;
-    escalated_work_order: {
-        id: string;
-        nomor_wo: string;
-        status: string;
-    } | null;
-};
+type DailyWorkItem = DailyWorkListItem;
 
 type DaySummary = {
     total: number;
@@ -157,23 +129,6 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
         status: string;
     };
 };
-
-function StatusChip({ status }: { status: DailyWorkStatus }) {
-    const meta = DAILY_WORK_STATUS_META[status] ?? DAILY_WORK_STATUS_META.pending;
-    const Icon = meta.icon;
-
-    return (
-        <span
-            className={cn(
-                'inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold',
-                meta.badge,
-            )}
-        >
-            <Icon aria-hidden="true" className="size-3.5" />
-            {meta.label}
-        </span>
-    );
-}
 
 function SubmitDailyWorkDialog({
     item,
@@ -630,296 +585,6 @@ function SelfLogDialog({
     );
 }
 
-function DailyWorkCard({
-    item,
-    canUpdate,
-    canCreateWo,
-    isEditableDate,
-    onOpenSubmit,
-    onOpenEscalate,
-    onOpenPhoto,
-}: {
-    item: DailyWorkItem;
-    canUpdate: boolean;
-    canCreateWo: boolean;
-    isEditableDate: boolean;
-    onOpenSubmit: (item: DailyWorkItem) => void;
-    onOpenEscalate: (item: DailyWorkItem) => void;
-    onOpenPhoto: (url: string) => void;
-}) {
-    const tenant = useRequiredTenant('daily-work.index');
-    const [location, setLocation] = useState(item.location ?? '');
-    const form = useForm<{
-        status: 'pending' | 'in_progress' | 'done';
-        location: string;
-    }>({
-        status: item.status === 'in_progress' ? 'in_progress' : 'pending',
-        location: item.location ?? '',
-    });
-
-    useEffect(() => {
-        setLocation(item.location ?? '');
-    }, [item.id, item.location]);
-
-    const isLocked =
-        item.status === 'verified' || item.status === 'done' || item.status === 'excused';
-    const canAct = canUpdate && isEditableDate && !isLocked;
-
-    const patchStatus = (nextStatus: 'pending' | 'in_progress' | 'done', nextLocation?: string) => {
-        form.setData({ status: nextStatus, location: nextLocation ?? location });
-        form.patch(update.url({ tenant, dailyWork: item.id }), {
-            preserveScroll: true,
-        });
-    };
-
-    const statusForChip: DailyWorkStatus = item.status;
-
-    return (
-        <Card
-            className={cn(
-                'gap-0 border-border py-4 shadow-card transition-colors',
-                item.status === 'rejected' && 'border-red-500/40',
-                item.status === 'submitted' && 'border-amber-500/35',
-                (item.status === 'verified' || item.status === 'done') && 'border-emerald-500/30',
-            )}
-        >
-            <CardContent className="flex flex-col gap-3 px-4">
-                <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                        <p className="text-base leading-snug font-semibold text-ink">
-                            {item.title}
-                        </p>
-                        {item.description && (
-                            <p className="mt-1 text-sm text-ink-muted">{item.description}</p>
-                        )}
-                    </div>
-                    <StatusChip status={statusForChip} />
-                </div>
-
-                {/* Metadata badges */}
-                <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                    {item.source === 'adhoc' ? (
-                        <Badge className="gap-1 border-transparent bg-owner-urgent-subtle text-owner-urgent">
-                            <Sparkles aria-hidden="true" className="size-3" />
-                            Tugas tambahan
-                        </Badge>
-                    ) : item.source === 'self_log' ? (
-                        <Badge className="gap-1 border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
-                            <PenLine aria-hidden="true" className="size-3" />
-                            Aktivitas Mandiri
-                        </Badge>
-                    ) : (
-                        <Badge className="gap-1 border-transparent bg-info-subtle text-info">
-                            <RefreshCw aria-hidden="true" className="size-3" />
-                            Rutin
-                        </Badge>
-                    )}
-
-                    {item.escalated_work_order && (
-                        <Link
-                            href={workOrdersShow({
-                                tenant,
-                                workOrder: item.escalated_work_order.id,
-                            })}
-                            className="inline-flex items-center gap-1 rounded-full border border-brand/30 bg-brand-soft px-2.5 py-0.5 font-mono text-[11px] font-semibold text-brand hover:underline"
-                        >
-                            {item.escalated_work_order.nomor_wo}
-                            <ArrowUpRight aria-hidden="true" className="size-3" />
-                        </Link>
-                    )}
-
-                    {item.due_time && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-0.5 font-mono text-[11px] font-medium text-ink">
-                            <Clock aria-hidden="true" className="size-3 text-ink-subtle" />
-                            Target {item.due_time}
-                        </span>
-                    )}
-
-                    {item.require_photo && (
-                        <span className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-ink-muted">
-                            <Camera aria-hidden="true" className="size-3" />
-                            Wajib Foto
-                        </span>
-                    )}
-
-                    {!item.require_verification && (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-0.5 text-[11px] text-ink-muted">
-                            Langsung Selesai
-                        </span>
-                    )}
-
-                    {item.location && (
-                        <span className="inline-flex items-center gap-1">
-                            <MapPin aria-hidden="true" className="size-3.5" />
-                            {item.location}
-                        </span>
-                    )}
-
-                    {item.submitted_at && (
-                        <span>Diserahkan {formatTimeShort(item.submitted_at)}</span>
-                    )}
-
-                    {item.verified_at && item.verifier_name && (
-                        <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-300">
-                            <ShieldCheck aria-hidden="true" className="size-3.5" />
-                            Diverifikasi {item.verifier_name} ({formatTimeShort(item.verified_at)})
-                        </span>
-                    )}
-                </div>
-
-                {/* Rejection banner */}
-                {item.status === 'rejected' && item.rejection_reason && (
-                    <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-700 dark:text-red-300">
-                        <div className="flex items-center justify-between gap-2 font-semibold">
-                            <span className="inline-flex items-center gap-1">
-                                <AlertTriangle aria-hidden="true" className="size-3.5" />
-                                Dikembalikan untuk Revisi
-                                {item.rejection_count > 1 ? ` (Revisi ke-${item.rejection_count})` : ''}
-                            </span>
-                            {item.rejecter_name && <span>oleh {item.rejecter_name}</span>}
-                        </div>
-                        <p className="mt-1">{item.rejection_reason}</p>
-                    </div>
-                )}
-
-                {/* Excuse banner */}
-                {item.status === 'excused' && (
-                    <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-sunken px-3 py-2 text-xs text-ink-muted">
-                        <CalendarOff aria-hidden="true" className="size-4 shrink-0" />
-                        <span>
-                            Dikecualikan dari KPI: <strong>{item.excuse_reason}</strong>
-                            {item.excuser_name ? ` (oleh ${item.excuser_name})` : ''}
-                        </span>
-                    </div>
-                )}
-
-                {/* Result notes + photo thumbnails */}
-                {(item.result_notes || item.attachments_urls.length > 0) && (
-                    <div className="flex flex-col gap-2 rounded-lg border border-border/70 bg-surface-sunken/60 p-3">
-                        {item.result_notes && (
-                            <p className="text-xs text-ink">{item.result_notes}</p>
-                        )}
-                        {item.attachments_urls.length > 0 && (
-                            <div className="flex flex-wrap gap-2">
-                                {item.attachments_urls.map((url, idx) => (
-                                    <button
-                                        key={url}
-                                        type="button"
-                                        onClick={() => onOpenPhoto(url)}
-                                        className="group overflow-hidden rounded-lg border border-border focus-visible:ring-2 focus-visible:ring-brand/50"
-                                    >
-                                        <img
-                                            src={url}
-                                            alt={`Bukti ${idx + 1} - ${item.title}`}
-                                            className="size-16 object-cover transition-transform duration-150 group-hover:scale-105"
-                                        />
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
-                )}
-
-                {item.verification_notes && (item.status === 'verified' || item.status === 'done') && (
-                    <p className="text-xs text-emerald-700 dark:text-emerald-300">
-                        Catatan verifikator: {item.verification_notes}
-                    </p>
-                )}
-
-                {/* Escalate action even on submitted/verified items (if not yet escalated & not excused) */}
-                {!canAct && canCreateWo && !item.escalated_work_order && item.status !== 'excused' && (
-                    <div className="flex justify-end border-t border-border pt-2.5">
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() => onOpenEscalate(item)}
-                        >
-                            <ArrowUpRight aria-hidden="true" className="size-3.5" />
-                            Eskalasi ke WO
-                        </Button>
-                    </div>
-                )}
-
-                {/* Action bar for editable owner */}
-                {canAct && (
-                    <div className="flex flex-col gap-2 border-t border-border pt-3 sm:flex-row sm:items-center">
-                        <Input
-                            aria-label={`Lokasi untuk ${item.title}`}
-                            placeholder="Lokasi pekerjaan (opsional)"
-                            value={location}
-                            onChange={(event) => setLocation(event.target.value)}
-                            onBlur={() => {
-                                if (
-                                    location !== (item.location ?? '') &&
-                                    item.status !== 'submitted'
-                                ) {
-                                    const safeStatus =
-                                        item.status === 'in_progress' ? 'in_progress' : 'pending';
-                                    patchStatus(safeStatus, location);
-                                }
-                            }}
-                            className="h-10 flex-1"
-                        />
-                        <div className="flex flex-wrap gap-1.5">
-                            {canCreateWo && !item.escalated_work_order && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => onOpenEscalate(item)}
-                                    className="h-10"
-                                >
-                                    <ArrowUpRight aria-hidden="true" className="size-3.5" />
-                                    Eskalasi ke WO
-                                </Button>
-                            )}
-                            {item.status !== 'in_progress' && item.status !== 'submitted' && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={form.processing}
-                                    onClick={() => patchStatus('in_progress')}
-                                    className="h-10"
-                                >
-                                    <Play aria-hidden="true" className="size-3.5" />
-                                    Mulai
-                                </Button>
-                            )}
-                            {item.status !== 'submitted' && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={form.processing}
-                                    onClick={() => onOpenSubmit(item)}
-                                    className="h-10"
-                                >
-                                    <Send aria-hidden="true" className="size-3.5" />
-                                    {item.status === 'rejected'
-                                        ? 'Serahkan Ulang'
-                                        : 'Serahkan Hasil'}
-                                </Button>
-                            )}
-                            {item.status === 'submitted' && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => onOpenSubmit(item)}
-                                    className="h-10"
-                                >
-                                    Perbarui Bukti
-                                </Button>
-                            )}
-                        </div>
-                    </div>
-                )}
-            </CardContent>
-        </Card>
-    );
-}
-
 export default function DailyWorkIndex({
     dailyWork,
     daySummary,
@@ -944,10 +609,43 @@ export default function DailyWorkIndex({
     const [statusFilter, setStatusFilter] = useState(filters?.status ?? 'all');
     const [navigating, setNavigating] = useState(false);
     const [submittingItem, setSubmittingItem] = useState<DailyWorkItem | null>(null);
+    const [detailItem, setDetailItem] = useState<DailyWorkItem | null>(null);
     const [selfLogOpen, setSelfLogOpen] = useState(false);
     const [escalatingItem, setEscalatingItem] = useState<DailyWorkItem | null>(null);
-    const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+    const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number } | null>(
+        null,
+    );
+    const [busyId, setBusyId] = useState<string | null>(null);
     const skipFirstQuery = useRef(true);
+
+    const openLightbox = (urls: string[], startIndex: number, title: string) => {
+        setLightbox({
+            images: urls.map((url, idx) => ({
+                url,
+                alt: `Bukti ${idx + 1} - ${title}`,
+                caption: title,
+            })),
+            index: startIndex,
+        });
+    };
+
+    const isItemLocked = (item: DailyWorkItem) =>
+        item.status === 'verified' || item.status === 'done' || item.status === 'excused';
+
+    const canActOnItem = (item: DailyWorkItem) =>
+        can_update && is_editable_date && !isItemLocked(item);
+
+    const patchStatus = (item: DailyWorkItem, nextStatus: 'pending' | 'in_progress') => {
+        setBusyId(item.id);
+        router.patch(
+            update.url({ tenant, dailyWork: item.id }),
+            { status: nextStatus, location: item.location ?? '' },
+            {
+                preserveScroll: true,
+                onFinish: () => setBusyId(null),
+            },
+        );
+    };
 
     useEffect(() => {
         const timer = setTimeout(() => setAppliedSearch(searchTerm), 300);
@@ -1061,19 +759,19 @@ export default function DailyWorkIndex({
                     </div>
                 </div>
 
-                {/* Day Progress Strip */}
-                <Card className="border-border py-3.5 shadow-card">
-                    <CardContent className="flex flex-col gap-2.5 px-4">
+                {/* Day Progress Strip (compact) */}
+                <Card className="border-border py-2.5 shadow-card">
+                    <CardContent className="flex flex-col gap-2 px-3.5">
                         <div className="flex flex-wrap items-center gap-2">
                             <div className="flex items-center gap-2">
                                 <span className="text-xs font-medium text-ink-muted">
-                                    Progres SOP Wajib Hari Ini
+                                    Progres SOP Wajib
                                 </span>
-                                <span className="font-mono text-base font-bold text-ink tabular-nums">
+                                <span className="font-mono text-sm font-bold text-ink tabular-nums">
                                     {daySummary.completion_rate}%
                                 </span>
                             </div>
-                            <div className="ml-auto flex flex-wrap items-center gap-3 text-xs text-ink-muted">
+                            <div className="ml-auto flex flex-wrap items-center gap-2.5 text-xs text-ink-muted">
                                 <span>
                                     <strong className="text-emerald-600 dark:text-emerald-400">
                                         {daySummary.completed}
@@ -1082,26 +780,26 @@ export default function DailyWorkIndex({
                                 </span>
                                 {daySummary.submitted > 0 && (
                                     <span className="text-amber-600 dark:text-amber-400">
-                                        {daySummary.submitted} menunggu verifikasi
+                                        {daySummary.submitted} menunggu
                                     </span>
                                 )}
                                 {daySummary.rejected > 0 && (
                                     <span className="font-medium text-danger">
-                                        {daySummary.rejected} perlu revisi
+                                        {daySummary.rejected} revisi
                                     </span>
                                 )}
                                 {daySummary.excused > 0 && (
                                     <span>{daySummary.excused} dikecualikan</span>
                                 )}
                                 {daySummary.self_log_total > 0 && (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 font-medium text-violet-700 dark:text-violet-300">
-                                        +{daySummary.self_log_total} Aktivitas Mandiri (
-                                        {daySummary.self_log_verified} terverifikasi)
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] font-medium text-violet-700 dark:text-violet-300">
+                                        +{daySummary.self_log_total} Mandiri (
+                                        {daySummary.self_log_verified} selesai)
                                     </span>
                                 )}
                             </div>
                         </div>
-                        <div className="h-2 w-full overflow-hidden rounded-full bg-surface-sunken">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
                             <div
                                 className="h-full rounded-full bg-emerald-500 transition-all duration-300"
                                 style={{ width: `${daySummary.completion_rate}%` }}
@@ -1155,26 +853,428 @@ export default function DailyWorkIndex({
                 </div>
 
                 {navigating ? (
-                    <div className="flex flex-col gap-3" aria-busy="true">
-                        <Skeleton className="h-28 w-full rounded-xl" />
-                        <Skeleton className="h-28 w-full rounded-xl" />
-                        <Skeleton className="h-28 w-full rounded-xl" />
-                    </div>
+                    <Card className="overflow-hidden border-border py-0 shadow-card" aria-busy="true">
+                        <div className="divide-y divide-border p-3">
+                            {Array.from({ length: 6 }).map((_, idx) => (
+                                <div key={idx} className="flex items-center gap-3 py-2.5">
+                                    <Skeleton className="h-4 flex-1" />
+                                    <Skeleton className="h-4 w-24" />
+                                    <Skeleton className="h-6 w-20 rounded-full" />
+                                    <Skeleton className="h-7 w-24" />
+                                </div>
+                            ))}
+                        </div>
+                    </Card>
                 ) : hasItems ? (
-                    <div className="flex flex-col gap-3">
-                        {dailyWork.data.map((item) => (
-                            <DailyWorkCard
-                                key={item.id}
-                                item={item}
-                                canUpdate={can_update}
-                                canCreateWo={can_create_wo}
-                                isEditableDate={is_editable_date}
-                                onOpenSubmit={setSubmittingItem}
-                                onOpenEscalate={setEscalatingItem}
-                                onOpenPhoto={setLightboxUrl}
-                            />
-                        ))}
-                    </div>
+                    <>
+                        {/* Desktop Dense Table */}
+                        <Card className="hidden overflow-hidden border-border py-0 shadow-card md:block">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                        <TableHead className="min-w-[260px]">
+                                            Tugas &amp; Lokasi
+                                        </TableHead>
+                                        <TableHead className="w-[165px]">
+                                            Sumber &amp; Target
+                                        </TableHead>
+                                        <TableHead className="w-[210px]">
+                                            Bukti &amp; Catatan
+                                        </TableHead>
+                                        <TableHead className="w-[130px]">Status</TableHead>
+                                        <TableHead className="w-[200px] text-right">Aksi</TableHead>
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {dailyWork.data.map((item) => {
+                                        const canAct = canActOnItem(item);
+                                        const isCompleted = isItemLocked(item);
+                                        const isRejected = item.status === 'rejected';
+                                        const rowTime = item.verified_at
+                                            ? `Ver. ${formatTimeShort(item.verified_at)}`
+                                            : item.submitted_at
+                                              ? `Kirim ${formatTimeShort(item.submitted_at)}`
+                                              : null;
+
+                                        return (
+                                            <TableRow
+                                                key={item.id}
+                                                onClick={() => setDetailItem(item)}
+                                                className={cn(
+                                                    'cursor-pointer transition-colors hover:bg-surface-raised/60',
+                                                    isRejected &&
+                                                        'border-l-2 border-l-danger bg-red-500/[0.03] hover:bg-red-500/[0.06]',
+                                                )}
+                                            >
+                                                <TableCell className="max-w-[380px] py-2.5 align-middle">
+                                                    <div className="flex flex-col gap-0.5">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="truncate text-sm font-medium text-ink">
+                                                                {item.title}
+                                                            </span>
+                                                            {item.escalated_work_order && (
+                                                                <Link
+                                                                    href={workOrdersShow({
+                                                                        tenant,
+                                                                        workOrder:
+                                                                            item
+                                                                                .escalated_work_order
+                                                                                .id,
+                                                                    })}
+                                                                    onClick={(event) =>
+                                                                        event.stopPropagation()
+                                                                    }
+                                                                    className="inline-flex shrink-0 items-center gap-0.5 rounded border border-brand/30 bg-brand-soft px-1.5 py-0 font-mono text-[10px] font-semibold text-brand hover:underline"
+                                                                >
+                                                                    {
+                                                                        item.escalated_work_order
+                                                                            .nomor_wo
+                                                                    }
+                                                                    <ArrowUpRight
+                                                                        aria-hidden="true"
+                                                                        className="size-2.5"
+                                                                    />
+                                                                </Link>
+                                                            )}
+                                                        </div>
+                                                        {isRejected && item.rejection_reason ? (
+                                                            <p className="flex items-center gap-1 truncate text-xs font-medium text-danger">
+                                                                <AlertTriangle
+                                                                    aria-hidden="true"
+                                                                    className="size-3 shrink-0"
+                                                                />
+                                                                <span className="truncate">
+                                                                    {item.rejection_reason}
+                                                                </span>
+                                                            </p>
+                                                        ) : item.location || item.description ? (
+                                                            <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                                                {item.location && (
+                                                                    <span className="inline-flex shrink-0 items-center gap-1">
+                                                                        <MapPin
+                                                                            aria-hidden="true"
+                                                                            className="size-3 text-ink-subtle"
+                                                                        />
+                                                                        <span className="max-w-[180px] truncate">
+                                                                            {item.location}
+                                                                        </span>
+                                                                    </span>
+                                                                )}
+                                                                {item.description && (
+                                                                    <span className="truncate text-ink-subtle">
+                                                                        {item.location ? '· ' : ''}
+                                                                        {item.description}
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                        ) : null}
+                                                    </div>
+                                                </TableCell>
+
+                                                <TableCell className="py-2.5 align-middle">
+                                                    <div className="flex flex-col items-start gap-1">
+                                                        <div className="flex items-center gap-1.5">
+                                                            <DailyWorkSourceBadge
+                                                                source={item.source}
+                                                            />
+                                                            {item.due_time && (
+                                                                <span className="inline-flex items-center gap-0.5 font-mono text-[11px] font-medium text-ink tabular-nums">
+                                                                    <Clock
+                                                                        aria-hidden="true"
+                                                                        className="size-3 text-ink-subtle"
+                                                                    />
+                                                                    {item.due_time}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                        {!item.require_verification && (
+                                                            <span className="text-[10px] text-ink-subtle">
+                                                                Otomatis selesai
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+
+                                                <TableCell className="max-w-[220px] py-2.5 align-middle">
+                                                    <div className="flex items-center gap-2">
+                                                        <DailyWorkPhotoThumbnails
+                                                            urls={item.attachments_urls}
+                                                            title={item.title}
+                                                            requirePhoto={item.require_photo}
+                                                            isCompleted={isCompleted}
+                                                            onOpenLightbox={openLightbox}
+                                                        />
+                                                        {item.result_notes && (
+                                                            <span className="truncate text-xs text-ink-muted">
+                                                                {item.result_notes}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+
+                                                <TableCell className="py-2.5 align-middle">
+                                                    <div className="flex flex-col items-start gap-0.5">
+                                                        <DailyWorkStatusBadge
+                                                            status={item.status}
+                                                        />
+                                                        {rowTime && (
+                                                            <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+                                                                {rowTime}
+                                                            </span>
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+
+                                                <TableCell
+                                                    className="py-2.5 text-right align-middle"
+                                                    onClick={(event) => event.stopPropagation()}
+                                                >
+                                                    <div className="inline-flex items-center justify-end gap-1">
+                                                        {canAct ? (
+                                                            <>
+                                                                {item.status !== 'in_progress' &&
+                                                                    item.status !== 'submitted' && (
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="sm"
+                                                                            variant="outline"
+                                                                            disabled={
+                                                                                busyId === item.id
+                                                                            }
+                                                                            onClick={() =>
+                                                                                patchStatus(
+                                                                                    item,
+                                                                                    'in_progress',
+                                                                                )
+                                                                            }
+                                                                            className="h-7.5 px-2 text-xs"
+                                                                        >
+                                                                            <Play
+                                                                                aria-hidden="true"
+                                                                                className="size-3"
+                                                                            />
+                                                                            Mulai
+                                                                        </Button>
+                                                                    )}
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant={
+                                                                        item.status === 'submitted'
+                                                                            ? 'outline'
+                                                                            : 'default'
+                                                                    }
+                                                                    disabled={busyId === item.id}
+                                                                    onClick={() =>
+                                                                        setSubmittingItem(item)
+                                                                    }
+                                                                    className="h-7.5 px-2.5 text-xs"
+                                                                >
+                                                                    {item.status === 'submitted'
+                                                                        ? 'Perbarui'
+                                                                        : item.status === 'rejected'
+                                                                          ? 'Revisi'
+                                                                          : 'Serahkan'}
+                                                                </Button>
+                                                                {can_create_wo &&
+                                                                    !item.escalated_work_order && (
+                                                                        <Button
+                                                                            type="button"
+                                                                            size="icon"
+                                                                            variant="outline"
+                                                                            title="Eskalasi ke Work Order"
+                                                                            aria-label={`Eskalasi ${item.title} ke Work Order`}
+                                                                            onClick={() =>
+                                                                                setEscalatingItem(
+                                                                                    item,
+                                                                                )
+                                                                            }
+                                                                            className="size-7.5"
+                                                                        >
+                                                                            <ArrowUpRight
+                                                                                aria-hidden="true"
+                                                                                className="size-3.5"
+                                                                            />
+                                                                        </Button>
+                                                                    )}
+                                                            </>
+                                                        ) : (
+                                                            can_create_wo &&
+                                                            !item.escalated_work_order &&
+                                                            item.status !== 'excused' && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    onClick={() =>
+                                                                        setEscalatingItem(item)
+                                                                    }
+                                                                    className="h-7.5 px-2 text-xs"
+                                                                >
+                                                                    <ArrowUpRight
+                                                                        aria-hidden="true"
+                                                                        className="size-3"
+                                                                    />
+                                                                    Eskalasi WO
+                                                                </Button>
+                                                            )
+                                                        )}
+                                                    </div>
+                                                </TableCell>
+                                            </TableRow>
+                                        );
+                                    })}
+                                </TableBody>
+                            </Table>
+                        </Card>
+
+                        {/* Mobile Compact List */}
+                        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card md:hidden">
+                            {dailyWork.data.map((item) => {
+                                const canAct = canActOnItem(item);
+                                const isCompleted = isItemLocked(item);
+                                const isRejected = item.status === 'rejected';
+
+                                return (
+                                    <div
+                                        key={item.id}
+                                        onClick={() => setDetailItem(item)}
+                                        className={cn(
+                                            'flex cursor-pointer flex-col gap-2 px-3.5 py-2.5 transition-colors hover:bg-surface-raised/60',
+                                            isRejected &&
+                                                'border-l-2 border-l-danger bg-red-500/[0.03]',
+                                        )}
+                                    >
+                                        <div className="flex items-start justify-between gap-2">
+                                            <div className="min-w-0">
+                                                <p className="truncate text-sm font-medium text-ink">
+                                                    {item.title}
+                                                </p>
+                                                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                                                    <DailyWorkSourceBadge source={item.source} />
+                                                    {item.due_time && (
+                                                        <span className="font-mono tabular-nums">
+                                                            {item.due_time}
+                                                        </span>
+                                                    )}
+                                                    {item.location && (
+                                                        <span className="inline-flex max-w-[160px] items-center gap-0.5 truncate">
+                                                            <MapPin
+                                                                aria-hidden="true"
+                                                                className="size-3 shrink-0"
+                                                            />
+                                                            {item.location}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </div>
+                                            <DailyWorkStatusBadge status={item.status} />
+                                        </div>
+
+                                        {isRejected && item.rejection_reason && (
+                                            <p className="flex items-center gap-1 truncate text-xs font-medium text-danger">
+                                                <AlertTriangle
+                                                    aria-hidden="true"
+                                                    className="size-3 shrink-0"
+                                                />
+                                                <span className="truncate">
+                                                    {item.rejection_reason}
+                                                </span>
+                                            </p>
+                                        )}
+
+                                        <div
+                                            className="flex items-center justify-between gap-2"
+                                            onClick={(event) => event.stopPropagation()}
+                                        >
+                                            <div className="flex min-w-0 items-center gap-2">
+                                                <DailyWorkPhotoThumbnails
+                                                    urls={item.attachments_urls}
+                                                    title={item.title}
+                                                    requirePhoto={item.require_photo}
+                                                    isCompleted={isCompleted}
+                                                    onOpenLightbox={openLightbox}
+                                                />
+                                                {item.escalated_work_order && (
+                                                    <Link
+                                                        href={workOrdersShow({
+                                                            tenant,
+                                                            workOrder:
+                                                                item.escalated_work_order.id,
+                                                        })}
+                                                        className="inline-flex shrink-0 items-center gap-0.5 rounded border border-brand/30 bg-brand-soft px-1.5 py-0 font-mono text-[10px] font-semibold text-brand"
+                                                    >
+                                                        {item.escalated_work_order.nomor_wo}
+                                                    </Link>
+                                                )}
+                                            </div>
+
+                                            <div className="flex shrink-0 items-center gap-1">
+                                                {canAct ? (
+                                                    <>
+                                                        {item.status !== 'in_progress' &&
+                                                            item.status !== 'submitted' && (
+                                                                <Button
+                                                                    type="button"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={busyId === item.id}
+                                                                    onClick={() =>
+                                                                        patchStatus(
+                                                                            item,
+                                                                            'in_progress',
+                                                                        )
+                                                                    }
+                                                                    className="h-7 px-2 text-xs"
+                                                                >
+                                                                    Mulai
+                                                                </Button>
+                                                            )}
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant={
+                                                                item.status === 'submitted'
+                                                                    ? 'outline'
+                                                                    : 'default'
+                                                            }
+                                                            disabled={busyId === item.id}
+                                                            onClick={() => setSubmittingItem(item)}
+                                                            className="h-7 px-2.5 text-xs"
+                                                        >
+                                                            {item.status === 'submitted'
+                                                                ? 'Perbarui'
+                                                                : item.status === 'rejected'
+                                                                  ? 'Revisi'
+                                                                  : 'Serahkan'}
+                                                        </Button>
+                                                    </>
+                                                ) : (
+                                                    can_create_wo &&
+                                                    !item.escalated_work_order &&
+                                                    item.status !== 'excused' && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            onClick={() => setEscalatingItem(item)}
+                                                            className="h-7 px-2 text-xs"
+                                                        >
+                                                            <ArrowUpRight
+                                                                aria-hidden="true"
+                                                                className="size-3"
+                                                            />
+                                                            WO
+                                                        </Button>
+                                                    )
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </>
                 ) : (
                     <EmptyState
                         icon={CalendarDays}
@@ -1249,12 +1349,84 @@ export default function DailyWorkIndex({
                 defaultDivisionId={default_division_id}
             />
 
+            <DailyWorkDetailDialog
+                item={detailItem}
+                open={detailItem !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setDetailItem(null);
+                    }
+                }}
+                onOpenLightbox={openLightbox}
+                footer={
+                    detailItem && (
+                        <>
+                            {can_create_wo &&
+                                !detailItem.escalated_work_order &&
+                                detailItem.status !== 'excused' && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        onClick={() => {
+                                            const target = detailItem;
+                                            setDetailItem(null);
+                                            setEscalatingItem(target);
+                                        }}
+                                    >
+                                        <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                                        Eskalasi ke WO
+                                    </Button>
+                                )}
+                            {canActOnItem(detailItem) &&
+                                detailItem.status !== 'in_progress' &&
+                                detailItem.status !== 'submitted' && (
+                                    <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={busyId === detailItem.id}
+                                        onClick={() => {
+                                            const target = detailItem;
+                                            setDetailItem(null);
+                                            patchStatus(target, 'in_progress');
+                                        }}
+                                    >
+                                        <Play aria-hidden="true" className="size-3.5" />
+                                        Mulai
+                                    </Button>
+                                )}
+                            {canActOnItem(detailItem) && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => {
+                                        const target = detailItem;
+                                        setDetailItem(null);
+                                        setSubmittingItem(target);
+                                    }}
+                                >
+                                    <Send aria-hidden="true" className="size-3.5" />
+                                    {detailItem.status === 'submitted'
+                                        ? 'Perbarui Bukti'
+                                        : detailItem.status === 'rejected'
+                                          ? 'Serahkan Ulang'
+                                          : 'Serahkan Hasil'}
+                                </Button>
+                            )}
+                        </>
+                    )
+                }
+            />
+
             <ImageLightbox
-                images={lightboxUrl ? [{ url: lightboxUrl, alt: 'Pratinjau foto bukti' }] : []}
-                index={lightboxUrl ? 0 : null}
+                images={lightbox?.images ?? []}
+                index={lightbox?.index ?? null}
                 onIndexChange={(next) => {
                     if (next === null) {
-                        setLightboxUrl(null);
+                        setLightbox(null);
+                    } else {
+                        setLightbox((prev) => (prev ? { ...prev, index: next } : null));
                     }
                 }}
             />

@@ -13,13 +13,12 @@ import {
     Search,
     ShieldCheck,
     Trash2,
-    UserRound,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
+import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
@@ -41,6 +40,14 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { todayLocal } from '@/lib/daily-work-date';
 import { useRequiredTenant } from '@/lib/tenant';
@@ -120,7 +127,7 @@ function WeekdayChips({ weekdays }: { weekdays: number[] }) {
             {weekdayOrder(weekdays).map((day) => (
                 <span
                     key={day}
-                    className="rounded-sm bg-brand-soft px-1.5 py-0.5 text-xs font-semibold text-brand"
+                    className="rounded-sm bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand"
                 >
                     {WEEKDAY_LABELS[(day + 6) % 7]}
                 </span>
@@ -916,38 +923,249 @@ export default function DailyWorkTemplates({
                 </div>
 
                 {navigating ? (
-                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2" aria-busy="true">
-                        <Skeleton className="h-32 w-full rounded-xl" />
-                        <Skeleton className="h-32 w-full rounded-xl" />
-                        <Skeleton className="h-32 w-full rounded-xl" />
-                        <Skeleton className="h-32 w-full rounded-xl" />
-                    </div>
+                    <Card className="overflow-hidden border-border py-0 shadow-card" aria-busy="true">
+                        <div className="divide-y divide-border p-3">
+                            {Array.from({ length: 6 }).map((_, idx) => (
+                                <div key={idx} className="flex items-center gap-3 py-2.5">
+                                    <Skeleton className="h-4 w-36" />
+                                    <Skeleton className="h-4 flex-1" />
+                                    <Skeleton className="h-4 w-32" />
+                                    <Skeleton className="h-5 w-16 rounded-full" />
+                                    <Skeleton className="h-7 w-20" />
+                                </div>
+                            ))}
+                        </div>
+                    </Card>
                 ) : hasItems ? (
-                    <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                        {templates.data.map((template) => (
-                            <Card key={template.id} className="gap-0 border-border py-4 shadow-card">
-                                <CardContent className="flex flex-col gap-3 px-4">
-                                    <div className="flex items-start justify-between gap-3">
-                                        <div className="min-w-0">
-                                            <p className="flex flex-wrap items-center gap-1.5 text-xs text-ink-muted">
-                                                <UserRound
-                                                    aria-hidden="true"
-                                                    className="size-3.5"
-                                                />
-                                                <span className="font-medium text-ink">
+                    <>
+                        {/* Desktop Dense Table */}
+                        <Card className="hidden overflow-hidden border-border py-0 shadow-card md:block">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                        <TableHead className="w-[190px]">
+                                            Karyawan &amp; Unit
+                                        </TableHead>
+                                        <TableHead className="min-w-[240px]">
+                                            Template &amp; Lokasi
+                                        </TableHead>
+                                        <TableHead className="w-[215px]">Jadwal Hari</TableHead>
+                                        <TableHead className="w-[215px]">
+                                            Target &amp; Aturan
+                                        </TableHead>
+                                        <TableHead className="w-[95px]">Status</TableHead>
+                                        {canManage && (
+                                            <TableHead className="w-[115px] text-right">
+                                                Aksi
+                                            </TableHead>
+                                        )}
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {templates.data.map((template) => (
+                                        <TableRow
+                                            key={template.id}
+                                            className="transition-colors hover:bg-surface-raised/60"
+                                        >
+                                            <TableCell className="max-w-[210px] py-2 align-middle">
+                                                <p className="truncate text-sm font-medium text-ink">
                                                     {template.employee_name ?? '—'}
-                                                </span>
-                                                {template.division_name && (
-                                                    <span>· Div. {template.division_name}</span>
+                                                </p>
+                                                <p className="truncate text-[11px] text-ink-muted">
+                                                    {[
+                                                        template.division_name
+                                                            ? `Div. ${template.division_name}`
+                                                            : null,
+                                                        template.department_name,
+                                                    ]
+                                                        .filter(Boolean)
+                                                        .join(' · ') || '—'}
+                                                </p>
+                                            </TableCell>
+
+                                            <TableCell className="max-w-[340px] py-2 align-middle">
+                                                <p className="truncate text-sm font-medium text-ink">
+                                                    {template.title}
+                                                </p>
+                                                {(template.default_location ||
+                                                    template.description) && (
+                                                    <div className="flex items-center gap-2 text-xs text-ink-muted">
+                                                        {template.default_location && (
+                                                            <span className="inline-flex shrink-0 items-center gap-1">
+                                                                <MapPin
+                                                                    aria-hidden="true"
+                                                                    className="size-3 text-ink-subtle"
+                                                                />
+                                                                <span className="max-w-[160px] truncate">
+                                                                    {template.default_location}
+                                                                </span>
+                                                            </span>
+                                                        )}
+                                                        {template.description && (
+                                                            <span className="truncate text-ink-subtle">
+                                                                {template.default_location
+                                                                    ? '· '
+                                                                    : ''}
+                                                                {template.description}
+                                                            </span>
+                                                        )}
+                                                    </div>
                                                 )}
+                                            </TableCell>
+
+                                            <TableCell className="py-2 align-middle">
+                                                <WeekdayChips weekdays={template.weekdays} />
+                                            </TableCell>
+
+                                            <TableCell className="py-2 align-middle">
+                                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                                                    {template.due_time && (
+                                                        <span className="inline-flex items-center gap-0.5 rounded bg-surface-sunken px-1.5 py-0.5 font-mono font-medium text-ink tabular-nums">
+                                                            <Clock
+                                                                aria-hidden="true"
+                                                                className="size-3 text-ink-subtle"
+                                                            />
+                                                            {template.due_time}
+                                                        </span>
+                                                    )}
+                                                    {template.require_photo && (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="gap-1 px-1.5 py-0 text-[10px]"
+                                                        >
+                                                            <Camera
+                                                                aria-hidden="true"
+                                                                className="size-2.5"
+                                                            />
+                                                            Foto
+                                                        </Badge>
+                                                    )}
+                                                    {template.require_verification ? (
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="gap-1 px-1.5 py-0 text-[10px]"
+                                                        >
+                                                            <ShieldCheck
+                                                                aria-hidden="true"
+                                                                className="size-2.5"
+                                                            />
+                                                            Verifikasi
+                                                        </Badge>
+                                                    ) : (
+                                                        <span className="text-[10px] text-ink-subtle">
+                                                            Otomatis
+                                                        </span>
+                                                    )}
+                                                </div>
+                                            </TableCell>
+
+                                            <TableCell className="py-2 align-middle">
+                                                <Badge
+                                                    className={cn(
+                                                        'shrink-0 border-transparent px-2 py-0.5 text-[11px]',
+                                                        template.is_active
+                                                            ? 'bg-success-subtle text-success'
+                                                            : 'bg-surface-raised text-ink-muted',
+                                                    )}
+                                                >
+                                                    {template.is_active ? 'Aktif' : 'Nonaktif'}
+                                                </Badge>
+                                            </TableCell>
+
+                                            {canManage && (
+                                                <TableCell className="py-2 text-right align-middle">
+                                                    <div className="inline-flex items-center justify-end gap-1">
+                                                        <Button
+                                                            asChild
+                                                            variant="ghost"
+                                                            size="icon"
+                                                            title="Lihat harian karyawan"
+                                                            aria-label={`Lihat harian ${template.employee_name ?? 'karyawan'}`}
+                                                            className="size-7.5"
+                                                        >
+                                                            <Link
+                                                                href={
+                                                                    team(
+                                                                        { tenant },
+                                                                        {
+                                                                            query: {
+                                                                                employee:
+                                                                                    template.employee_id,
+                                                                            },
+                                                                        },
+                                                                    ).url
+                                                                }
+                                                            >
+                                                                <ListChecks
+                                                                    aria-hidden="true"
+                                                                    className="size-3.5"
+                                                                />
+                                                            </Link>
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="icon"
+                                                            title="Ubah template"
+                                                            aria-label={`Ubah template ${template.title}`}
+                                                            onClick={() => {
+                                                                setEditing(template);
+                                                                setTemplateDialogOpen(true);
+                                                            }}
+                                                            className="size-7.5"
+                                                        >
+                                                            <Pencil
+                                                                aria-hidden="true"
+                                                                className="size-3.5"
+                                                            />
+                                                        </Button>
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            size="icon"
+                                                            title="Hapus template"
+                                                            aria-label={`Hapus template ${template.title}`}
+                                                            onClick={() =>
+                                                                setDeleteTarget(template)
+                                                            }
+                                                            className="size-7.5"
+                                                        >
+                                                            <Trash2
+                                                                aria-hidden="true"
+                                                                className="size-3.5 text-danger"
+                                                            />
+                                                        </Button>
+                                                    </div>
+                                                </TableCell>
+                                            )}
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </Card>
+
+                        {/* Mobile Compact List */}
+                        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card md:hidden">
+                            {templates.data.map((template) => (
+                                <div
+                                    key={template.id}
+                                    className="flex flex-col gap-2 px-3.5 py-2.5"
+                                >
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <p className="truncate text-xs text-ink-muted">
+                                                {template.employee_name ?? '—'}
+                                                {template.division_name
+                                                    ? ` · Div. ${template.division_name}`
+                                                    : ''}
                                             </p>
-                                            <p className="mt-0.5 text-base leading-snug font-semibold text-ink">
+                                            <p className="truncate text-sm font-medium text-ink">
                                                 {template.title}
                                             </p>
                                         </div>
                                         <Badge
                                             className={cn(
-                                                'shrink-0 border-transparent',
+                                                'shrink-0 border-transparent px-2 py-0.5 text-[10px]',
                                                 template.is_active
                                                     ? 'bg-success-subtle text-success'
                                                     : 'bg-surface-raised text-ink-muted',
@@ -957,116 +1175,101 @@ export default function DailyWorkTemplates({
                                         </Badge>
                                     </div>
 
-                                    {template.description && (
-                                        <p className="text-sm text-ink-muted">
-                                            {template.description}
-                                        </p>
-                                    )}
+                                    <WeekdayChips weekdays={template.weekdays} />
 
-                                    <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
-                                        <WeekdayChips weekdays={template.weekdays} />
-                                        {template.due_time && (
-                                            <span className="inline-flex items-center gap-1 rounded-md bg-surface-sunken px-2 py-0.5 font-mono text-[11px] text-ink">
-                                                <Clock aria-hidden="true" className="size-3" />
-                                                {template.due_time}
-                                            </span>
-                                        )}
-                                        {template.default_location && (
-                                            <span className="inline-flex items-center gap-1">
-                                                <MapPin aria-hidden="true" className="size-3" />
-                                                {template.default_location}
-                                            </span>
-                                        )}
-                                        {template.require_photo && (
-                                            <Badge variant="outline" className="gap-1 text-[11px]">
-                                                <Camera aria-hidden="true" className="size-3" />
-                                                Wajib Foto
-                                            </Badge>
-                                        )}
-                                        {template.require_verification && (
-                                            <Badge variant="outline" className="gap-1 text-[11px]">
-                                                <ShieldCheck aria-hidden="true" className="size-3" />
-                                                Verifikasi
-                                            </Badge>
-                                        )}
-                                    </div>
-
-                                    {canManage && (
-                                        <div className="flex items-center justify-between gap-2 border-t border-border pt-3">
-                                            <Button asChild variant="ghost" size="sm">
-                                                <Link
-                                                    href={
-                                                        team(
-                                                            { tenant },
-                                                            {
-                                                                query: {
-                                                                    employee: template.employee_id,
-                                                                },
-                                                            },
-                                                        ).url
-                                                    }
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
+                                            {template.due_time && (
+                                                <span className="font-mono text-ink tabular-nums">
+                                                    {template.due_time}
+                                                </span>
+                                            )}
+                                            {template.require_photo && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-0.5 px-1.5 py-0 text-[10px]"
                                                 >
-                                                    <ListChecks
+                                                    <Camera
                                                         aria-hidden="true"
-                                                        className="size-4"
+                                                        className="size-2.5"
                                                     />
-                                                    Lihat harian
-                                                </Link>
-                                            </Button>
-                                            <div className="flex gap-1.5">
+                                                    Foto
+                                                </Badge>
+                                            )}
+                                            {template.require_verification && (
+                                                <Badge
+                                                    variant="outline"
+                                                    className="gap-0.5 px-1.5 py-0 text-[10px]"
+                                                >
+                                                    <ShieldCheck
+                                                        aria-hidden="true"
+                                                        className="size-2.5"
+                                                    />
+                                                    Verifikasi
+                                                </Badge>
+                                            )}
+                                        </div>
+                                        {canManage && (
+                                            <div className="flex shrink-0 items-center gap-1">
                                                 <Button
+                                                    asChild
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="size-7"
+                                                >
+                                                    <Link
+                                                        href={
+                                                            team(
+                                                                { tenant },
+                                                                {
+                                                                    query: {
+                                                                        employee:
+                                                                            template.employee_id,
+                                                                    },
+                                                                },
+                                                            ).url
+                                                        }
+                                                    >
+                                                        <ListChecks
+                                                            aria-hidden="true"
+                                                            className="size-3.5"
+                                                        />
+                                                    </Link>
+                                                </Button>
+                                                <Button
+                                                    type="button"
                                                     variant="outline"
                                                     size="icon"
-                                                    aria-label={`Ubah template ${template.title}`}
                                                     onClick={() => {
                                                         setEditing(template);
                                                         setTemplateDialogOpen(true);
                                                     }}
+                                                    className="size-7"
                                                 >
                                                     <Pencil
                                                         aria-hidden="true"
-                                                        className="size-4"
+                                                        className="size-3.5"
                                                     />
                                                 </Button>
-                                                <ConfirmDialog
-                                                    title="Hapus template?"
-                                                    description={`Template "${template.title}" akan dihapus. Riwayat harian yang sudah terisi tetap tersimpan.`}
-                                                    confirmLabel="Hapus"
-                                                    danger
-                                                    open={deleteTarget?.id === template.id}
-                                                    onOpenChange={(open) => {
-                                                        if (open) {
-                                                            setDeleteTarget(template);
-                                                        } else {
-                                                            setDeleteTarget(null);
-                                                        }
-                                                    }}
-                                                    onConfirm={() => {
-                                                        router.delete(
-                                                            templateDestroy({
-                                                                tenant,
-                                                                template: template.id,
-                                                            }),
-                                                            {
-                                                                preserveScroll: true,
-                                                                onFinish: () =>
-                                                                    setDeleteTarget(null),
-                                                            },
-                                                        );
-                                                    }}
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    size="icon"
+                                                    onClick={() => setDeleteTarget(template)}
+                                                    className="size-7"
                                                 >
                                                     <Trash2
                                                         aria-hidden="true"
-                                                        className="size-4 text-danger"
+                                                        className="size-3.5 text-danger"
                                                     />
-                                                </ConfirmDialog>
+                                                </Button>
                                             </div>
-                                        </div>
-                                    )}
-                                </CardContent>
-                            </Card>
-                        ))}
-                    </div>
+                                        )}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </>
                 ) : (
                     <EmptyState
                         icon={ListChecks}
@@ -1121,6 +1324,37 @@ export default function DailyWorkTemplates({
                 open={adhocDialogOpen}
                 onOpenChange={setAdhocDialogOpen}
                 employees={employees}
+            />
+            <ConfirmDialog
+                title="Hapus template?"
+                description={
+                    deleteTarget
+                        ? `Template "${deleteTarget.title}" akan dihapus. Riwayat harian yang sudah terisi tetap tersimpan.`
+                        : ''
+                }
+                confirmLabel="Hapus"
+                danger
+                open={deleteTarget !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setDeleteTarget(null);
+                    }
+                }}
+                onConfirm={() => {
+                    if (!deleteTarget) {
+                        return;
+                    }
+                    router.delete(
+                        templateDestroy({
+                            tenant,
+                            template: deleteTarget.id,
+                        }),
+                        {
+                            preserveScroll: true,
+                            onFinish: () => setDeleteTarget(null),
+                        },
+                    );
+                }}
             />
         </>
     );
