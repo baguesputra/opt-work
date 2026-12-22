@@ -553,7 +553,7 @@ export function WoTargetDecisionPanel({
 
                         {isAccident && isWaitingHod && (
                             <p className="rounded-md border border-danger/25 bg-danger-subtle/75 px-3 py-2 text-xs text-danger">
-                                Urgent · Kecelakaan wajib dieksekusi langsung —
+                                Work Order Urgent wajib dieksekusi langsung —
                                 penjadwalan dinonaktifkan.
                             </p>
                         )}

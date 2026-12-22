@@ -72,8 +72,8 @@ const STATUS_DONUT_COLORS: Record<string, { stroke: string; dot: string }> = {
 
 const CATEGORY_DONUT_COLORS: Record<string, { stroke: string; dot: string }> = {
     accident: { stroke: 'var(--chart-5)', dot: 'bg-danger' },
-    owner: { stroke: 'var(--chart-2)', dot: 'bg-brand' },
-    normal: { stroke: 'var(--chart-1)', dot: 'bg-primary' },
+    owner: { stroke: '#7c3aed', dot: 'bg-violet-600' },
+    normal: { stroke: '#64748b', dot: 'bg-slate-400' },
 };
 
 type Props = {

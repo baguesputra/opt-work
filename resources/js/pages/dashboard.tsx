@@ -276,8 +276,8 @@ export default function Dashboard({
                                     {kpis.activeOrders.total}
                                 </p>
                                 <p className="mt-2 text-xs text-ink-muted">
-                                    {kpis.activeOrders.accident} Kritis ·{' '}
-                                    {kpis.activeOrders.owner} Owner ·{' '}
+                                    {kpis.activeOrders.accident} Urgent ·{' '}
+                                    {kpis.activeOrders.owner} Prioritas Owner ·{' '}
                                     {kpis.activeOrders.normal} Normal
                                     {(kpis.activeOrders.onHold ?? 0) > 0
                                         ? ` · ${kpis.activeOrders.onHold} Tertunda`

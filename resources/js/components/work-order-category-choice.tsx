@@ -1,13 +1,13 @@
-import { Label } from '@/components/ui/label';
-import { cn } from '@/lib/utils';
 import {
     AlertTriangle,
     ClipboardList,
+    Crown,
     Info,
-    Megaphone,
     Siren,
     type LucideIcon,
 } from 'lucide-react';
+import { Label } from '@/components/ui/label';
+import { cn } from '@/lib/utils';
 
 interface CategoryOption {
     value: string;
@@ -32,6 +32,7 @@ type CategoryMeta = {
     activeClass: string;
     iconActiveClass: string;
     badgeClass: string;
+    order: number;
 };
 
 const CATEGORY_META: Record<string, CategoryMeta> = {
@@ -42,38 +43,38 @@ const CATEGORY_META: Record<string, CategoryMeta> = {
         slaLabel: '6 HK',
         hint: 'HOD dapat eksekusi langsung atau menjadwalkan · SLA 6 hari kerja sejak penugasan.',
         activeClass:
-            'border-brand bg-brand-soft/75 ring-1 ring-brand/20',
-        iconActiveClass: 'text-brand',
+            'border-border-strong bg-surface-raised ring-1 ring-border-strong/30',
+        iconActiveClass: 'text-ink',
+        badgeClass: 'bg-surface-sunken text-ink-muted border-border',
+        order: 1,
+    },
+    owner: {
+        icon: Crown,
+        shortLabel: 'Prioritas Owner',
+        subTag: 'Eksekutif',
+        slaLabel: '3 HK',
+        hint: 'Permintaan prioritas dari Owner/Pimpinan · SLA 3 hari kerja (dapat langsung atau dijadwalkan).',
+        activeClass:
+            'border-violet-500 bg-violet-50/80 ring-1 ring-violet-500/20 dark:border-violet-400 dark:bg-violet-950/50',
+        iconActiveClass: 'text-violet-700 dark:text-violet-300',
         badgeClass:
-            'bg-info-subtle text-info border-info/25',
+            'bg-violet-100 text-violet-800 border-violet-300/80 dark:bg-violet-950/80 dark:text-violet-200 dark:border-violet-500/40',
+        order: 2,
     },
     accident: {
         icon: Siren,
-        shortLabel: 'Kecelakaan',
-        subTag: 'Urgent',
+        shortLabel: 'Urgent',
+        subTag: 'Darurat',
         slaLabel: '3 HK',
         hint: 'Eksekusi langsung wajib — tidak dapat dijadwalkan · SLA 3 hari kerja.',
-        activeClass:
-            'border-danger bg-danger-subtle/80 ring-1 ring-danger/20',
+        activeClass: 'border-danger bg-danger-subtle/80 ring-1 ring-danger/20',
         iconActiveClass: 'text-danger',
-        badgeClass:
-            'bg-danger-subtle text-danger border-danger/25',
-    },
-    owner: {
-        icon: Megaphone,
-        shortLabel: 'Owner',
-        subTag: 'Urgent',
-        slaLabel: '3 HK',
-        hint: 'Permintaan urgent atas nama owner · SLA 3 hari kerja sejak penugasan.',
-        activeClass:
-            'border-warning bg-warning-subtle/85 ring-1 ring-warning/20',
-        iconActiveClass: 'text-warning',
-        badgeClass:
-            'bg-warning-subtle text-warning border-warning/25',
+        badgeClass: 'bg-danger-subtle text-danger border-danger/40',
+        order: 3,
     },
 };
 
-/** Compact 3-column category radio picker with semantic SLA badge and 1-line consequence hint. */
+/** Compact 3-column priority picker sorted Normal → Prioritas Owner → Urgent. */
 export function WorkOrderCategoryChoice({
     value,
     onChange,
@@ -83,7 +84,13 @@ export function WorkOrderCategoryChoice({
     hideLabel = false,
 }: CategoryChoiceProps) {
     const activeMeta = CATEGORY_META[value] ?? CATEGORY_META.normal;
-    const isAccident = value === 'accident';
+    const isUrgent = value === 'accident';
+
+    const orderedCategories = [...categories].sort(
+        (a, b) =>
+            (CATEGORY_META[a.value]?.order ?? 99) -
+            (CATEGORY_META[b.value]?.order ?? 99),
+    );
 
     return (
         <div className={cn('space-y-1.5', className)} id="category">
@@ -98,16 +105,19 @@ export function WorkOrderCategoryChoice({
                 aria-label="Tipe Prioritas Work Order"
                 className="grid grid-cols-3 gap-2"
             >
-                {categories.map((option) => {
+                {orderedCategories.map((option) => {
                     const meta = CATEGORY_META[option.value] ?? {
                         icon: ClipboardList,
                         shortLabel: option.label,
                         subTag: 'Work Order',
                         slaLabel: '6 HK',
                         hint: '',
-                        activeClass: 'border-brand bg-brand-soft/75 ring-1 ring-brand/20',
-                        iconActiveClass: 'text-brand',
-                        badgeClass: 'bg-info-subtle text-info border-info/25',
+                        activeClass:
+                            'border-border-strong bg-surface-raised ring-1 ring-border-strong/30',
+                        iconActiveClass: 'text-ink',
+                        badgeClass:
+                            'bg-surface-sunken text-ink-muted border-border',
+                        order: 99,
                     };
                     const Icon = meta.icon;
                     const checked = value === option.value;
@@ -115,7 +125,7 @@ export function WorkOrderCategoryChoice({
                     return (
                         <label
                             key={option.value}
-                            title={option.label}
+                            title={meta.shortLabel}
                             data-state={checked ? 'checked' : 'unchecked'}
                             className={cn(
                                 'relative flex cursor-pointer flex-col justify-between rounded-lg border border-border bg-card p-2.5 transition-[border-color,background-color] duration-150 select-none focus-within:ring-2 focus-within:ring-brand/30 focus-within:ring-offset-1 hover:border-border-strong',
@@ -163,19 +173,26 @@ export function WorkOrderCategoryChoice({
                 <div
                     className={cn(
                         'flex items-start gap-1.5 rounded-md border px-2.5 py-1.5 text-[11px] leading-snug',
-                        isAccident
-                            ? 'border-danger/25 bg-danger-subtle/70 text-danger'
-                            : 'border-border/80 bg-card text-ink-muted',
+                        isUrgent
+                            ? 'border-danger/30 bg-danger-subtle/70 text-danger'
+                            : value === 'owner'
+                              ? 'border-violet-200 bg-violet-50/70 text-violet-800 dark:border-violet-500/35 dark:bg-violet-950/40 dark:text-violet-200'
+                              : 'border-border/80 bg-card text-ink-muted',
                     )}
                 >
-                    {isAccident ? (
+                    {isUrgent ? (
                         <AlertTriangle
                             className="mt-0.5 size-3.5 shrink-0"
                             aria-hidden="true"
                         />
                     ) : (
                         <Info
-                            className="mt-0.5 size-3.5 shrink-0 text-ink-subtle"
+                            className={cn(
+                                'mt-0.5 size-3.5 shrink-0',
+                                value === 'owner'
+                                    ? 'text-violet-600 dark:text-violet-300'
+                                    : 'text-ink-subtle',
+                            )}
                             aria-hidden="true"
                         />
                     )}

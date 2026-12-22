@@ -291,11 +291,11 @@ export function EscalateToWoDialog({
                                     <SelectItem value="normal">
                                         Normal (6 HK)
                                     </SelectItem>
-                                    <SelectItem value="accident">
-                                        Urgent · Kecelakaan (3 HK)
-                                    </SelectItem>
                                     <SelectItem value="owner">
-                                        Urgent · Owner (3 HK)
+                                        Prioritas Owner (3 HK)
+                                    </SelectItem>
+                                    <SelectItem value="accident">
+                                        Urgent (3 HK)
                                     </SelectItem>
                                 </SelectContent>
                             </Select>

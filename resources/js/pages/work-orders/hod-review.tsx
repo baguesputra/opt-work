@@ -233,7 +233,7 @@ export default function HodReviewPage({
                                 )}
                                 {isAccident && (
                                     <p className="text-xs text-muted-foreground">
-                                        Urgent by Accident wajib dieksekusi
+                                        Work Order Urgent wajib dieksekusi
                                         langsung — opsi jadwal disembunyikan.
                                     </p>
                                 )}

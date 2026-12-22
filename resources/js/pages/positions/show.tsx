@@ -282,9 +282,9 @@ export default function ShowPosition({ position }: PageProps) {
     const [activeTab, setActiveTab] = useState("overview");
 
     const categoryConfig = {
-        normal: { label: "Normal", icon: Briefcase, variant: "info" as const, color: "text-info bg-info-subtle" },
-        accident: { label: "Urgent · Kecelakaan", icon: GitBranch, variant: "destructive" as const, color: "text-danger bg-danger-subtle" },
-        owner: { label: "Urgent · Owner", icon: ExternalLink, variant: "warning" as const, color: "text-warning bg-warning-subtle" },
+        normal: { label: "Normal", icon: Briefcase, variant: "info" as const, color: "text-ink-muted bg-surface-raised" },
+        owner: { label: "Prioritas Owner", icon: ExternalLink, variant: "warning" as const, color: "text-violet-800 bg-violet-50" },
+        accident: { label: "Urgent", icon: GitBranch, variant: "destructive" as const, color: "text-danger bg-danger-subtle" },
     }[position.category ?? "normal"];
 
     const CategoryIcon = categoryConfig.icon;

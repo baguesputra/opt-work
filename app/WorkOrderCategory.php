@@ -17,7 +17,7 @@ enum WorkOrderCategory: string
     {
         return array_map(
             fn (self $category) => ['value' => $category->value, 'label' => $category->label()],
-            self::cases(),
+            [self::Normal, self::Owner, self::Accident],
         );
     }
 
@@ -25,13 +25,13 @@ enum WorkOrderCategory: string
     {
         return match ($this) {
             self::Normal => 'Normal',
-            self::Accident => 'Urgent · Kecelakaan',
-            self::Owner => 'Urgent · Owner',
+            self::Owner => 'Prioritas Owner',
+            self::Accident => 'Urgent',
         };
     }
 
     /**
-     * Urgent by Accident wajib dieksekusi langsung — sistem tidak
+     * Work Order Urgent wajib dieksekusi langsung — sistem tidak
      * menampilkan opsi jadwal untuk kategori ini.
      */
     public function allowsScheduling(): bool

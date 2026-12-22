@@ -39,9 +39,9 @@ export function PositionCardMobile({
     const { id, nama_position, department, division, optigate_position_id, category = "normal", employees_count = 0, level, level_label } = position;
 
     const categoryConfig = {
-        normal: { label: "Normal", icon: Briefcase, tone: "info" as const, bg: "bg-info-subtle", text: "text-info", dot: "bg-info" },
-        accident: { label: "Urgent · Kecelakaan", icon: GitBranch, tone: "danger" as const, bg: "bg-danger-subtle", text: "text-danger", dot: "bg-danger" },
-        owner: { label: "Urgent · Owner", icon: ExternalLink, tone: "warning" as const, bg: "bg-warning-subtle", text: "text-warning", dot: "bg-warning" },
+        normal: { label: "Normal", icon: Briefcase, tone: "info" as const, bg: "bg-surface-raised", text: "text-ink-muted", dot: "bg-slate-400" },
+        owner: { label: "Prioritas Owner", icon: ExternalLink, tone: "warning" as const, bg: "bg-violet-50", text: "text-violet-800", dot: "bg-violet-600" },
+        accident: { label: "Urgent", icon: GitBranch, tone: "danger" as const, bg: "bg-danger-subtle", text: "text-danger", dot: "bg-danger" },
     }[category];
 
     const CategoryIcon = categoryConfig.icon;
