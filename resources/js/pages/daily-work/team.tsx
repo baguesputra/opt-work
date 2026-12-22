@@ -13,13 +13,14 @@ import {
     Clock,
     ListChecks,
     MapPin,
+    Plus,
     Search,
     ShieldCheck,
     UserRound,
     Users,
     X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
     DailyWorkDetailDialog,
     type DailyWorkListItem,
@@ -64,7 +65,6 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
     EXCUSE_PRESETS,
@@ -428,7 +428,129 @@ function OverviewView(props: OverviewProps) {
         null,
     );
     const [busyId, setBusyId] = useState<string | null>(null);
+    const [summaryFilter, setSummaryFilter] = useState<
+        'all' | 'has_tasks' | 'needs_action' | 'completed' | 'no_schedule'
+    >('all');
+    const [summarySort, setSummarySort] = useState<'priority' | 'lowest_progress' | 'name_asc'>(
+        'priority',
+    );
+    const [summaryPage, setSummaryPage] = useState(1);
     const skipFirstQuery = useRef(true);
+
+    const SUMMARY_PAGE_SIZE = 25;
+
+    const isNoSchedule = (emp: EmployeeSummary) => emp.total === 0 && emp.self_log_total === 0;
+    const isNeedsAction = (emp: EmployeeSummary) =>
+        emp.submitted > 0 ||
+        emp.rejected > 0 ||
+        emp.pending > 0 ||
+        emp.in_progress > 0 ||
+        emp.self_log_submitted > 0;
+    const isFullyCompleted = (emp: EmployeeSummary) =>
+        emp.total > 0 &&
+        emp.effective_total > 0 &&
+        emp.completed >= emp.effective_total &&
+        emp.rejected === 0 &&
+        emp.submitted === 0;
+
+    const summaryCounts = useMemo(() => {
+        let hasTasks = 0;
+        let needsAction = 0;
+        let completed = 0;
+        let noSchedule = 0;
+
+        for (const emp of employeeSummaries) {
+            if (isNoSchedule(emp)) {
+                noSchedule++;
+            } else {
+                hasTasks++;
+                if (isNeedsAction(emp)) needsAction++;
+                if (isFullyCompleted(emp)) completed++;
+            }
+        }
+
+        return {
+            all: employeeSummaries.length,
+            has_tasks: hasTasks,
+            needs_action: needsAction,
+            completed,
+            no_schedule: noSchedule,
+        };
+    }, [employeeSummaries]);
+
+    const sortedSummaries = useMemo(() => {
+        const filtered = employeeSummaries.filter((emp) => {
+            switch (summaryFilter) {
+                case 'has_tasks':
+                    return !isNoSchedule(emp);
+                case 'needs_action':
+                    return isNeedsAction(emp);
+                case 'completed':
+                    return isFullyCompleted(emp);
+                case 'no_schedule':
+                    return isNoSchedule(emp);
+                default:
+                    return true;
+            }
+        });
+
+        const getPriorityTier = (emp: EmployeeSummary): number => {
+            if (emp.rejected > 0 || emp.submitted > 0 || emp.self_log_submitted > 0) return 0;
+            if (!isNoSchedule(emp) && !isFullyCompleted(emp)) return 1;
+            if (!isNoSchedule(emp)) return 2;
+            return 3;
+        };
+
+        return [...filtered].sort((a, b) => {
+            if (summarySort === 'name_asc') {
+                return a.nama_employee.localeCompare(b.nama_employee, 'id');
+            }
+
+            if (summarySort === 'lowest_progress') {
+                const aHas = a.total > 0 ? 0 : 1;
+                const bHas = b.total > 0 ? 0 : 1;
+                if (aHas !== bHas) return aHas - bHas;
+                if (aHas === 0 && a.completion_rate !== b.completion_rate) {
+                    return a.completion_rate - b.completion_rate;
+                }
+                return a.nama_employee.localeCompare(b.nama_employee, 'id');
+            }
+
+            const tierA = getPriorityTier(a);
+            const tierB = getPriorityTier(b);
+            if (tierA !== tierB) return tierA - tierB;
+
+            if (tierA === 0) {
+                const weightA = a.rejected * 2 + a.submitted + a.self_log_submitted;
+                const weightB = b.rejected * 2 + b.submitted + b.self_log_submitted;
+                if (weightA !== weightB) return weightB - weightA;
+                if (a.completion_rate !== b.completion_rate) {
+                    return a.completion_rate - b.completion_rate;
+                }
+            } else if (tierA === 1 && a.completion_rate !== b.completion_rate) {
+                return a.completion_rate - b.completion_rate;
+            }
+
+            return a.nama_employee.localeCompare(b.nama_employee, 'id');
+        });
+    }, [employeeSummaries, summaryFilter, summarySort]);
+
+    const totalSummaryPages = Math.max(1, Math.ceil(sortedSummaries.length / SUMMARY_PAGE_SIZE));
+    const currentSummaryPage = Math.min(summaryPage, totalSummaryPages);
+    const pagedSummaries = useMemo(() => {
+        const start = (currentSummaryPage - 1) * SUMMARY_PAGE_SIZE;
+        return sortedSummaries.slice(start, start + SUMMARY_PAGE_SIZE);
+    }, [sortedSummaries, currentSummaryPage]);
+    const summaryFrom =
+        sortedSummaries.length === 0 ? 0 : (currentSummaryPage - 1) * SUMMARY_PAGE_SIZE + 1;
+    const summaryTo = Math.min(
+        currentSummaryPage * SUMMARY_PAGE_SIZE,
+        sortedSummaries.length,
+    );
+
+    useEffect(() => {
+        setSummaryPage(1);
+    }, [summaryFilter, summarySort, employeeSummaries]);
 
     const openLightbox = (urls: string[], startIndex: number, title: string) => {
         setLightbox({
@@ -583,390 +705,856 @@ function OverviewView(props: OverviewProps) {
                     )}
                 </div>
 
-                {/* Stat Strip (compact) */}
-                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card sm:grid-cols-4">
-                    <div className="bg-card p-2.5 sm:p-3">
-                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Kepatuhan Tim (SOP)</p>
-                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
-                            {teamStats.completion_rate}%
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-ink-subtle">
-                            {teamStats.completed}/{teamStats.effective_total} selesai
-                            {teamStats.self_log_total > 0
-                                ? ` · +${teamStats.self_log_verified}/${teamStats.self_log_total} mandiri`
-                                : ''}
-                        </p>
-                    </div>
-                    <div className="bg-card p-2.5 sm:p-3">
-                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Karyawan Terpantau</p>
-                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
-                            {teamStats.employees_count}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-ink-subtle">
-                            {teamStats.pending + teamStats.in_progress} tugas berjalan/belum
-                        </p>
-                    </div>
-                    <div className="bg-card p-2.5 sm:p-3">
-                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Menunggu Verifikasi</p>
-                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-warning tabular-nums">
-                            {teamStats.pending_verifications}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-ink-subtle">
-                            Antrean aktif semua tanggal
-                            {filters.verification_scope === 'date'
-                                ? ` · ${teamStats.verification_queue_total ?? verificationQueue.length} pada tanggal ini`
-                                : ''}
-                        </p>
-                    </div>
-                    <div className="bg-card p-2.5 sm:p-3">
-                        <p className="text-[11px] font-semibold tracking-[0.05em] text-ink-muted uppercase">Revisi / Dikecualikan</p>
-                        <p className="mt-1 font-sans text-[22px] leading-none font-bold tracking-[-0.025em] text-ink tabular-nums">
-                            {teamStats.rejected} / {teamStats.excused}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-ink-subtle">Revisi / Cuti & Libur</p>
-                    </div>
-                </div>
-
-                {/* Filters */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                    <div className="relative sm:max-w-xs sm:flex-1">
-                        <Search
-                            aria-hidden="true"
-                            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
-                        />
-                        <Input
-                            type="search"
-                            aria-label={
-                                tab === 'verification'
-                                    ? 'Cari karyawan atau judul tugas'
-                                    : 'Cari karyawan'
-                            }
-                            placeholder={
-                                tab === 'verification'
-                                    ? 'Cari karyawan atau judul tugas…'
-                                    : 'Cari nama karyawan…'
-                            }
-                            value={searchTerm}
-                            onChange={(event) => setSearchTerm(event.target.value)}
-                            className="h-8.5 pl-9"
-                        />
-                    </div>
-                    {departments.length > 1 && (
-                        <Select
-                            value={departmentId}
-                            onValueChange={(nextDept) => {
-                                setDepartmentId(nextDept);
-                                if (divisionId !== 'all') {
-                                    setDivisionId('all');
-                                }
-                            }}
+                {/* Unified Enterprise Card */}
+                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+                    {/* Tab Bar + Inline KPI Summary Chips */}
+                    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-3">
+                        <nav
+                            aria-label="Tab Pantau Tim"
+                            className="flex items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                         >
-                            <SelectTrigger aria-label="Filter departemen" className="h-8.5 sm:w-52">
-                                <SelectValue placeholder="Semua departemen" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">Semua departemen</SelectItem>
-                                {departments.map((dept) => (
-                                    <SelectItem key={dept.id} value={dept.id}>
-                                        {dept.name}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    )}
-                    {divisions.length > 0 && (
-                        <Select value={divisionId} onValueChange={setDivisionId}>
-                            <SelectTrigger aria-label="Filter divisi" className="h-8.5 sm:w-52">
-                                <SelectValue placeholder="Semua divisi" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="all">Semua divisi</SelectItem>
-                                {divisions.map((div) => (
-                                    <SelectItem key={div.id} value={div.id}>
-                                        {div.name}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    )}
-                </div>
+                            <button
+                                type="button"
+                                onClick={() => goTo({ tab: 'summary' })}
+                                aria-current={tab === 'summary' ? 'page' : undefined}
+                                className={cn(
+                                    'relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2.5 text-xs whitespace-nowrap transition-colors',
+                                    tab === 'summary'
+                                        ? 'font-semibold text-ink'
+                                        : 'font-medium text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                <Users
+                                    aria-hidden="true"
+                                    className={cn(
+                                        'size-3.5 shrink-0',
+                                        tab === 'summary' ? 'text-brand' : 'text-ink-subtle',
+                                    )}
+                                />
+                                <span>Ringkasan Tim</span>
+                                <span className="rounded-full bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-ink-muted tabular-nums">
+                                    {teamStats.employees_count}
+                                </span>
+                                {tab === 'summary' && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
+                                    />
+                                )}
+                            </button>
 
-                {/* Main Tabs */}
-                <Tabs
-                    value={tab}
-                    onValueChange={(nextTab) => goTo({ tab: nextTab })}
-                    className="flex flex-col gap-3"
-                >
-                    <TabsList className="w-fit">
-                        <TabsTrigger value="summary" className="gap-1.5">
-                            <Users aria-hidden="true" className="size-4" />
-                            Ringkasan Tim
-                        </TabsTrigger>
-                        <TabsTrigger value="verification" className="gap-1.5">
-                            <ShieldCheck aria-hidden="true" className="size-4" />
-                            Antrean Verifikasi
-                            {teamStats.pending_verifications > 0 && (
-                                <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                                    {teamStats.pending_verifications}
+                            <button
+                                type="button"
+                                onClick={() => goTo({ tab: 'verification' })}
+                                aria-current={tab === 'verification' ? 'page' : undefined}
+                                className={cn(
+                                    'relative inline-flex shrink-0 cursor-pointer items-center gap-1.5 px-3 py-2.5 text-xs whitespace-nowrap transition-colors',
+                                    tab === 'verification'
+                                        ? 'font-semibold text-ink'
+                                        : 'font-medium text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                <ShieldCheck
+                                    aria-hidden="true"
+                                    className={cn(
+                                        'size-3.5 shrink-0',
+                                        tab === 'verification' ? 'text-brand' : 'text-ink-subtle',
+                                    )}
+                                />
+                                <span>Antrean Verifikasi</span>
+                                {teamStats.pending_verifications > 0 && (
+                                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] leading-none font-bold text-amber-700 tabular-nums dark:text-amber-300">
+                                        {teamStats.pending_verifications}
+                                    </span>
+                                )}
+                                {tab === 'verification' && (
+                                    <span
+                                        aria-hidden="true"
+                                        className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
+                                    />
+                                )}
+                            </button>
+                        </nav>
+
+                        <div className="flex flex-wrap items-center gap-1.5 py-1.5 text-[11px] text-ink-muted">
+                            <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-raised px-2 py-0.5 text-ink">
+                                SOP
+                                <strong className="font-mono font-bold tabular-nums">
+                                    {teamStats.completion_rate}%
+                                </strong>
+                                <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+                                    ({teamStats.completed}/{teamStats.effective_total})
+                                </span>
+                            </span>
+                            {teamStats.self_log_total > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-violet-500/25 bg-violet-500/10 px-2 py-0.5 text-violet-700 dark:text-violet-300">
+                                    +Mandiri
+                                    <strong className="font-mono font-bold tabular-nums">
+                                        {teamStats.self_log_verified}/{teamStats.self_log_total}
+                                    </strong>
                                 </span>
                             )}
-                        </TabsTrigger>
-                    </TabsList>
+                            {teamStats.rejected > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-danger/25 bg-danger-subtle px-2 py-0.5 text-danger">
+                                    Revisi
+                                    <strong className="font-mono font-bold tabular-nums">
+                                        {teamStats.rejected}
+                                    </strong>
+                                </span>
+                            )}
+                            {teamStats.excused > 0 && (
+                                <span className="inline-flex items-center gap-1 rounded-md border border-border bg-surface-sunken px-2 py-0.5 text-ink-muted">
+                                    Libur/Cuti
+                                    <strong className="font-mono font-bold tabular-nums">
+                                        {teamStats.excused}
+                                    </strong>
+                                </span>
+                            )}
+                        </div>
+                    </div>
 
-                    <TabsContent value="summary" className="mt-0">
-                        {employeeSummaries.length > 0 ? (
-                            <Card className="overflow-hidden border-border py-0 shadow-card">
-                                <Table>
-                                    <TableHeader>
-                                        <TableRow>
-                                            <TableHead>Karyawan</TableHead>
-                                            <TableHead>Unit / Divisi</TableHead>
-                                            <TableHead>Progres Harian</TableHead>
-                                            <TableHead>Rincian Status</TableHead>
-                                            <TableHead className="text-right">Aksi</TableHead>
-                                        </TableRow>
-                                    </TableHeader>
-                                    <TableBody>
-                                        {employeeSummaries.map((emp) => {
-                                            const detailUrl = team(
-                                                { tenant },
-                                                {
-                                                    query: {
-                                                        employee: emp.employee_id,
-                                                        date,
+                    {/* Integrated Filter Toolbar */}
+                    <div className="space-y-2 border-b border-border bg-surface-raised/40 px-3 py-2">
+                        {tab === 'summary' && (
+                            <div
+                                className="flex flex-wrap items-center gap-1"
+                                role="tablist"
+                                aria-label="Filter kondisi karyawan"
+                            >
+                                {(
+                                    [
+                                        { key: 'all', label: 'Semua', count: summaryCounts.all },
+                                        {
+                                            key: 'has_tasks',
+                                            label: 'Ada Tugas',
+                                            count: summaryCounts.has_tasks,
+                                        },
+                                        {
+                                            key: 'needs_action',
+                                            label: 'Perlu Aksi',
+                                            count: summaryCounts.needs_action,
+                                        },
+                                        {
+                                            key: 'completed',
+                                            label: 'Selesai',
+                                            count: summaryCounts.completed,
+                                        },
+                                        {
+                                            key: 'no_schedule',
+                                            label: 'Tanpa Jadwal',
+                                            count: summaryCounts.no_schedule,
+                                        },
+                                    ] as const
+                                ).map((pill) => {
+                                    const active = summaryFilter === pill.key;
+                                    return (
+                                        <button
+                                            key={pill.key}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={active}
+                                            onClick={() => setSummaryFilter(pill.key)}
+                                            className={cn(
+                                                'inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                                active
+                                                    ? 'bg-brand text-brand-foreground shadow-2xs'
+                                                    : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
+                                            )}
+                                        >
+                                            <span>{pill.label}</span>
+                                            <span
+                                                className={cn(
+                                                    'font-mono text-[10px] tabular-nums',
+                                                    active
+                                                        ? 'text-brand-foreground/85'
+                                                        : 'text-ink-subtle',
+                                                )}
+                                            >
+                                                {pill.count}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-1 flex-wrap items-center gap-2">
+                                <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                                    <Search
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                    />
+                                    <Input
+                                        type="search"
+                                        aria-label={
+                                            tab === 'verification'
+                                                ? 'Cari karyawan atau judul tugas'
+                                                : 'Cari karyawan'
+                                        }
+                                        placeholder={
+                                            tab === 'verification'
+                                                ? 'Cari karyawan atau judul tugas…'
+                                                : 'Cari nama karyawan…'
+                                        }
+                                        value={searchTerm}
+                                        onChange={(event) => setSearchTerm(event.target.value)}
+                                        className="h-8 bg-card pl-8 text-xs"
+                                    />
+                                </div>
+                                {departments.length > 1 && (
+                                    <Select
+                                        value={departmentId}
+                                        onValueChange={(nextDept) => {
+                                            setDepartmentId(nextDept);
+                                            if (divisionId !== 'all') {
+                                                setDivisionId('all');
+                                            }
+                                        }}
+                                    >
+                                        <SelectTrigger
+                                            aria-label="Filter departemen"
+                                            className="h-8 bg-card text-xs sm:w-48"
+                                        >
+                                            <SelectValue placeholder="Semua departemen" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">Semua departemen</SelectItem>
+                                            {departments.map((dept) => (
+                                                <SelectItem key={dept.id} value={dept.id}>
+                                                    {dept.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                                {divisions.length > 0 && (
+                                    <Select value={divisionId} onValueChange={setDivisionId}>
+                                        <SelectTrigger
+                                            aria-label="Filter divisi"
+                                            className="h-8 bg-card text-xs sm:w-44"
+                                        >
+                                            <SelectValue placeholder="Semua divisi" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">Semua divisi</SelectItem>
+                                            {divisions.map((div) => (
+                                                <SelectItem key={div.id} value={div.id}>
+                                                    {div.name}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                                {tab === 'verification' && (
+                                    <Select
+                                        value={filters.verification_scope}
+                                        onValueChange={(value) =>
+                                            goTo({
+                                                tab: 'verification',
+                                                verification_scope: value,
+                                            })
+                                        }
+                                    >
+                                        <SelectTrigger className="h-8 bg-card text-xs sm:w-48">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="all">
+                                                Semua tanggal pending
+                                            </SelectItem>
+                                            <SelectItem value="date">
+                                                Hanya tanggal terpilih
+                                            </SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                            </div>
+
+                            {tab === 'summary' ? (
+                                <Select
+                                    value={summarySort}
+                                    onValueChange={(val) =>
+                                        setSummarySort(
+                                            val as 'priority' | 'lowest_progress' | 'name_asc',
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger
+                                        aria-label="Urutkan daftar karyawan"
+                                        className="h-8 bg-card text-xs sm:w-44"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="priority">Urut: Prioritas</SelectItem>
+                                        <SelectItem value="lowest_progress">
+                                            Urut: Progres Terendah
+                                        </SelectItem>
+                                        <SelectItem value="name_asc">Urut: Nama A–Z</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            ) : (
+                                can_verify &&
+                                verificationQueue.length > 0 && (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                        <label className="flex items-center gap-1.5 pr-1 text-xs font-medium text-ink md:hidden">
+                                            <Checkbox
+                                                checked={allSelected}
+                                                onCheckedChange={(checked) =>
+                                                    setSelectedIds(checked ? allQueueIds : [])
+                                                }
+                                            />
+                                            Semua
+                                        </label>
+                                        {selectedIds.length > 0 && (
+                                            <Button
+                                                size="sm"
+                                                className="h-8 text-xs"
+                                                disabled={busyId === 'bulk'}
+                                                onClick={() => handleBulkVerify(selectedIds)}
+                                            >
+                                                <CheckCheck
+                                                    aria-hidden="true"
+                                                    className="size-3.5"
+                                                />
+                                                Setujui Terpilih ({selectedIds.length})
+                                            </Button>
+                                        )}
+                                        <Button
+                                            size="sm"
+                                            variant="outline"
+                                            className="h-8 bg-card text-xs"
+                                            disabled={busyId === 'bulk'}
+                                            onClick={() => handleBulkVerify(allQueueIds)}
+                                        >
+                                            Setujui Semua ({allQueueIds.length})
+                                        </Button>
+                                    </div>
+                                )
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Tab Content: Ringkasan Tim */}
+                    {tab === 'summary' &&
+                        (pagedSummaries.length > 0 ? (
+                            <>
+                                {/* Desktop Dense Table */}
+                                <div className="hidden md:block">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                                <TableHead className="min-w-[210px]">
+                                                    Karyawan &amp; Unit
+                                                </TableHead>
+                                                <TableHead className="w-[195px]">
+                                                    Progres SOP
+                                                </TableHead>
+                                                <TableHead className="min-w-[200px]">
+                                                    Rincian Status
+                                                </TableHead>
+                                                <TableHead className="w-[185px] text-right">
+                                                    Aksi
+                                                </TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {pagedSummaries.map((emp) => {
+                                                const detailUrl = team(
+                                                    { tenant },
+                                                    {
+                                                        query: {
+                                                            employee: emp.employee_id,
+                                                            date,
+                                                        },
                                                     },
-                                                },
-                                            ).url;
+                                                ).url;
+                                                const noSchedule = isNoSchedule(emp);
+                                                const fullyDone = isFullyCompleted(emp);
 
-                                            return (
-                                            <TableRow
+                                                return (
+                                                    <TableRow
+                                                        key={emp.employee_id}
+                                                        onClick={() => router.visit(detailUrl)}
+                                                        className={cn(
+                                                            'cursor-pointer transition-colors hover:bg-surface-raised/60',
+                                                            emp.rejected > 0
+                                                                ? 'border-l-2 border-l-danger bg-red-500/[0.02]'
+                                                                : emp.submitted > 0
+                                                                  ? 'border-l-2 border-l-warning bg-amber-500/[0.02]'
+                                                                  : null,
+                                                        )}
+                                                    >
+                                                        <TableCell className="max-w-[260px] py-2 align-middle">
+                                                            <p className="truncate text-sm font-medium text-ink">
+                                                                {emp.nama_employee}
+                                                            </p>
+                                                            <p className="truncate text-[11px] text-ink-muted">
+                                                                {[
+                                                                    emp.department_name,
+                                                                    emp.division_name
+                                                                        ? `Div. ${emp.division_name}`
+                                                                        : null,
+                                                                ]
+                                                                    .filter(Boolean)
+                                                                    .join(' · ') || '—'}
+                                                            </p>
+                                                        </TableCell>
+
+                                                        <TableCell className="py-2 align-middle">
+                                                            {emp.total > 0 &&
+                                                            emp.effective_total > 0 ? (
+                                                                <div className="space-y-0.5">
+                                                                    <div className="flex items-center gap-2">
+                                                                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-sunken">
+                                                                            <div
+                                                                                className={cn(
+                                                                                    'h-full rounded-full transition-all',
+                                                                                    emp.completion_rate >=
+                                                                                        90
+                                                                                        ? 'bg-emerald-500'
+                                                                                        : emp.completion_rate >=
+                                                                                            50
+                                                                                          ? 'bg-blue-500'
+                                                                                          : 'bg-slate-400',
+                                                                                )}
+                                                                                style={{
+                                                                                    width: `${emp.completion_rate}%`,
+                                                                                }}
+                                                                            />
+                                                                        </div>
+                                                                        <span className="w-9 text-right font-mono text-xs font-semibold tabular-nums">
+                                                                            {emp.completion_rate}%
+                                                                        </span>
+                                                                    </div>
+                                                                    <p className="text-[11px] text-ink-subtle tabular-nums">
+                                                                        {emp.completed}/
+                                                                        {emp.effective_total}{' '}
+                                                                        selesai
+                                                                    </p>
+                                                                </div>
+                                                            ) : emp.total > 0 && emp.excused > 0 ? (
+                                                                <span className="text-xs text-ink-muted">
+                                                                    Dikecualikan ({emp.excused}{' '}
+                                                                    tugas)
+                                                                </span>
+                                                            ) : emp.self_log_total > 0 ? (
+                                                                <span className="text-xs text-violet-700 dark:text-violet-300">
+                                                                    Aktivitas mandiri (+
+                                                                    {emp.self_log_total})
+                                                                </span>
+                                                            ) : (
+                                                                <span className="text-xs text-ink-subtle">
+                                                                    — Tidak ada jadwal
+                                                                </span>
+                                                            )}
+                                                        </TableCell>
+
+                                                        <TableCell className="py-2 align-middle">
+                                                            {noSchedule ? (
+                                                                <span className="text-xs text-ink-subtle">
+                                                                    —
+                                                                </span>
+                                                            ) : (
+                                                                <div className="flex flex-wrap gap-1 text-[11px]">
+                                                                    {emp.rejected > 0 && (
+                                                                        <Badge className="border-red-500/30 bg-red-500/10 px-1.5 py-0 text-[10px] text-red-700 dark:text-red-300">
+                                                                            {emp.rejected} revisi
+                                                                        </Badge>
+                                                                    )}
+                                                                    {emp.submitted > 0 && (
+                                                                        <Badge className="border-amber-500/30 bg-amber-500/10 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-300">
+                                                                            {emp.submitted} tunggu
+                                                                        </Badge>
+                                                                    )}
+                                                                    {emp.in_progress > 0 && (
+                                                                        <Badge className="border-blue-500/25 bg-blue-500/10 px-1.5 py-0 text-[10px] text-blue-700 dark:text-blue-300">
+                                                                            {emp.in_progress}{' '}
+                                                                            proses
+                                                                        </Badge>
+                                                                    )}
+                                                                    {emp.pending > 0 && (
+                                                                        <Badge
+                                                                            variant="outline"
+                                                                            className="px-1.5 py-0 text-[10px]"
+                                                                        >
+                                                                            {emp.pending} belum
+                                                                        </Badge>
+                                                                    )}
+                                                                    {emp.excused > 0 && (
+                                                                        <Badge className="border-border bg-surface-sunken px-1.5 py-0 text-[10px] text-ink-muted">
+                                                                            {emp.excused}{' '}
+                                                                            libur/cuti
+                                                                        </Badge>
+                                                                    )}
+                                                                    {emp.self_log_total > 0 && (
+                                                                        <Badge className="border-violet-500/25 bg-violet-500/10 px-1.5 py-0 text-[10px] text-violet-700 dark:text-violet-300">
+                                                                            +{emp.self_log_total}{' '}
+                                                                            mandiri
+                                                                        </Badge>
+                                                                    )}
+                                                                    {fullyDone &&
+                                                                        emp.in_progress === 0 &&
+                                                                        emp.pending === 0 &&
+                                                                        emp.self_log_total ===
+                                                                            0 && (
+                                                                            <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                                                                                Selesai
+                                                                            </span>
+                                                                        )}
+                                                                </div>
+                                                            )}
+                                                        </TableCell>
+
+                                                        <TableCell
+                                                            className="py-2 text-right align-middle"
+                                                            onClick={(event) =>
+                                                                event.stopPropagation()
+                                                            }
+                                                        >
+                                                            <div className="inline-flex items-center justify-end gap-1">
+                                                                {noSchedule ? (
+                                                                    <>
+                                                                        {can_manage && (
+                                                                            <Button
+                                                                                asChild
+                                                                                variant="outline"
+                                                                                size="sm"
+                                                                                className="h-7.5 px-2 text-xs"
+                                                                            >
+                                                                                <Link
+                                                                                    href={templatesRoute(
+                                                                                        { tenant },
+                                                                                        {
+                                                                                            query: {
+                                                                                                employee_id:
+                                                                                                    emp.employee_id,
+                                                                                            },
+                                                                                        },
+                                                                                    )}
+                                                                                >
+                                                                                    <Plus
+                                                                                        aria-hidden="true"
+                                                                                        className="size-3"
+                                                                                    />
+                                                                                    Template
+                                                                                </Link>
+                                                                            </Button>
+                                                                        )}
+                                                                        <Button
+                                                                            asChild
+                                                                            variant="ghost"
+                                                                            size="sm"
+                                                                            className="h-7.5 px-2 text-xs text-ink-muted"
+                                                                        >
+                                                                            <Link href={detailUrl}>
+                                                                                Detail
+                                                                            </Link>
+                                                                        </Button>
+                                                                    </>
+                                                                ) : (
+                                                                    <>
+                                                                        {can_verify &&
+                                                                            emp.total >
+                                                                                emp.completed +
+                                                                                    emp.excused && (
+                                                                                <Button
+                                                                                    type="button"
+                                                                                    variant="ghost"
+                                                                                    size="sm"
+                                                                                    className="h-7.5 px-2 text-xs"
+                                                                                    onClick={() =>
+                                                                                        setExcuseTarget(
+                                                                                            {
+                                                                                                mode: 'day',
+                                                                                                employee_id:
+                                                                                                    emp.employee_id,
+                                                                                                employee_name:
+                                                                                                    emp.nama_employee,
+                                                                                            },
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    <CalendarOff
+                                                                                        aria-hidden="true"
+                                                                                        className="size-3.5"
+                                                                                    />
+                                                                                    Libur
+                                                                                </Button>
+                                                                            )}
+                                                                        <Button
+                                                                            asChild
+                                                                            variant="outline"
+                                                                            size="sm"
+                                                                            className="h-7.5 px-2.5 text-xs"
+                                                                        >
+                                                                            <Link href={detailUrl}>
+                                                                                Detail
+                                                                            </Link>
+                                                                        </Button>
+                                                                    </>
+                                                                )}
+                                                            </div>
+                                                        </TableCell>
+                                                    </TableRow>
+                                                );
+                                            })}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+
+                                {/* Mobile Compact List */}
+                                <div className="divide-y divide-border md:hidden">
+                                    {pagedSummaries.map((emp) => {
+                                        const detailUrl = team(
+                                            { tenant },
+                                            {
+                                                query: {
+                                                    employee: emp.employee_id,
+                                                    date,
+                                                },
+                                            },
+                                        ).url;
+                                        const noSchedule = isNoSchedule(emp);
+
+                                        return (
+                                            <div
                                                 key={emp.employee_id}
                                                 onClick={() => router.visit(detailUrl)}
-                                                className="cursor-pointer transition-colors hover:bg-surface-raised/60"
+                                                className={cn(
+                                                    'flex cursor-pointer flex-col gap-1.5 px-3.5 py-2.5 transition-colors hover:bg-surface-raised/60',
+                                                    emp.rejected > 0
+                                                        ? 'border-l-2 border-l-danger bg-red-500/[0.02]'
+                                                        : emp.submitted > 0
+                                                          ? 'border-l-2 border-l-warning bg-amber-500/[0.02]'
+                                                          : null,
+                                                )}
                                             >
-                                                <TableCell className="py-2 font-medium text-ink">
-                                                    {emp.nama_employee}
-                                                </TableCell>
-                                                <TableCell className="py-2 text-xs text-ink-muted">
-                                                    <div>{emp.department_name ?? '—'}</div>
-                                                    {emp.division_name && (
-                                                        <div className="text-ink-subtle">
-                                                            Div. {emp.division_name}
-                                                        </div>
-                                                    )}
-                                                </TableCell>
-                                                <TableCell className="min-w-[160px] py-2">
-                                                    <div className="flex items-center gap-2">
-                                                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-surface-sunken">
-                                                            <div
-                                                                className={cn(
-                                                                    'h-full rounded-full transition-all',
-                                                                    emp.completion_rate >= 90
-                                                                        ? 'bg-emerald-500'
-                                                                        : emp.completion_rate >= 50
-                                                                          ? 'bg-blue-500'
-                                                                          : 'bg-slate-400',
-                                                                )}
-                                                                style={{
-                                                                    width: `${emp.completion_rate}%`,
-                                                                }}
-                                                            />
-                                                        </div>
-                                                        <span className="w-10 text-right font-mono text-xs font-semibold tabular-nums">
-                                                            {emp.completion_rate}%
-                                                        </span>
+                                                <div className="flex items-start justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <p className="truncate text-sm font-medium text-ink">
+                                                            {emp.nama_employee}
+                                                        </p>
+                                                        <p className="truncate text-[11px] text-ink-muted">
+                                                            {[
+                                                                emp.department_name,
+                                                                emp.division_name
+                                                                    ? `Div. ${emp.division_name}`
+                                                                    : null,
+                                                            ]
+                                                                .filter(Boolean)
+                                                                .join(' · ') || '—'}
+                                                        </p>
                                                     </div>
-                                                    <p className="mt-0.5 text-[11px] text-ink-subtle">
-                                                        {emp.completed}/{emp.effective_total} selesai
-                                                    </p>
-                                                </TableCell>
-                                                <TableCell>
-                                                    <div className="flex flex-wrap gap-1 text-[11px]">
-                                                        {emp.submitted > 0 && (
-                                                            <Badge className="border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300">
-                                                                {emp.submitted} tunggu
-                                                            </Badge>
-                                                        )}
-                                                        {emp.in_progress > 0 && (
-                                                            <Badge className="border-blue-500/25 bg-blue-500/10 text-blue-700 dark:text-blue-300">
-                                                                {emp.in_progress} proses
-                                                            </Badge>
-                                                        )}
-                                                        {emp.pending > 0 && (
-                                                            <Badge variant="outline">
-                                                                {emp.pending} belum
-                                                            </Badge>
-                                                        )}
+                                                    {emp.total > 0 && emp.effective_total > 0 ? (
+                                                        <span className="shrink-0 font-mono text-xs font-bold text-ink tabular-nums">
+                                                            {emp.completion_rate}%{' '}
+                                                            <span className="font-normal text-ink-subtle">
+                                                                ({emp.completed}/
+                                                                {emp.effective_total})
+                                                            </span>
+                                                        </span>
+                                                    ) : noSchedule ? (
+                                                        <span className="shrink-0 text-[11px] text-ink-subtle">
+                                                            Tanpa jadwal
+                                                        </span>
+                                                    ) : null}
+                                                </div>
+
+                                                {emp.total > 0 && emp.effective_total > 0 && (
+                                                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
+                                                        <div
+                                                            className={cn(
+                                                                'h-full rounded-full',
+                                                                emp.completion_rate >= 90
+                                                                    ? 'bg-emerald-500'
+                                                                    : emp.completion_rate >= 50
+                                                                      ? 'bg-blue-500'
+                                                                      : 'bg-slate-400',
+                                                            )}
+                                                            style={{
+                                                                width: `${emp.completion_rate}%`,
+                                                            }}
+                                                        />
+                                                    </div>
+                                                )}
+
+                                                <div
+                                                    className="flex items-center justify-between gap-2"
+                                                    onClick={(event) => event.stopPropagation()}
+                                                >
+                                                    <div className="flex flex-wrap gap-1">
                                                         {emp.rejected > 0 && (
-                                                            <Badge className="border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-300">
+                                                            <Badge className="border-red-500/30 bg-red-500/10 px-1.5 py-0 text-[10px] text-red-700 dark:text-red-300">
                                                                 {emp.rejected} revisi
                                                             </Badge>
                                                         )}
-                                                        {emp.excused > 0 && (
-                                                            <Badge className="border-border bg-surface-sunken text-ink-muted">
-                                                                {emp.excused} libur/cuti
+                                                        {emp.submitted > 0 && (
+                                                            <Badge className="border-amber-500/30 bg-amber-500/10 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-300">
+                                                                {emp.submitted} tunggu
+                                                            </Badge>
+                                                        )}
+                                                        {emp.pending > 0 && (
+                                                            <Badge
+                                                                variant="outline"
+                                                                className="px-1.5 py-0 text-[10px]"
+                                                            >
+                                                                {emp.pending} belum
                                                             </Badge>
                                                         )}
                                                         {emp.self_log_total > 0 && (
-                                                            <Badge className="border-violet-500/25 bg-violet-500/10 text-violet-700 dark:text-violet-300">
+                                                            <Badge className="border-violet-500/25 bg-violet-500/10 px-1.5 py-0 text-[10px] text-violet-700 dark:text-violet-300">
                                                                 +{emp.self_log_total} mandiri
                                                             </Badge>
                                                         )}
-                                                        {emp.total === 0 && emp.self_log_total === 0 && (
-                                                            <span className="text-ink-subtle">
-                                                                Tidak ada jadwal
-                                                            </span>
-                                                        )}
                                                     </div>
-                                                </TableCell>
-                                                <TableCell
-                                                    className="py-2 text-right"
-                                                    onClick={(event) => event.stopPropagation()}
-                                                >
-                                                    <div className="inline-flex items-center gap-1.5">
-                                                        {can_verify && emp.total > emp.completed + emp.excused && (
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                className="h-7.5 px-2 text-xs"
-                                                                onClick={() =>
-                                                                    setExcuseTarget({
-                                                                        mode: 'day',
-                                                                        employee_id:
-                                                                            emp.employee_id,
-                                                                        employee_name:
-                                                                            emp.nama_employee,
-                                                                    })
-                                                                }
-                                                            >
-                                                                <CalendarOff
-                                                                    aria-hidden="true"
-                                                                    className="size-3.5"
-                                                                />
-                                                                Libur/Cuti
-                                                            </Button>
-                                                        )}
+                                                    {noSchedule && can_manage ? (
                                                         <Button
                                                             asChild
                                                             variant="outline"
                                                             size="sm"
-                                                            className="h-7.5 px-2.5 text-xs"
+                                                            className="h-7 px-2 text-xs"
                                                         >
-                                                            <Link href={detailUrl}>
-                                                                Detail
+                                                            <Link
+                                                                href={templatesRoute(
+                                                                    { tenant },
+                                                                    {
+                                                                        query: {
+                                                                            employee_id:
+                                                                                emp.employee_id,
+                                                                        },
+                                                                    },
+                                                                )}
+                                                            >
+                                                                <Plus
+                                                                    aria-hidden="true"
+                                                                    className="size-3"
+                                                                />
+                                                                Template
                                                             </Link>
                                                         </Button>
-                                                    </div>
-                                                </TableCell>
-                                            </TableRow>
-                                            );
-                                        })}
-                                    </TableBody>
-                                </Table>
-                            </Card>
-                        ) : (
-                            <EmptyState
-                                icon={Users}
-                                title="Tidak ada karyawan dalam scope"
-                                description="Sesuaikan filter departemen/divisi atau pastikan Anda tercatat sebagai penanggung jawab tim."
-                            />
-                        )}
-                    </TabsContent>
+                                                    ) : (
+                                                        <Button
+                                                            asChild
+                                                            variant="outline"
+                                                            size="sm"
+                                                            className="h-7 px-2 text-xs"
+                                                        >
+                                                            <Link href={detailUrl}>Detail</Link>
+                                                        </Button>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
 
-                    <TabsContent value="verification" className="mt-0 flex flex-col gap-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-2.5">
-                            <div className="flex items-center gap-3">
-                                {can_verify && verificationQueue.length > 0 && (
-                                    <label className="flex items-center gap-2 text-xs font-medium text-ink">
-                                        <Checkbox
-                                            checked={allSelected}
-                                            onCheckedChange={(checked) =>
-                                                setSelectedIds(checked ? allQueueIds : [])
-                                            }
-                                        />
-                                        Pilih semua ({verificationQueue.length})
-                                    </label>
-                                )}
-                                <Select
-                                    value={filters.verification_scope}
-                                    onValueChange={(value) =>
-                                        goTo({
-                                            tab: 'verification',
-                                            verification_scope: value,
-                                        })
-                                    }
-                                >
-                                    <SelectTrigger className="h-8 w-48 text-xs">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="all">
-                                            Semua tanggal pending
-                                        </SelectItem>
-                                        <SelectItem value="date">Hanya tanggal terpilih</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-
-                            {can_verify && verificationQueue.length > 0 && (
-                                <div className="flex items-center gap-2">
-                                    {selectedIds.length > 0 && (
-                                        <Button
-                                            size="sm"
-                                            disabled={busyId === 'bulk'}
-                                            onClick={() => handleBulkVerify(selectedIds)}
-                                        >
-                                            <CheckCheck aria-hidden="true" className="size-4" />
-                                            Setujui Terpilih ({selectedIds.length})
-                                        </Button>
+                                {/* Pagination Footer */}
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-surface-raised/40 px-3.5 py-2 text-xs text-ink-muted">
+                                    <span className="tabular-nums">
+                                        Menampilkan {summaryFrom}–{summaryTo} dari{' '}
+                                        {sortedSummaries.length} karyawan
+                                    </span>
+                                    {totalSummaryPages > 1 && (
+                                        <div className="flex items-center gap-1.5">
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-7 px-2 text-xs"
+                                                disabled={currentSummaryPage <= 1}
+                                                onClick={() =>
+                                                    setSummaryPage((prev) => Math.max(1, prev - 1))
+                                                }
+                                            >
+                                                <ChevronLeft
+                                                    aria-hidden="true"
+                                                    className="size-3.5"
+                                                />
+                                                Sebelumnya
+                                            </Button>
+                                            <span className="px-1 font-mono text-[11px] tabular-nums">
+                                                {currentSummaryPage}/{totalSummaryPages}
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="h-7 px-2 text-xs"
+                                                disabled={currentSummaryPage >= totalSummaryPages}
+                                                onClick={() =>
+                                                    setSummaryPage((prev) =>
+                                                        Math.min(totalSummaryPages, prev + 1),
+                                                    )
+                                                }
+                                            >
+                                                Berikutnya
+                                                <ChevronRight
+                                                    aria-hidden="true"
+                                                    className="size-3.5"
+                                                />
+                                            </Button>
+                                        </div>
                                     )}
-                                    <Button
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={busyId === 'bulk'}
-                                        onClick={() => handleBulkVerify(allQueueIds)}
-                                    >
-                                        Setujui Semua ({allQueueIds.length})
-                                    </Button>
+                                </div>
+                            </>
+                        ) : (
+                            <div className="px-6 py-10 text-center">
+                                <Users
+                                    aria-hidden="true"
+                                    className="mx-auto size-7 text-ink-subtle"
+                                />
+                                <p className="mt-2 text-sm font-medium text-ink">
+                                    {summaryFilter === 'all'
+                                        ? 'Tidak ada karyawan dalam scope'
+                                        : 'Tidak ada karyawan sesuai filter ini'}
+                                </p>
+                                <p className="mt-0.5 text-xs text-ink-muted">
+                                    {summaryFilter === 'all'
+                                        ? 'Sesuaikan filter departemen/divisi atau pastikan Anda tercatat sebagai penanggung jawab tim.'
+                                        : 'Ubah pill filter kondisi di atas untuk melihat karyawan lain.'}
+                                </p>
+                            </div>
+                        ))}
+
+                    {/* Tab Content: Antrean Verifikasi */}
+                    {tab === 'verification' && (
+                        <>
+                            {(filters.verification_scope === 'date' ||
+                                (teamStats.verification_queue_total ?? verificationQueue.length) >
+                                    verificationQueue.length) && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-sunken/60 px-3.5 py-1.5 text-xs text-ink-muted">
+                                    <span>
+                                        {filters.verification_scope === 'date'
+                                            ? `Menampilkan ${verificationQueue.length} dari ${teamStats.verification_queue_total ?? verificationQueue.length} antrean pada ${formatDateId(date)} (total ${teamStats.pending_verifications} lintas semua tanggal).`
+                                            : `Menampilkan 100 antrean pertama dari total ${teamStats.verification_queue_total} antrean. Gunakan filter atau verifikasi batch saat ini untuk memuat sisanya.`}
+                                    </span>
+                                    {filters.verification_scope === 'date' &&
+                                        teamStats.pending_verifications >
+                                            (teamStats.verification_queue_total ??
+                                                verificationQueue.length) && (
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    goTo({
+                                                        tab: 'verification',
+                                                        verification_scope: 'all',
+                                                    })
+                                                }
+                                                className="font-medium text-brand hover:underline"
+                                            >
+                                                Lihat semua tanggal
+                                            </button>
+                                        )}
                                 </div>
                             )}
-                        </div>
 
-                        {(filters.verification_scope === 'date' ||
-                            (teamStats.verification_queue_total ?? verificationQueue.length) >
-                                verificationQueue.length) && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-sunken/70 px-3.5 py-2 text-xs text-ink-muted">
-                                <span>
-                                    {filters.verification_scope === 'date'
-                                        ? `Menampilkan ${verificationQueue.length} dari ${teamStats.verification_queue_total ?? verificationQueue.length} antrean pada ${formatDateId(date)} (total ${teamStats.pending_verifications} lintas semua tanggal).`
-                                        : `Menampilkan 100 antrean pertama dari total ${teamStats.verification_queue_total} antrean. Gunakan filter atau verifikasi batch saat ini untuk memuat sisanya.`}
-                                </span>
-                                {filters.verification_scope === 'date' &&
-                                    teamStats.pending_verifications >
-                                        (teamStats.verification_queue_total ??
-                                            verificationQueue.length) && (
-                                        <button
-                                            type="button"
-                                            onClick={() =>
-                                                goTo({
-                                                    tab: 'verification',
-                                                    verification_scope: 'all',
-                                                })
-                                            }
-                                            className="font-medium text-brand hover:underline"
-                                        >
-                                            Lihat semua tanggal
-                                        </button>
-                                    )}
-                            </div>
-                        )}
-
-                        {verificationQueue.length > 0 ? (
-                            <>
-                                {/* Desktop Dense Table */}
-                                <Card className="hidden overflow-hidden border-border py-0 shadow-card md:block">
-                                    <Table>
+                            {verificationQueue.length > 0 ? (
+                                <>
+                                    {/* Desktop Dense Table */}
+                                    <div className="hidden md:block">
+                                        <Table>
                                         <TableHeader>
                                             <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
                                                 {can_verify && (
@@ -1233,10 +1821,10 @@ function OverviewView(props: OverviewProps) {
                                             })}
                                         </TableBody>
                                     </Table>
-                                </Card>
+                                </div>
 
                                 {/* Mobile Compact List */}
-                                <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card shadow-card md:hidden">
+                                <div className="divide-y divide-border md:hidden">
                                     {verificationQueue.map((item) => {
                                         const checked = selectedIds.includes(item.id);
                                         return (
@@ -1364,15 +1952,24 @@ function OverviewView(props: OverviewProps) {
                                     })}
                                 </div>
                             </>
-                        ) : (
-                            <EmptyState
-                                icon={ShieldCheck}
-                                title="Antrean verifikasi kosong"
-                                description="Semua tugas harian yang sudah diserahkan telah selesai ditinjau."
-                            />
-                        )}
-                    </TabsContent>
-                </Tabs>
+                            ) : (
+                                <div className="px-6 py-10 text-center">
+                                    <ShieldCheck
+                                        aria-hidden="true"
+                                        className="mx-auto size-7 text-ink-subtle"
+                                    />
+                                    <p className="mt-2 text-sm font-medium text-ink">
+                                        Antrean verifikasi kosong
+                                    </p>
+                                    <p className="mt-0.5 text-xs text-ink-muted">
+                                        Semua tugas harian yang sudah diserahkan telah selesai
+                                        ditinjau.
+                                    </p>
+                                </div>
+                            )}
+                        </>
+                    )}
+                </div>
             </div>
 
             <RejectDialog
