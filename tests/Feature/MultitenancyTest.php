@@ -5,7 +5,10 @@ use App\Models\Division;
 use App\Models\Employee;
 use App\Models\Position;
 use App\Models\Tenant;
+use App\Models\WorkOrder;
 use App\Services\TenantAccess;
+use App\WorkOrderCategory;
+use App\WorkOrderStatus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
@@ -433,5 +436,71 @@ describe('Superadmin Login Flow', function () {
         // Stop impersonation to return to home tenant dashboard
         $this->post('/tenant/stop-impersonating')
             ->assertRedirect('/hq/dashboard');
+    });
+
+    it('admin dashboard returns meta, summary, priorityWatchlist, and excludes cancelled/merged WOs', function () {
+        $superAdmin = makeSuperAdmin(createUser(['tenant_id' => null]));
+        $hq = Tenant::where('code', 'hq')->first();
+        $hq->makeCurrent();
+
+        $dept = Department::factory()->create(['tenant_id' => $hq->id]);
+
+        // Valid open overdue WO (should be counted & appear first in watchlist)
+        $overdueWo = WorkOrder::factory()->create([
+            'tenant_id' => $hq->id,
+            'target_tenant_id' => $hq->id,
+            'target_department_id' => $dept->id,
+            'requester_user_id' => $superAdmin->id,
+            'category' => WorkOrderCategory::Accident,
+            'status' => WorkOrderStatus::InProgress,
+            'deadline_date' => now()->subDays(2)->toDateString(),
+        ]);
+
+        // Valid closed WO
+        WorkOrder::factory()->create([
+            'tenant_id' => $hq->id,
+            'target_tenant_id' => $hq->id,
+            'target_department_id' => $dept->id,
+            'requester_user_id' => $superAdmin->id,
+            'category' => WorkOrderCategory::Normal,
+            'status' => WorkOrderStatus::Closed,
+        ]);
+
+        // Non-work terminal WOs (must be excluded from work_orders & open_work_orders)
+        WorkOrder::factory()->create([
+            'tenant_id' => $hq->id,
+            'target_tenant_id' => $hq->id,
+            'target_department_id' => $dept->id,
+            'requester_user_id' => $superAdmin->id,
+            'status' => WorkOrderStatus::Cancelled,
+        ]);
+        WorkOrder::factory()->create([
+            'tenant_id' => $hq->id,
+            'target_tenant_id' => $hq->id,
+            'target_department_id' => $dept->id,
+            'requester_user_id' => $superAdmin->id,
+            'status' => WorkOrderStatus::Merged,
+        ]);
+
+        Tenant::forgetCurrent();
+
+        $this->actingAs($superAdmin)
+            ->get('/admin/dashboard')
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->component('admin/dashboard')
+                ->hasAll(['meta.date_label', 'meta.time_label', 'meta.scope_label'])
+                ->where('summary.total_tenants', 2)
+                ->where('summary.total_work_orders', 2)
+                ->where('summary.open_work_orders', 1)
+                ->where('summary.closed_work_orders', 1)
+                ->where('summary.urgent_work_orders', 1)
+                ->where('summary.overdue_work_orders', 1)
+                ->where('summary.completion_rate', 50)
+                ->has('priorityWatchlist', 1)
+                ->where('priorityWatchlist.0.id', $overdueWo->id)
+                ->where('priorityWatchlist.0.tenant_code', 'hq')
+                ->where('priorityWatchlist.0.is_overdue', true)
+            );
     });
 });
