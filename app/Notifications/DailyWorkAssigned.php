@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\DailyWork;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -57,30 +58,22 @@ class DailyWorkAssigned extends Notification
      */
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '🧰 *TUGAS HARIAN BARU*',
-            '',
-            '*Tugas:* '.$this->dailyWork->title,
-            '*Tanggal:* '.$this->dailyWork->work_date->translatedFormat('l, d M Y'),
-        ];
-
-        if (filled($this->dailyWork->location)) {
-            $lines[] = '*Lokasi:* '.$this->dailyWork->location;
-        }
-
-        if (filled($this->dailyWork->description)) {
-            $lines[] = '*Ket:* '.str($this->dailyWork->description)->limit(120);
-        }
-
-        $lines[] = '';
-        $lines[] = 'Lihat daftar harian:';
-
-        $lines[] = route('daily-work.index', [
-            'tenant' => $this->dailyWork->tenant?->code,
-            'date' => $this->dailyWork->work_date->toDateString(),
-        ]);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Penugasan Daily Work',
+            [
+                WhatsAppMessage::pair('Tugas', WhatsAppMessage::limit($this->dailyWork->title, 100)),
+                WhatsAppMessage::joinNonEmpty([
+                    'Tanggal: '.$this->dailyWork->work_date->translatedFormat('d M Y'),
+                    filled($this->dailyWork->due_time) ? 'Target: '.$this->dailyWork->due_time : null,
+                ], ' | '),
+                WhatsAppMessage::pair('Lokasi', $this->dailyWork->location),
+                WhatsAppMessage::pair('Keterangan', WhatsAppMessage::limit($this->dailyWork->description, 120)),
+            ],
+            route('daily-work.index', [
+                'tenant' => $this->dailyWork->tenant?->code,
+                'date' => $this->dailyWork->work_date->toDateString(),
+            ]),
+        );
     }
 
     public function waEvent(): string

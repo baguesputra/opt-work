@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -79,28 +80,24 @@ class WorkOrderDeadlineEscalated extends Notification
         $levelLabel = $this->levelLabel();
         $deadline = $this->workOrder->deadline_date?->isoFormat('D MMMM Y');
 
-        $lines = [
-            '⚠️ *ESKALASI KETERLAMBATAN '.$levelCode.'*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Eskalasi ke:* '.$levelLabel,
-            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
-        ];
-
-        if ($this->daysLate !== null) {
-            $lines[] = '*Keterlambatan:* '.$this->daysLate.' hari';
-        }
-
-        if ($deadline !== null) {
-            $lines[] = '*Deadline:* '.$deadline;
-        }
-
-        $lines[] = '';
-        $lines[] = 'Work Order melewati tenggat — segera tindak lanjuti:';
-        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Eskalasi Keterlambatan '.$levelCode.' — '.$levelLabel,
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.$this->workOrder->category->label()),
+                WhatsAppMessage::pair('Judul', WhatsAppMessage::limit($this->workOrder->title, 100)),
+                WhatsAppMessage::pair('Klasifikasi', $this->workOrder->incidentSummaryLabel()),
+                WhatsAppMessage::pair('Unit Tujuan', $this->workOrder->targetUnitLabel()),
+                WhatsAppMessage::pair(
+                    'Status',
+                    WhatsAppMessage::joinNonEmpty([
+                        $this->daysLate !== null ? "Terlambat {$this->daysLate} hari" : null,
+                        $deadline !== null ? "Deadline {$deadline}" : null,
+                    ]),
+                ),
+                'Mohon segera ditindaklanjuti.',
+            ],
+            $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

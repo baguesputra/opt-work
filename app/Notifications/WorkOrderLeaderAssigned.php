@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -106,50 +107,42 @@ class WorkOrderLeaderAssigned extends Notification
     public function toWhatsApp(object $notifiable): string
     {
         $header = match ($this->mode) {
-            'dispatch_to_leader' => '📋 *WO DITERUSKAN KE LEADER*',
-            'pool_opened' => '📌 *WO DIBUKA KE PAPAN TIM / SHIFT*',
-            'pool_claimed' => '⚡ *WO DIAMBIL TEKNISI (PAPAN UNIT)*',
-            'pool_joined' => '🤝 *TEKNISI BERGABUNG MEMBANTU WO*',
-            'handover_claimed' => '🔁 *ESTAFET SHIFT DIAMBIL TEKNISI*',
-            default => '👁️ *PANTAUAN LEADER PENGAWAS*',
+            'dispatch_to_leader' => 'Work Order Diteruskan ke Leader',
+            'pool_opened' => 'Work Order Dibuka ke Papan Tim / Shift',
+            'pool_claimed' => 'Work Order Diambil Teknisi',
+            'pool_joined' => 'Teknisi Bergabung pada Work Order',
+            'handover_claimed' => 'Estafet Shift Work Order Diambil',
+            default => 'Pemberitahuan Leader Pengawas',
         };
 
-        $lines = [
+        $detailLine = match ($this->mode) {
+            'dispatch_to_leader' => 'Tindak Lanjut: Mohon delegasikan teknisi shift yang bertugas.',
+            'pool_opened' => $this->assigneeNames !== []
+                ? WhatsAppMessage::pair('Keahlian', implode(', ', $this->assigneeNames))
+                : null,
+            default => $this->assigneeNames !== []
+                ? WhatsAppMessage::pair('Teknisi', implode(', ', $this->assigneeNames))
+                : null,
+        };
+
+        $deadline = $this->mode !== 'dispatch_to_leader'
+            ? $this->workOrder->deadline_date?->isoFormat('D MMMM Y')
+            : null;
+
+        return WhatsAppMessage::format(
             $header,
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Unit:* '.$this->workOrder->targetUnitLabel(),
-            '*Oleh:* '.$this->actor->name,
-        ];
-
-        if ($this->mode === 'dispatch_to_leader') {
-            $lines[] = '*Aksi:* Mohon delegasikan teknisi shift yang bertugas.';
-        } elseif ($this->mode === 'pool_opened') {
-            if ($this->assigneeNames !== []) {
-                $lines[] = '*Keahlian Disarankan:* '.implode(', ', $this->assigneeNames);
-            }
-            if ($this->workOrder->deadline_date !== null) {
-                $lines[] = '*Deadline:* '.$this->workOrder->deadline_date->isoFormat('D MMMM Y');
-            }
-        } else {
-            if ($this->assigneeNames !== []) {
-                $lines[] = '*Teknisi:* '.implode(', ', $this->assigneeNames);
-            }
-            if ($this->workOrder->deadline_date !== null) {
-                $lines[] = '*Deadline:* '.$this->workOrder->deadline_date->isoFormat('D MMMM Y');
-            }
-        }
-
-        if (filled($this->workOrder->hod_notes)) {
-            $lines[] = '*Arahan:* '.$this->workOrder->hod_notes;
-        }
-
-        $lines[] = '';
-        $lines[] = 'Buka WO:';
-        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
-
-        return implode("\n", $lines);
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::joinNonEmpty([
+                    'Unit: '.$this->workOrder->targetUnitLabel(),
+                    'Oleh: '.$this->actor->name,
+                ], ' | '),
+                $detailLine,
+                $deadline !== null ? WhatsAppMessage::pair('Deadline', $deadline) : null,
+                WhatsAppMessage::pair('Arahan', WhatsAppMessage::limit($this->workOrder->hod_notes, 140)),
+            ],
+            $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -54,23 +55,29 @@ class WorkOrderCreated extends Notification
      */
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '🎫 *WORK ORDER BARU — BUTUH REVIEW*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Tipe Prioritas:* '.$this->workOrder->category->label(),
-            ...($this->workOrder->isCrossBranch()
-                ? ['*Unit Bisnis Asal:* '.($this->workOrder->tenant?->name ?? '-')]
-                : []),
-            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
-            '*Pemohon:* '.($this->workOrder->requester?->name ?? '-'),
-            '',
-            'Detail dan review via aplikasi:',
+        return WhatsAppMessage::format(
+            'Work Order Baru — Perlu Tinjauan',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.$this->workOrder->category->label()),
+                WhatsAppMessage::pair('Judul', WhatsAppMessage::limit($this->workOrder->title, 100)),
+                WhatsAppMessage::pair('Klasifikasi', $this->workOrder->incidentSummaryLabel()),
+                WhatsAppMessage::pair(
+                    'Jenis / Lokasi',
+                    WhatsAppMessage::joinNonEmpty([
+                        $this->workOrder->resolvedWorkTypeLabel(),
+                        $this->workOrder->location,
+                    ]),
+                ),
+                $this->workOrder->isCrossBranch()
+                    ? WhatsAppMessage::pair('Unit Asal', $this->workOrder->tenant?->name)
+                    : null,
+                WhatsAppMessage::joinNonEmpty([
+                    'Tujuan: '.$this->workOrder->targetUnitLabel(),
+                    'Pemohon: '.($this->workOrder->requester?->name ?? '-'),
+                ], ' | '),
+            ],
             $this->detailUrl($notifiable),
-        ];
-
-        return implode("\n", $lines);
+        );
     }
 
     public function waEvent(): string

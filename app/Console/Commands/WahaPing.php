@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Models\Tenant;
 use App\Models\TenantWaSession;
 use App\Services\WahaClient;
+use App\Support\WhatsAppMessage;
 use App\TenantWaSessionStatus;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -108,7 +109,13 @@ class WahaPing extends Command
         }
 
         try {
-            $client->send($chatId, 'Test kirim dari WIS 2.0 (app:waha-ping).', $session->session_name);
+            $client->send(
+                $chatId,
+                WhatsAppMessage::format('Uji Koneksi WhatsApp', [
+                    'Gateway WhatsApp cabang terhubung dengan baik.',
+                ]),
+                $session->session_name,
+            );
         } catch (Throwable $exception) {
             $this->error('Gagal mengirim: '.$exception->getMessage());
 

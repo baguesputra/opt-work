@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkPlanning;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -71,23 +72,15 @@ class WorkScheduleExtendDecided extends Notification
     {
         $workOrder = $this->planning->workOrder;
 
-        $lines = [
-            $this->approved ? '🎉 *EXTEND JADWAL WO DISETUJUI*' : '⛔ *EXTEND JADWAL WO DITOLAK*',
-            '',
-            '*No:* '.($workOrder?->nomor_wo ?? '-'),
-            '*Judul:* '.($workOrder?->title ?? '-'),
-            '*Jadwal berlaku:* '.($this->planning->tgl_jadwal?->toDateString() ?? '-'),
-        ];
-
-        if (filled($this->planning->extend_approval_notes)) {
-            $lines[] = '*Catatan:* '.str((string) $this->planning->extend_approval_notes)->limit(120);
-        }
-
-        $lines[] = '';
-        $lines[] = 'Detail WO:';
-        $lines[] = $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null) ?? '';
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            $this->approved ? 'Perubahan Jadwal WO Disetujui' : 'Perubahan Jadwal WO Ditolak',
+            [
+                WhatsAppMessage::pair('No. WO', ($workOrder?->nomor_wo ?? '-').' | '.(WhatsAppMessage::limit($workOrder?->title, 90) ?? '-')),
+                WhatsAppMessage::pair('Jadwal Berlaku', $this->planning->tgl_jadwal?->toDateString() ?? '-'),
+                WhatsAppMessage::pair('Catatan', WhatsAppMessage::limit($this->planning->extend_approval_notes, 140)),
+            ],
+            $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

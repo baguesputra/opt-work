@@ -6,6 +6,7 @@ use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderHold;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -66,36 +67,29 @@ class WorkOrderPlacedOnHold extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '⏸️ *WORK ORDER TERTUNDA (KENDALA)*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Kategori:* '.$this->hold->category->label(),
-            '*Dilaporkan:* '.$this->actor->name,
-            '*Keterangan:* '.$this->hold->reason,
-        ];
+        $detail = WhatsAppMessage::joinNonEmpty([
+            $this->hold->material_name
+                ? 'Barang: '.$this->hold->material_name.($this->hold->material_qty ? ' ('.$this->hold->material_qty.')' : '')
+                : null,
+            $this->hold->pr_po_number ? 'PR/PO: '.$this->hold->pr_po_number : null,
+            $this->hold->blockingWorkOrder ? 'Prasyarat: '.$this->hold->blockingWorkOrder->nomor_wo : null,
+            $this->hold->eta_date ? 'ETA: '.$this->hold->eta_date->format('d M Y') : null,
+        ]);
 
-        if ($this->hold->material_name) {
-            $lines[] = '*Barang/Part:* '.$this->hold->material_name
-                .($this->hold->material_qty ? ' ('.$this->hold->material_qty.')' : '');
-        }
-        if ($this->hold->pr_po_number) {
-            $lines[] = '*No. PR/PO:* '.$this->hold->pr_po_number;
-        }
-        if ($this->hold->blockingWorkOrder) {
-            $lines[] = '*WO Prasyarat:* '.$this->hold->blockingWorkOrder->nomor_wo;
-        }
-        if ($this->hold->eta_date) {
-            $lines[] = '*Estimasi Selesai/Tiba:* '.$this->hold->eta_date->format('d M Y');
-        }
-
-        $lines[] = 'Jam SLA dijeda sementara.';
-        $lines[] = '';
-        $lines[] = 'Detail:';
-        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Work Order Ditunda (Kendala)',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::joinNonEmpty([
+                    'Kategori: '.$this->hold->category->label(),
+                    'Pelapor: '.$this->actor->name,
+                ], ' | '),
+                WhatsAppMessage::pair('Keterangan', WhatsAppMessage::limit($this->hold->reason, 140)),
+                $detail,
+                'SLA dijeda sementara.',
+            ],
+            $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

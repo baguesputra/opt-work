@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -67,25 +68,18 @@ class WorkOrderReviewed extends Notification
         $scheduled = $this->workOrder->scheduled_date?->isoFormat('D MMMM Y');
         $decision = $scheduled === null
             ? 'Disetujui — eksekusi langsung'
-            : 'Dijadwalkan pada '.$scheduled;
+            : 'Disetujui — dijadwalkan '.$scheduled;
 
-        $lines = [
-            '✅ *KEPUTUSAN REVIEW WORK ORDER*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Keputusan:* '.$decision,
-        ];
-
-        if (filled($this->workOrder->hod_notes)) {
-            $lines[] = '*Catatan HOD:* '.$this->workOrder->hod_notes;
-        }
-
-        $lines[] = '';
-        $lines[] = 'Detail:';
-        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Work Order Disetujui',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::pair('Keputusan', $decision),
+                WhatsAppMessage::pair('Unit Tujuan', $this->workOrder->targetUnitLabel()),
+                WhatsAppMessage::pair('Catatan', WhatsAppMessage::limit($this->workOrder->hod_notes, 140)),
+            ],
+            $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

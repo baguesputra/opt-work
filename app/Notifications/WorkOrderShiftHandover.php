@@ -6,6 +6,7 @@ use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderWorkLog;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -88,30 +89,25 @@ class WorkOrderShiftHandover extends Notification
         $progress = (int) ($this->workLog->progress_percent ?? $this->workOrder->progress_percent);
         $shiftLabel = $this->shiftText($this->workLog->shift_label);
 
-        $lines = [
-            $this->needsHandover ? '🔄 *ESTAFET SHIFT WORK ORDER*' : '📝 *UPDATE SHIFT WORK ORDER*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Teknisi:* '.$this->actor->name.($shiftLabel !== '' ? ' (Shift '.$shiftLabel.')' : ''),
-            '*Progres:* '.$progress.'%',
-        ];
-
-        if ($this->needsHandover) {
-            $lines[] = '*Status Estafet:* Menunggu dilanjutkan'.($this->nextShift ? ' (Shift '.$this->shiftText($this->nextShift).')' : '');
-        }
-
-        $lines[] = '*Ringkasan:* '.str((string) $this->workLog->summary)->limit(160);
-
-        if (filled($this->workLog->handover_notes)) {
-            $lines[] = '*Catatan Estafet:* '.str((string) $this->workLog->handover_notes)->limit(160);
-        }
-
-        $lines[] = '';
-        $lines[] = 'Oper / Lanjutkan WO:';
-        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            $this->needsHandover ? 'Estafet Shift Work Order' : 'Pembaruan Shift Work Order',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::joinNonEmpty([
+                    'Teknisi: '.$this->actor->name.($shiftLabel !== '' ? ' (Shift '.$shiftLabel.')' : ''),
+                    'Progres: '.$progress.'%',
+                ], ' | '),
+                $this->needsHandover
+                    ? WhatsAppMessage::pair(
+                        'Estafet',
+                        'Menunggu dilanjutkan'.($this->nextShift ? ' (Shift '.$this->shiftText($this->nextShift).')' : ''),
+                    )
+                    : null,
+                WhatsAppMessage::pair('Ringkasan', WhatsAppMessage::limit($this->workLog->summary, 140)),
+                WhatsAppMessage::pair('Catatan Estafet', WhatsAppMessage::limit($this->workLog->handover_notes, 140)),
+            ],
+            $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

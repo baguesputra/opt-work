@@ -4,6 +4,7 @@ namespace App\Notifications;
 
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\DailyWork;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -52,21 +53,18 @@ class DailyWorkRejected extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '⚠️ *TUGAS HARIAN PERLU REVISI*',
-            '',
-            '*Tugas:* '.$this->dailyWork->title,
-            '*Tanggal:* '.$this->dailyWork->work_date->translatedFormat('l, d M Y'),
-            '*Catatan Atasan:* '.((string) $this->dailyWork->rejection_reason),
-            '',
-            'Perbaiki dan serahkan ulang di:',
+        return WhatsAppMessage::format(
+            'Daily Work Perlu Perbaikan',
+            [
+                WhatsAppMessage::pair('Tugas', WhatsAppMessage::limit($this->dailyWork->title, 100)),
+                WhatsAppMessage::pair('Tanggal', $this->dailyWork->work_date->translatedFormat('d M Y')),
+                WhatsAppMessage::pair('Catatan Atasan', WhatsAppMessage::limit($this->dailyWork->rejection_reason, 140)),
+            ],
             route('daily-work.index', [
                 'tenant' => $this->dailyWork->tenant?->code,
                 'date' => $this->dailyWork->work_date->toDateString(),
             ]),
-        ];
-
-        return implode("\n", $lines);
+        );
     }
 
     public function waEvent(): string

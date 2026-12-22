@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -59,16 +60,16 @@ class WorkOrderPrerequisiteCompleted extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        return implode("\n", [
-            '✅ *WO PRASYARAT SELESAI*',
-            '',
-            '*WO Anda:* '.$this->workOrder->nomor_wo.' — '.$this->workOrder->title,
-            '*WO Prasyarat Selesai:* '.$this->prerequisiteWorkOrder->nomor_wo.' — '.$this->prerequisiteWorkOrder->title,
-            '*Diverifikasi oleh:* '.$this->actor->name,
-            '',
-            'Silakan buka WO Anda dan klik Lanjutkan Pengerjaan:',
+        return WhatsAppMessage::format(
+            'Work Order Prasyarat Selesai',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::pair('Prasyarat', $this->prerequisiteWorkOrder->nomor_wo.' — '.WhatsAppMessage::limit($this->prerequisiteWorkOrder->title, 70)),
+                WhatsAppMessage::pair('Diverifikasi Oleh', $this->actor->name),
+                'Pekerjaan dapat segera dilanjutkan.',
+            ],
             $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
-        ]);
+        );
     }
 
     public function waEvent(): string

@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -62,24 +63,16 @@ class WorkOrderConsolidated extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '🔗 *PERMINTAAN WO DIKONSOLIDASIKAN*',
-            '',
-            '*WO Anda:* '.$this->workOrder->nomor_wo,
-            '*Digabung ke:* '.$this->parentWorkOrder->nomor_wo,
-            '*Judul:* '.$this->parentWorkOrder->title,
-            '*Oleh:* '.$this->actor->name,
-        ];
-
-        if (filled($this->notes)) {
-            $lines[] = '*Catatan:* '.$this->notes;
-        }
-
-        $lines[] = '';
-        $lines[] = 'Pantau WO Induk:';
-        $lines[] = $this->detailUrl($notifiable);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Work Order Digabungkan ke WO Induk',
+            [
+                WhatsAppMessage::pair('WO Anda', $this->workOrder->nomor_wo.' -> '.$this->parentWorkOrder->nomor_wo),
+                WhatsAppMessage::pair('Judul', WhatsAppMessage::limit($this->parentWorkOrder->title, 90)),
+                WhatsAppMessage::pair('Oleh', $this->actor->name),
+                WhatsAppMessage::pair('Catatan', WhatsAppMessage::limit($this->notes, 140)),
+            ],
+            $this->detailUrl($notifiable),
+        );
     }
 
     public function waEvent(): string

@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -63,19 +64,15 @@ class WorkOrderRejected extends Notification
      */
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '🔁 *HASIL WO DITOLAK — REVISI*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
-            '*Catatan HOD:* '.$this->notes,
-            '',
-            'Kerjakan ulang lalu serahkan hasil revisi:',
+        return WhatsAppMessage::format(
+            'Work Order Perlu Perbaikan',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::pair('Unit Tujuan', $this->workOrder->targetUnitLabel()),
+                WhatsAppMessage::pair('Catatan', WhatsAppMessage::limit($this->notes, 160)),
+            ],
             $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
-        ];
-
-        return implode("\n", $lines);
+        );
     }
 
     public function waEvent(): string

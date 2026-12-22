@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -65,19 +66,16 @@ class WorkOrderRerouted extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        return implode("\n", [
-            '↪️ *WORK ORDER DIALIHKAN*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Dari Unit:* '.$this->fromUnitLabel,
-            '*Ke Unit:* '.$this->toUnitLabel,
-            '*Oleh:* '.$this->actor->name,
-            '*Alasan:* '.$this->reason,
-            '',
-            'Detail:',
+        return WhatsAppMessage::format(
+            'Work Order Dialihkan ke Unit Lain',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::pair('Pengalihan', $this->fromUnitLabel.' -> '.$this->toUnitLabel),
+                WhatsAppMessage::pair('Oleh', $this->actor->name),
+                WhatsAppMessage::pair('Alasan', WhatsAppMessage::limit($this->reason, 140)),
+            ],
             $this->detailUrl($notifiable),
-        ]);
+        );
     }
 
     public function waEvent(): string

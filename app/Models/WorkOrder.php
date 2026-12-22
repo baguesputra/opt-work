@@ -567,6 +567,36 @@ class WorkOrder extends Model
     }
 
     /**
+     * Ringkasan klasifikasi kejadian untuk notifikasi (null untuk Operasional
+     * agar pesan rutin tetap ringkas).
+     */
+    public function incidentSummaryLabel(): ?string
+    {
+        $type = $this->incident_type;
+
+        if ($type === null || $type === WorkOrderIncidentType::Operational) {
+            return null;
+        }
+
+        if ($type === WorkOrderIncidentType::Incident) {
+            return 'Insiden (tanpa kerugian)';
+        }
+
+        $label = 'Accident';
+        $impact = WorkOrderIncidentType::lossImpactLabel($this->loss_impact_type);
+
+        if ($impact !== null) {
+            $label .= ' — '.$impact;
+        }
+
+        if ($this->estimated_loss_amount !== null) {
+            $label .= ' (Est. Rp '.number_format((float) $this->estimated_loss_amount, 0, ',', '.').')';
+        }
+
+        return $label;
+    }
+
+    /**
      * Leader pengawas lapangan (PIC koordinasi & estafet shift tanpa ikut timer teknisi).
      *
      * @return BelongsTo<Employee, $this>

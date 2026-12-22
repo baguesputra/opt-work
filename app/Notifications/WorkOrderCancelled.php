@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -63,26 +64,17 @@ class WorkOrderCancelled extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '🚫 *WORK ORDER DIBATALKAN*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-        ];
-
-        if ($this->duplicateOfNomor !== null) {
-            $lines[] = '*Duplikat dari:* '.$this->duplicateOfNomor;
-        }
-
-        if (filled($this->reason)) {
-            $lines[] = '*Alasan:* '.$this->reason;
-        }
-
-        $lines[] = '';
-        $lines[] = 'Detail:';
-        $lines[] = $this->detailUrl($notifiable);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Work Order Dibatalkan',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                $this->duplicateOfNomor !== null
+                    ? WhatsAppMessage::pair('Duplikat Dari', $this->duplicateOfNomor)
+                    : null,
+                WhatsAppMessage::pair('Alasan', WhatsAppMessage::limit($this->reason, 140)),
+            ],
+            $this->detailUrl($notifiable),
+        );
     }
 
     public function waEvent(): string

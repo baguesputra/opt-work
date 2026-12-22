@@ -9,14 +9,18 @@ use App\Models\TenantWaSession;
 use App\Models\User;
 use App\Models\WaMessage;
 use App\Models\WorkOrder;
+use App\Models\WorkType;
 use App\Notifications\WorkOrderAssigned;
 use App\Notifications\WorkOrderCreated;
+use App\Notifications\WorkOrderDeadlineEscalated;
+use App\Notifications\WorkOrderRequestSubmitted;
 use App\Notifications\WorkOrderReviewed;
 use App\Services\DeadlineCalculator;
 use App\Services\WahaClient;
 use App\TenantWaSessionStatus;
 use App\WaMessageStatus;
 use App\WorkOrderCategory;
+use App\WorkOrderIncidentType;
 use App\WorkOrderStatus;
 use Database\Seeders\RoleAndPermissionSeeder;
 use Illuminate\Http\Client\Request;
@@ -406,4 +410,51 @@ it('reports an unreachable gateway from the ping command', function () {
 
     expect($exitCode)->toBe(1)
         ->and(Artisan::output())->toContain('tidak terjangkau');
+});
+
+it('formats concise formal WA notifications with incident classification and work type/location', function () {
+    $workType = WorkType::query()->create([
+        'code' => 'ELEC',
+        'name' => 'Elektrikal',
+        'is_active' => true,
+        'is_other' => false,
+    ]);
+
+    $recipient = wahaGatewayUser('081234567890');
+
+    $accidentWo = wahaGatewayWorkOrder([
+        'work_type_id' => $workType->getKey(),
+        'location' => 'Panel MDP Basement',
+        'incident_type' => WorkOrderIncidentType::Accident,
+        'loss_impact_type' => 'asset_damage',
+        'estimated_loss_amount' => 2500000,
+    ]);
+    $accidentWo->load(['workType', 'targetDepartment', 'requester']);
+
+    $createdText = (new WorkOrderCreated($accidentWo))->toWhatsApp($recipient);
+    $requestText = (new WorkOrderRequestSubmitted($accidentWo))->toWhatsApp($recipient);
+    $assignedText = (new WorkOrderAssigned($accidentWo))->toWhatsApp($recipient);
+    $escalatedText = (new WorkOrderDeadlineEscalated($accidentWo, 'h7', 'Manager Cabang', 7))->toWhatsApp($recipient);
+
+    foreach ([$createdText, $requestText, $assignedText, $escalatedText] as $text) {
+        expect($text)
+            ->toStartWith('*[WIS 2.0]')
+            ->toContain('Klasifikasi: Accident — Kerusakan Aset / Fasilitas (Est. Rp 2.500.000)')
+            ->not->toMatch('/[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]/u');
+    }
+
+    expect($createdText)->toContain('Jenis / Lokasi: Elektrikal · Panel MDP Basement');
+    expect($requestText)->toContain('Jenis / Lokasi: Elektrikal · Panel MDP Basement');
+    expect($assignedText)->toContain('Jenis / Lokasi: Elektrikal · Panel MDP Basement');
+    expect($escalatedText)->toContain('H+7 — Manager Cabang');
+
+    $operationalWo = wahaGatewayWorkOrder([
+        'incident_type' => WorkOrderIncidentType::Operational,
+    ]);
+
+    $operationalText = (new WorkOrderCreated($operationalWo))->toWhatsApp($recipient);
+
+    expect($operationalText)
+        ->toStartWith('*[WIS 2.0]')
+        ->not->toContain('Klasifikasi:');
 });

@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -69,28 +70,34 @@ class WorkOrderRequestSubmitted extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '📮 *PERMINTAAN WO — BUTUH PERSETUJUAN*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Pemohon:* '.($this->workOrder->requester?->name ?? '-'),
-            ...($this->workOrder->isCrossBranch()
-                ? ['*Unit Bisnis Tujuan:* '.($this->workOrder->targetTenant?->name ?? '-')]
-                : []),
-            '*Dituju ke:* '.$this->workOrder->targetUnitLabel(),
-            '*Tipe Prioritas:* '.$this->workOrder->category->label(),
-        ];
+        $targetLabel = WhatsAppMessage::joinNonEmpty([
+            $this->workOrder->isCrossBranch() ? $this->workOrder->targetTenant?->name : null,
+            $this->workOrder->targetUnitLabel(),
+        ]);
 
-        if ($this->duplicateNumbers !== []) {
-            $lines[] = '⚠️ *Kemungkinan duplikat:* '.implode(', ', $this->duplicateNumbers);
-        }
-
-        $lines[] = '';
-        $lines[] = 'Setujui / tolak via aplikasi:';
-        $lines[] = $this->detailUrl($notifiable);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Pengajuan Work Order — Perlu Persetujuan',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.$this->workOrder->category->label()),
+                WhatsAppMessage::pair('Judul', WhatsAppMessage::limit($this->workOrder->title, 100)),
+                WhatsAppMessage::pair('Klasifikasi', $this->workOrder->incidentSummaryLabel()),
+                WhatsAppMessage::pair(
+                    'Jenis / Lokasi',
+                    WhatsAppMessage::joinNonEmpty([
+                        $this->workOrder->resolvedWorkTypeLabel(),
+                        $this->workOrder->location,
+                    ]),
+                ),
+                WhatsAppMessage::joinNonEmpty([
+                    'Pemohon: '.($this->workOrder->requester?->name ?? '-'),
+                    'Tujuan: '.($targetLabel ?? '-'),
+                ], ' | '),
+                $this->duplicateNumbers !== []
+                    ? 'Perhatian: Terindikasi duplikat dengan '.implode(', ', $this->duplicateNumbers).'.'
+                    : null,
+            ],
+            $this->detailUrl($notifiable),
+        );
     }
 
     public function waEvent(): string

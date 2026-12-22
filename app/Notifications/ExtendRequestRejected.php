@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\ExtendRequest;
 use App\Models\User;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -63,23 +64,15 @@ class ExtendRequestRejected extends Notification
     {
         $workOrder = $this->extendRequest->workOrder;
 
-        $lines = [
-            '⛔ *EXTEND DEADLINE DITOLAK*',
-            '',
-            '*No:* '.($workOrder?->nomor_wo ?? '-'),
-            '*Judul:* '.($workOrder?->title ?? '-'),
-            '*Perpanjangan:* +'.$this->extendRequest->days.' hari kerja',
-        ];
-
-        if (filled($this->extendRequest->rejected_reason)) {
-            $lines[] = '*Alasan:* '.str((string) $this->extendRequest->rejected_reason)->limit(120);
-        }
-
-        $lines[] = '';
-        $lines[] = 'Detail WO:';
-        $lines[] = $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null) ?? '';
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Perpanjangan Tenggat WO Ditolak',
+            [
+                WhatsAppMessage::pair('No. WO', ($workOrder?->nomor_wo ?? '-').' | '.(WhatsAppMessage::limit($workOrder?->title, 90) ?? '-')),
+                WhatsAppMessage::pair('Pengajuan', '+'.$this->extendRequest->days.' hari kerja'),
+                WhatsAppMessage::pair('Alasan', WhatsAppMessage::limit($this->extendRequest->rejected_reason, 140)),
+            ],
+            $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

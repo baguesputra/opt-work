@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\ExtendRequest;
 use App\Models\User;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -65,20 +66,17 @@ class ExtendRequestApproved extends Notification
     {
         $workOrder = $this->extendRequest->workOrder;
 
-        $lines = [
-            '🎉 *EXTEND DEADLINE DISETUJUI*',
-            '',
-            '*No:* '.($workOrder?->nomor_wo ?? '-'),
-            '*Judul:* '.($workOrder?->title ?? '-'),
-            '*Perpanjangan:* +'.$this->extendRequest->days.' hari kerja',
-            '*Deadline baru:* '.($workOrder->deadline_date?->toDateString() ?? '-'),
-        ];
-
-        $lines[] = '';
-        $lines[] = 'Detail WO:';
-        $lines[] = $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null) ?? '';
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Perpanjangan Tenggat WO Disetujui',
+            [
+                WhatsAppMessage::pair('No. WO', ($workOrder?->nomor_wo ?? '-').' | '.(WhatsAppMessage::limit($workOrder?->title, 90) ?? '-')),
+                WhatsAppMessage::joinNonEmpty([
+                    'Tambahan: +'.$this->extendRequest->days.' HK',
+                    'Deadline Baru: '.($workOrder->deadline_date?->toDateString() ?? '-'),
+                ], ' | '),
+            ],
+            $workOrder?->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

@@ -50,6 +50,21 @@ enum WorkOrderIncidentType: string
         return array_column(self::lossImpactOptions(), 'value');
     }
 
+    public static function lossImpactLabel(?string $value): ?string
+    {
+        if ($value === null || trim($value) === '') {
+            return null;
+        }
+
+        foreach (self::lossImpactOptions() as $option) {
+            if ($option['value'] === $value) {
+                return $option['label'];
+            }
+        }
+
+        return null;
+    }
+
     public function label(): string
     {
         return match ($this) {

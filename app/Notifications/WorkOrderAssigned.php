@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -69,31 +70,28 @@ class WorkOrderAssigned extends Notification
     {
         $deadline = $this->workOrder->deadline_date?->isoFormat('D MMMM Y');
 
-        $lines = [
-            '👥 *ANDA DITUGASKAN WORK ORDER*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
-        ];
-
-        if ($deadline !== null) {
-            $lines[] = '*Deadline:* '.$deadline;
-        }
-
-        if (filled($this->workOrder->assignment_notes)) {
-            $lines[] = '*Catatan:* '.$this->workOrder->assignment_notes;
-        }
-
-        if (filled($this->handoverNote)) {
-            $lines[] = '*Estafet Shift Sebelumnya:* '.str((string) $this->handoverNote)->limit(180);
-        }
-
-        $lines[] = '';
-        $lines[] = 'Detail:';
-        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Penugasan Work Order',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.$this->workOrder->category->label()),
+                WhatsAppMessage::pair('Judul', WhatsAppMessage::limit($this->workOrder->title, 100)),
+                WhatsAppMessage::pair('Klasifikasi', $this->workOrder->incidentSummaryLabel()),
+                WhatsAppMessage::pair(
+                    'Jenis / Lokasi',
+                    WhatsAppMessage::joinNonEmpty([
+                        $this->workOrder->resolvedWorkTypeLabel(),
+                        $this->workOrder->location,
+                    ]),
+                ),
+                WhatsAppMessage::joinNonEmpty([
+                    'Unit: '.$this->workOrder->targetUnitLabel(),
+                    $deadline !== null ? 'Deadline: '.$deadline : null,
+                ], ' | '),
+                WhatsAppMessage::pair('Catatan', WhatsAppMessage::limit($this->workOrder->assignment_notes, 120)),
+                WhatsAppMessage::pair('Estafet Shift', WhatsAppMessage::limit($this->handoverNote, 140)),
+            ],
+            $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

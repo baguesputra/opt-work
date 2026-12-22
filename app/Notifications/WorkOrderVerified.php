@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -57,20 +58,14 @@ class WorkOrderVerified extends Notification
      */
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '✅ *WO TERVERIFIKASI*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Unit Tujuan:* '.$this->workOrder->targetUnitLabel(),
-            '',
-            'Hasil pekerjaan telah diverifikasi HOD dan WO ditutup.',
-            '',
-            'Detail:',
+        return WhatsAppMessage::format(
+            'Work Order Terverifikasi Selesai',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::pair('Unit Tujuan', $this->workOrder->targetUnitLabel()),
+            ],
             $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
-        ];
-
-        return implode("\n", $lines);
+        );
     }
 
     public function waEvent(): string

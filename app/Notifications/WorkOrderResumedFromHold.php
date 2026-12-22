@@ -6,6 +6,7 @@ use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderHold;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -67,29 +68,19 @@ class WorkOrderResumedFromHold extends Notification
     {
         $shifted = (int) $this->hold->sla_business_days_shifted;
 
-        $lines = [
-            '▶️ *WORK ORDER DILANJUTKAN KEMBALI*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            '*Dilanjutkan:* '.$this->actor->name,
-        ];
-
-        if ($shifted > 0) {
-            $lines[] = '*Penyesuaian SLA:* +'.$shifted.' hari kerja';
-        }
-        if ($this->workOrder->deadline_date) {
-            $lines[] = '*Deadline Baru:* '.$this->workOrder->deadline_date->format('d M Y');
-        }
-        if ($this->hold->resolution_notes) {
-            $lines[] = '*Catatan:* '.$this->hold->resolution_notes;
-        }
-
-        $lines[] = '';
-        $lines[] = 'Detail:';
-        $lines[] = $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null);
-
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Work Order Dilanjutkan Kembali',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::joinNonEmpty([
+                    'Oleh: '.$this->actor->name,
+                    $shifted > 0 ? "SLA +{$shifted} HK" : null,
+                    $this->workOrder->deadline_date ? 'Deadline: '.$this->workOrder->deadline_date->format('d M Y') : null,
+                ], ' | '),
+                WhatsAppMessage::pair('Catatan', WhatsAppMessage::limit($this->hold->resolution_notes, 140)),
+            ],
+            $this->workOrder->urlForRecipient($notifiable instanceof User ? $notifiable : null),
+        );
     }
 
     public function waEvent(): string

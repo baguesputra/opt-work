@@ -5,6 +5,7 @@ namespace App\Notifications;
 use App\Channels\WahaWhatsAppChannel;
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Support\WhatsAppMessage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Notifications\Messages\BroadcastMessage;
 use Illuminate\Notifications\Notification;
@@ -54,21 +55,19 @@ class WorkOrderRequestApproved extends Notification
 
     public function toWhatsApp(object $notifiable): string
     {
-        $lines = [
-            '✅ *PERMINTAAN WO DISETUJUI*',
-            '',
-            '*No:* '.$this->workOrder->nomor_wo,
-            '*Judul:* '.$this->workOrder->title,
-            ...($this->workOrder->isCrossBranch()
-                ? ['*Unit Bisnis Tujuan:* '.($this->workOrder->targetTenant?->name ?? '-')]
-                : []),
-            '*Diteruskan ke:* '.$this->workOrder->targetUnitLabel(),
-            '',
-            'Detail:',
-            $this->detailUrl($notifiable),
-        ];
+        $targetLabel = WhatsAppMessage::joinNonEmpty([
+            $this->workOrder->isCrossBranch() ? $this->workOrder->targetTenant?->name : null,
+            $this->workOrder->targetUnitLabel(),
+        ]);
 
-        return implode("\n", $lines);
+        return WhatsAppMessage::format(
+            'Pengajuan Work Order Disetujui Atasan',
+            [
+                WhatsAppMessage::pair('No. WO', $this->workOrder->nomor_wo.' | '.WhatsAppMessage::limit($this->workOrder->title, 90)),
+                WhatsAppMessage::pair('Unit Tujuan', $targetLabel ?? '-'),
+            ],
+            $this->detailUrl($notifiable),
+        );
     }
 
     public function waEvent(): string
