@@ -327,17 +327,12 @@ export function WorkOrderTargetPicker({
     }
 
     return (
-        <div className="space-y-3">
-            <div
-                className={cn(
-                    'grid grid-cols-1 gap-3',
-                    subDivisions.length > 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2',
-                )}
-            >
+        <div className="space-y-2.5">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {branchField}
                 {departmentField}
-                {subDivisionField}
             </div>
+            {subDivisionField}
         </div>
     );
 }

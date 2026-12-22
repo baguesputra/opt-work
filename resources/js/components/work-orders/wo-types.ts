@@ -1,4 +1,5 @@
 import type { InertiaConfig } from '@inertiajs/core';
+import type { IncidentType } from '@/components/incident-type-badge';
 import type { WoStatus } from '@/components/status-badge';
 import type { MergeCandidate } from '@/components/work-orders/consolidate-work-order-form';
 import type {
@@ -22,6 +23,10 @@ export type WorkOrderDetail = {
     title: string;
     description: string;
     category: 'normal' | 'accident' | 'owner';
+    incident_type?: IncidentType;
+    loss_impact_type?: string | null;
+    estimated_loss_amount?: number | null;
+    loss_impact_notes?: string | null;
     status: WoStatus;
     priority?: 'low' | 'medium' | 'high' | string | null;
     work_type_id?: string | null;
@@ -274,6 +279,7 @@ export const DAMAGE_LABELS: Record<string, string> = {
 
 export const actionLabel: Record<string, string> = {
     created: 'Work Order dibuat',
+    escalated: 'Eskalasi keterlambatan terkirim',
     request_approved: 'Disetujui atasan — diteruskan ke unit tujuan',
     request_rejected: 'Ditolak atasan',
     request_updated: 'Revisi permintaan oleh pemohon',

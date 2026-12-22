@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Models\Concerns\BelongsToTenant;
 use App\WorkOrderCategory;
+use App\WorkOrderIncidentType;
 use App\WorkOrderJobStatus;
 use App\WorkOrderStatus;
 use App\WorkOrderTicketStatus;
@@ -36,6 +37,10 @@ use Illuminate\Support\Collection;
  * @property int $reroute_count
  * @property string|null $work_type_id
  * @property WorkOrderCategory $category
+ * @property WorkOrderIncidentType $incident_type
+ * @property string|null $loss_impact_type
+ * @property int|null $estimated_loss_amount
+ * @property string|null $loss_impact_notes
  * @property string $title
  * @property string $description
  * @property string|null $location
@@ -94,6 +99,10 @@ use Illuminate\Support\Collection;
     'reroute_count',
     'work_type_id',
     'category',
+    'incident_type',
+    'loss_impact_type',
+    'estimated_loss_amount',
+    'loss_impact_notes',
     'title',
     'description',
     'location',
@@ -195,6 +204,8 @@ class WorkOrder extends Model
     {
         return [
             'category' => WorkOrderCategory::class,
+            'incident_type' => WorkOrderIncidentType::class,
+            'estimated_loss_amount' => 'integer',
             'status' => WorkOrderStatus::class,
             'status_tiket' => WorkOrderTicketStatus::class,
             'status_pekerjaan' => WorkOrderJobStatus::class,

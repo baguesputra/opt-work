@@ -79,6 +79,8 @@ class WorkOrderService
 
             $attempt = 0;
 
+            $incident = $this->normalizeIncidentFields($data);
+
             while (true) {
                 try {
                     $workOrder = WorkOrder::create([
@@ -89,6 +91,10 @@ class WorkOrderService
                         'target_division_id' => $targetDivision?->getKey(),
                         'work_type_id' => $data['work_type_id'] ?? null,
                         'category' => $data['category'],
+                        'incident_type' => $incident['incident_type'],
+                        'loss_impact_type' => $incident['loss_impact_type'],
+                        'estimated_loss_amount' => $incident['estimated_loss_amount'],
+                        'loss_impact_notes' => $incident['loss_impact_notes'],
                         'title' => $data['title'],
                         'description' => $data['description'],
                         'location' => $data['location'] ?? null,
@@ -173,6 +179,10 @@ class WorkOrderService
                         'target_division_id' => $targetDivision?->getKey(),
                         'work_type_id' => $parent->work_type_id,
                         'category' => $parent->category->value,
+                        'incident_type' => $parent->incident_type?->value ?? 'operational',
+                        'loss_impact_type' => $parent->loss_impact_type,
+                        'estimated_loss_amount' => $parent->estimated_loss_amount,
+                        'loss_impact_notes' => $parent->loss_impact_notes,
                         'title' => $parent->title,
                         'description' => $description,
                         'location' => $parent->location,
@@ -330,7 +340,7 @@ class WorkOrderService
 
             if ($action === 'schedule' && ! $workOrder->category->allowsScheduling()) {
                 throw ValidationException::withMessages([
-                    'hod_action' => 'Urgent · Kecelakaan wajib dieksekusi langsung — tidak dapat dijadwalkan.',
+                    'hod_action' => 'Work Order Urgent wajib dieksekusi langsung — tidak dapat dijadwalkan.',
                 ]);
             }
 
@@ -1312,6 +1322,46 @@ class WorkOrderService
             $pekerja->forceFill(['tenant_id' => $targetTenantId]);
             $pekerja->save();
         }
+    }
+
+    /**
+     * Normalisasi field Klasifikasi Kejadian (Opsi 1A):
+     * - Default `incident_type` = 'operational'
+     * - Field kerugian hanya disimpan bila `incident_type === 'accident'`.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{incident_type: string, loss_impact_type: string|null, estimated_loss_amount: int|null, loss_impact_notes: string|null}
+     */
+    public function normalizeIncidentFields(array $data): array
+    {
+        $incidentType = (string) ($data['incident_type'] ?? 'operational');
+        if (! in_array($incidentType, ['operational', 'incident', 'accident'], true)) {
+            $incidentType = 'operational';
+        }
+
+        if ($incidentType !== 'accident') {
+            return [
+                'incident_type' => $incidentType,
+                'loss_impact_type' => null,
+                'estimated_loss_amount' => null,
+                'loss_impact_notes' => null,
+            ];
+        }
+
+        $lossAmount = $data['estimated_loss_amount'] ?? null;
+
+        return [
+            'incident_type' => 'accident',
+            'loss_impact_type' => filled($data['loss_impact_type'] ?? null)
+                ? (string) $data['loss_impact_type']
+                : null,
+            'estimated_loss_amount' => $lossAmount !== null && $lossAmount !== ''
+                ? (int) $lossAmount
+                : null,
+            'loss_impact_notes' => filled($data['loss_impact_notes'] ?? null)
+                ? trim((string) $data['loss_impact_notes'])
+                : null,
+        ];
     }
 
     private function generateNomorWo(?Tenant $originTenant): string

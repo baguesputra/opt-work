@@ -7,6 +7,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { WorkOrderCategoryChoice } from '@/components/work-order-category-choice';
+import { IncidentClassificationField } from '@/components/work-orders/incident-classification-field';
+import type { IncidentType } from '@/components/incident-type-badge';
 import {
     PersonnelRequirementField,
     WorkOrderTargetPicker,
@@ -29,6 +31,10 @@ type WorkOrder = {
     description: string;
     location?: string | null;
     category: 'normal' | 'accident' | 'owner';
+    incident_type?: IncidentType;
+    loss_impact_type?: string | null;
+    estimated_loss_amount?: number | null;
+    loss_impact_notes?: string | null;
     personnel_count: number | null;
     work_type_id?: string | null;
     damage_type: string | null;
@@ -70,6 +76,10 @@ export default function EditWorkOrder({
     const form = useForm<{
         title: string;
         category: string;
+        incident_type: IncidentType;
+        loss_impact_type: string;
+        estimated_loss_amount: string;
+        loss_impact_notes: string;
         target_tenant_id: string;
         target_department_id: string;
         target_division_id: string;
@@ -81,6 +91,14 @@ export default function EditWorkOrder({
     }>({
         title: workOrder.title,
         category: workOrder.category,
+        incident_type: workOrder.incident_type ?? 'operational',
+        loss_impact_type: workOrder.loss_impact_type ?? '',
+        estimated_loss_amount:
+            workOrder.estimated_loss_amount !== null &&
+            workOrder.estimated_loss_amount !== undefined
+                ? String(workOrder.estimated_loss_amount)
+                : '',
+        loss_impact_notes: workOrder.loss_impact_notes ?? '',
         target_tenant_id: workOrder.target_tenant_id ?? '',
         target_department_id: workOrder.target_department_id ?? '',
         target_division_id: workOrder.target_division_id ?? '',
@@ -90,6 +108,14 @@ export default function EditWorkOrder({
         description: workOrder.description,
         personnel_count: workOrder.personnel_count ?? null,
     });
+
+    const activeTenantId = useMemo(
+        () =>
+            targetBranches.find(
+                (branch) => branch.code.toLowerCase() === tenant.toLowerCase(),
+            )?.id ?? null,
+        [targetBranches, tenant],
+    );
 
     const isUrgentCategory = form.data.category !== 'normal';
     const slaDaysLabel = isUrgentCategory ? '3 Hari Kerja' : '6 Hari Kerja';
@@ -183,15 +209,47 @@ export default function EditWorkOrder({
                     className="overflow-hidden rounded-xl border border-border bg-card shadow-card"
                 >
                     <div className="grid grid-cols-1 lg:grid-cols-12 lg:divide-x lg:divide-border">
-                        {/* ── ZONA KIRI: Detail Masalah (7/12) ── */}
+                        {/* ── ZONA KIRI: Tujuan & Detail Pekerjaan (7/12) ── */}
                         <div className="space-y-4 p-4 sm:p-5 lg:col-span-7">
                             <div className="flex items-center justify-between border-b border-border/70 pb-2">
                                 <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
-                                    1. Detail Masalah
+                                    1. Tujuan &amp; Detail Pekerjaan
                                 </span>
                                 <span className="font-mono text-[11px] text-ink-subtle">
                                     {workOrder.nomor_wo}
                                 </span>
+                            </div>
+
+                            <div
+                                id="target_department_id"
+                                className="border-b border-border/60 pb-3.5"
+                            >
+                                <WorkOrderTargetPicker
+                                    compact
+                                    branches={targetBranches}
+                                    activeTenantId={activeTenantId}
+                                    targetTenantId={form.data.target_tenant_id}
+                                    targetDepartmentId={
+                                        form.data.target_department_id
+                                    }
+                                    targetDivisionId={
+                                        form.data.target_division_id
+                                    }
+                                    onChange={(next) =>
+                                        form.setData((prev) => ({
+                                            ...prev,
+                                            ...next,
+                                        }))
+                                    }
+                                    errors={{
+                                        target_tenant_id:
+                                            form.errors.target_tenant_id,
+                                        target_department_id:
+                                            form.errors.target_department_id,
+                                        target_division_id:
+                                            form.errors.target_division_id,
+                                    }}
+                                />
                             </div>
 
                             <div className="space-y-1.5">
@@ -266,7 +324,7 @@ export default function EditWorkOrder({
                                     htmlFor="description"
                                     className="text-xs font-medium text-ink"
                                 >
-                                    Keterangan{' '}
+                                    Keterangan Pekerjaan{' '}
                                     <span className="text-danger">*</span>
                                 </Label>
                                 <Textarea
@@ -294,44 +352,15 @@ export default function EditWorkOrder({
                             </div>
                         </div>
 
-                        {/* ── ZONA KANAN: Routing, Klasifikasi & SLA (5/12) ── */}
+                        {/* ── ZONA KANAN: Klasifikasi, Prioritas & SLA (5/12) ── */}
                         <div className="space-y-3.5 bg-surface-raised/45 p-4 sm:p-5 lg:col-span-5">
                             <div className="flex items-center justify-between border-b border-border/70 pb-2">
                                 <span className="text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
-                                    2. Routing, Klasifikasi &amp; SLA
+                                    2. Klasifikasi, Prioritas &amp; SLA
                                 </span>
                                 <span className="rounded border border-border bg-card px-2 py-0.5 font-mono text-[11px] font-semibold text-ink tabular-nums">
                                     SLA {slaDaysLabel}
                                 </span>
-                            </div>
-
-                            <div id="target_department_id">
-                                <WorkOrderTargetPicker
-                                    stacked
-                                    compact
-                                    branches={targetBranches}
-                                    targetTenantId={form.data.target_tenant_id}
-                                    targetDepartmentId={
-                                        form.data.target_department_id
-                                    }
-                                    targetDivisionId={
-                                        form.data.target_division_id
-                                    }
-                                    onChange={(next) =>
-                                        form.setData((prev) => ({
-                                            ...prev,
-                                            ...next,
-                                        }))
-                                    }
-                                    errors={{
-                                        target_tenant_id:
-                                            form.errors.target_tenant_id,
-                                        target_department_id:
-                                            form.errors.target_department_id,
-                                        target_division_id:
-                                            form.errors.target_division_id,
-                                    }}
-                                />
                             </div>
 
                             <div id="work_type_id">
@@ -359,6 +388,33 @@ export default function EditWorkOrder({
                                 }
                                 categories={categories}
                                 error={form.errors.category}
+                            />
+
+                            <IncidentClassificationField
+                                compact
+                                value={{
+                                    incident_type: form.data.incident_type,
+                                    loss_impact_type: form.data.loss_impact_type,
+                                    estimated_loss_amount:
+                                        form.data.estimated_loss_amount,
+                                    loss_impact_notes:
+                                        form.data.loss_impact_notes,
+                                }}
+                                onChange={(next) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        ...next,
+                                    }))
+                                }
+                                errors={{
+                                    incident_type: form.errors.incident_type,
+                                    loss_impact_type:
+                                        form.errors.loss_impact_type,
+                                    estimated_loss_amount:
+                                        form.errors.estimated_loss_amount,
+                                    loss_impact_notes:
+                                        form.errors.loss_impact_notes,
+                                }}
                             />
 
                             <div id="personnel_count">

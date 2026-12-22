@@ -30,6 +30,11 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
+import {
+    IncidentTypeBadge,
+    LOSS_IMPACT_LABELS,
+    type IncidentType,
+} from '@/components/incident-type-badge';
 import { ConfirmDialog } from '@/components/confirm-dialog';
 import { StatusBadge, statusLabel, type WoStatus } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
@@ -85,6 +90,7 @@ import {
     MyExecutionPanel,
     SubmitResultDialog,
 } from '@/components/work-orders/wo-execution-panel';
+import { IncidentClassificationField } from '@/components/work-orders/incident-classification-field';
 import { WoOriginApprovalPanel } from '@/components/work-orders/wo-origin-approval-panel';
 import {
     DeadlineChip,
@@ -781,6 +787,9 @@ export default function ShowWorkOrder(props: PageProps) {
                                     )}
                                 </button>
                                 <CategoryBadge category={workOrder.category} />
+                                <IncidentTypeBadge
+                                    type={workOrder.incident_type}
+                                />
                                 <StatusBadge status={workOrder.status} />
                                 <DeadlineChip
                                     state={workOrder.deadline_state}
@@ -1381,6 +1390,56 @@ export default function ShowWorkOrder(props: PageProps) {
                                         {workOrder.description}
                                     </p>
                                 </div>
+
+                                {/* Ringkasan Dampak Kerugian (khusus Accident) */}
+                                {workOrder.incident_type === 'accident' &&
+                                    (workOrder.loss_impact_type ||
+                                        workOrder.estimated_loss_amount !==
+                                            null ||
+                                        workOrder.loss_impact_notes) && (
+                                        <div className="rounded-lg border border-rose-200 bg-rose-50/55 px-3.5 py-3 text-xs dark:border-rose-500/35 dark:bg-rose-950/30">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <p className="font-semibold text-rose-800 dark:text-rose-200">
+                                                    Ringkasan Dampak Kerugian
+                                                    (Accident)
+                                                </p>
+                                                {workOrder.estimated_loss_amount !==
+                                                    null &&
+                                                    workOrder.estimated_loss_amount !==
+                                                        undefined && (
+                                                        <span className="rounded bg-card px-2 py-0.5 font-mono text-[11px] font-bold text-rose-800 ring-1 ring-rose-200 tabular-nums dark:text-rose-200 dark:ring-rose-500/40">
+                                                            Est.{' '}
+                                                            {formatCurrency(
+                                                                workOrder.estimated_loss_amount,
+                                                            )}
+                                                        </span>
+                                                    )}
+                                            </div>
+                                            <div className="mt-1.5 space-y-0.5 text-ink">
+                                                {workOrder.loss_impact_type && (
+                                                    <p>
+                                                        <span className="text-ink-muted">
+                                                            Jenis dampak:{' '}
+                                                        </span>
+                                                        <strong className="font-medium">
+                                                            {LOSS_IMPACT_LABELS[
+                                                                workOrder
+                                                                    .loss_impact_type
+                                                            ] ??
+                                                                workOrder.loss_impact_type}
+                                                        </strong>
+                                                    </p>
+                                                )}
+                                                {workOrder.loss_impact_notes && (
+                                                    <p className="text-ink-muted">
+                                                        {
+                                                            workOrder.loss_impact_notes
+                                                        }
+                                                    </p>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
 
                                 {/* Galeri Bukti Foto Terpadu (Tunggal — nol duplikasi) */}
                                 {showBeforeAfterComparison ? (
@@ -2683,6 +2742,10 @@ function ReviseRequestPanel({
         description: string;
         location: string;
         category: 'normal' | 'accident' | 'owner';
+        incident_type: IncidentType;
+        loss_impact_type: string;
+        estimated_loss_amount: string;
+        loss_impact_notes: string;
         target_tenant_id: string;
         target_department_id: string;
         target_division_id: string;
@@ -2694,6 +2757,14 @@ function ReviseRequestPanel({
         description: workOrder.description,
         location: workOrder.location ?? '',
         category: workOrder.category,
+        incident_type: workOrder.incident_type ?? 'operational',
+        loss_impact_type: workOrder.loss_impact_type ?? '',
+        estimated_loss_amount:
+            workOrder.estimated_loss_amount !== null &&
+            workOrder.estimated_loss_amount !== undefined
+                ? String(workOrder.estimated_loss_amount)
+                : '',
+        loss_impact_notes: workOrder.loss_impact_notes ?? '',
         target_tenant_id: workOrder.target_tenant_id ?? '',
         target_department_id: workOrder.target_department_id ?? '',
         target_division_id: workOrder.target_division_id ?? '',
@@ -2914,14 +2985,42 @@ function ReviseRequestPanel({
                                     }
                                 >
                                     <option value="normal">Normal (6 HK)</option>
-                                    <option value="accident">
-                                        Urgent · Kecelakaan (3 HK)
-                                    </option>
                                     <option value="owner">
-                                        Urgent · Owner (3 HK)
+                                        Prioritas Owner (3 HK)
+                                    </option>
+                                    <option value="accident">
+                                        Urgent (3 HK · Wajib Langsung)
                                     </option>
                                 </select>
                             </div>
+
+                            <IncidentClassificationField
+                                compact
+                                idPrefix="request-incident"
+                                value={{
+                                    incident_type: form.data.incident_type,
+                                    loss_impact_type: form.data.loss_impact_type,
+                                    estimated_loss_amount:
+                                        form.data.estimated_loss_amount,
+                                    loss_impact_notes:
+                                        form.data.loss_impact_notes,
+                                }}
+                                onChange={(next) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        ...next,
+                                    }))
+                                }
+                                errors={{
+                                    incident_type: form.errors.incident_type,
+                                    loss_impact_type:
+                                        form.errors.loss_impact_type,
+                                    estimated_loss_amount:
+                                        form.errors.estimated_loss_amount,
+                                    loss_impact_notes:
+                                        form.errors.loss_impact_notes,
+                                }}
+                            />
 
                             <div className="space-y-1">
                                 <Label

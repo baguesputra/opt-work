@@ -27,6 +27,7 @@ use App\Services\WorkOrderService;
 use App\Services\WorkTimeLogService;
 use App\WorkOrderCategory;
 use App\WorkOrderHoldCategory;
+use App\WorkOrderIncidentType;
 use App\WorkOrderStatus;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -64,6 +65,7 @@ class WorkOrderController extends Controller
             'department_id' => ['nullable', 'string'],
             'status' => ['nullable', 'string', 'max:50'],
             'category' => ['nullable', 'string', 'max:50'],
+            'incident_type' => ['nullable', 'in:operational,incident,accident'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
             'post_mortem' => ['nullable', 'in:pending,finalized'],
@@ -289,6 +291,10 @@ class WorkOrderController extends Controller
                 $query->where('category', $validated['category']);
             }
 
+            if (filled($validated['incident_type'] ?? null)) {
+                $query->where('incident_type', $validated['incident_type']);
+            }
+
             if (($validated['handover'] ?? null) === 'pending') {
                 $query->where('awaiting_shift_handover', true);
             }
@@ -309,6 +315,10 @@ class WorkOrderController extends Controller
                     'title' => $workOrder->title,
                     'description' => $workOrder->description,
                     'category' => $workOrder->category->value,
+                    'incident_type' => $workOrder->incident_type?->value ?? 'operational',
+                    'loss_impact_type' => $workOrder->loss_impact_type,
+                    'estimated_loss_amount' => $workOrder->estimated_loss_amount,
+                    'loss_impact_notes' => $workOrder->loss_impact_notes,
                     'status' => $workOrder->status->value,
                     'scheduled_date' => $workOrder->scheduled_date?->toDateString(),
                     'deadline_date' => $workOrder->deadline_date?->toDateString(),
@@ -396,6 +406,7 @@ class WorkOrderController extends Controller
                 'department_id' => $validated['department_id'] ?? null,
                 'status' => $validated['status'] ?? null,
                 'category' => $validated['category'] ?? null,
+                'incident_type' => $validated['incident_type'] ?? null,
                 'from' => $validated['from'] ?? null,
                 'to' => $validated['to'] ?? null,
                 'post_mortem' => $validated['post_mortem'] ?? null,
@@ -496,6 +507,10 @@ class WorkOrderController extends Controller
             'description' => ['required', 'string'],
             'location' => ['nullable', 'string', 'max:255'],
             'category' => ['required', Rule::enum(WorkOrderCategory::class)],
+            'incident_type' => ['nullable', Rule::enum(WorkOrderIncidentType::class)],
+            'loss_impact_type' => ['nullable', 'string', Rule::in(WorkOrderIncidentType::lossImpactValues())],
+            'estimated_loss_amount' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
+            'loss_impact_notes' => ['nullable', 'string', 'max:255'],
             'personnel_count' => ['nullable', 'integer', 'min:1', 'max:500'],
             'work_type_id' => ['nullable', 'uuid', Rule::exists('work_types', 'id')],
             'damage_type' => ['nullable', 'string', 'max:120'],
@@ -577,11 +592,17 @@ class WorkOrderController extends Controller
             $validated['damage_type'] ?? null,
         );
 
+        $incident = $this->workOrderService->normalizeIncidentFields($validated);
+
         $workOrder->update([
             'title' => $validated['title'],
             'description' => $validated['description'],
             'location' => $validated['location'] ?? null,
             'category' => $validated['category'],
+            'incident_type' => $incident['incident_type'],
+            'loss_impact_type' => $incident['loss_impact_type'],
+            'estimated_loss_amount' => $incident['estimated_loss_amount'],
+            'loss_impact_notes' => $incident['loss_impact_notes'],
             'target_tenant_id' => $targetTenant->getKey(),
             'target_department_id' => $targetDepartment?->getKey(),
             'target_division_id' => $targetDivision?->getKey(),
@@ -1054,11 +1075,17 @@ class WorkOrderController extends Controller
             $validated['damage_type'] ?? null,
         );
 
+        $incident = $this->workOrderService->normalizeIncidentFields($validated);
+
         $this->requestService->updateRejected($request->user(), $workOrder, [
             'title' => $validated['title'],
             'description' => $validated['description'],
             'location' => $validated['location'] ?? null,
             'category' => $validated['category'],
+            'incident_type' => $incident['incident_type'],
+            'loss_impact_type' => $incident['loss_impact_type'],
+            'estimated_loss_amount' => $incident['estimated_loss_amount'],
+            'loss_impact_notes' => $incident['loss_impact_notes'],
             'target_tenant_id' => $targetTenant->getKey(),
             'target_department_id' => $targetDepartment?->getKey(),
             'target_division_id' => $targetDivision?->getKey(),

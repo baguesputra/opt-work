@@ -13,8 +13,10 @@ import {
     Zap,
 } from 'lucide-react';
 import { EmployeeAvatar } from '@/components/employees/employee-display';
+import { IncidentTypeBadge } from '@/components/incident-type-badge';
 import { Button } from '@/components/ui/button';
 import {
+    formatCurrency,
     formatDamageType,
     formatDate,
     formatDateTime,
@@ -182,6 +184,31 @@ export function WoPropertiesInspector({
                         </dd>
                     </div>
                 </div>
+
+                {/* 2b. Klasifikasi Kejadian (hanya tampil bila Insiden / Accident) */}
+                {(workOrder.incident_type === 'incident' ||
+                    workOrder.incident_type === 'accident') && (
+                    <div className="flex items-center justify-between gap-2 py-2">
+                        <dt className="text-[10.5px] font-medium text-ink-muted">
+                            Klasifikasi Kejadian
+                        </dt>
+                        <dd className="flex flex-wrap items-center justify-end gap-1.5">
+                            <IncidentTypeBadge
+                                type={workOrder.incident_type}
+                            />
+                            {workOrder.incident_type === 'accident' &&
+                                workOrder.estimated_loss_amount !== null &&
+                                workOrder.estimated_loss_amount !==
+                                    undefined && (
+                                    <span className="font-mono text-[10.5px] font-semibold text-rose-800 tabular-nums dark:text-rose-200">
+                                        {formatCurrency(
+                                            workOrder.estimated_loss_amount,
+                                        )}
+                                    </span>
+                                )}
+                        </dd>
+                    </div>
+                )}
 
                 {/* 3. Pemohon & Waktu Dibuat (full-width) */}
                 <div className="py-2">

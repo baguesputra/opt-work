@@ -19,6 +19,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
+import {
+    IncidentTypeBadge,
+    type IncidentType,
+} from '@/components/incident-type-badge';
 import { StatusBadge, type WoStatus } from '@/components/status-badge';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -68,6 +72,10 @@ type WorkOrder = {
     title: string;
     description: string;
     category: 'normal' | 'accident' | 'owner';
+    incident_type?: IncidentType;
+    loss_impact_type?: string | null;
+    estimated_loss_amount?: number | null;
+    loss_impact_notes?: string | null;
     status: WoStatus;
     scheduled_date: string | null;
     deadline_date: string | null;
@@ -124,6 +132,7 @@ type Filters = {
     department_id?: string | null;
     status?: string | null;
     category?: string | null;
+    incident_type?: string | null;
     from?: string | null;
     to?: string | null;
     post_mortem?: 'pending' | 'finalized' | null;
@@ -329,6 +338,7 @@ function WorkOrderMobileCard({
 
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <CategoryBadge category={workOrder.category} />
+                <IncidentTypeBadge type={workOrder.incident_type} />
                 <StatusBadge status={workOrder.status} compact />
                 {workOrder.is_unclaimed_pool && (
                     <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
@@ -398,8 +408,15 @@ const DIRECTION_OPTIONS: { value: string; label: string }[] = [
 const CATEGORY_OPTIONS: { value: string; label: string }[] = [
     { value: '__all__', label: 'Semua tipe prioritas' },
     { value: 'normal', label: 'Normal' },
-    { value: 'accident', label: 'Urgent · Kecelakaan' },
-    { value: 'owner', label: 'Urgent · Owner' },
+    { value: 'owner', label: 'Prioritas Owner' },
+    { value: 'accident', label: 'Urgent' },
+];
+
+const INCIDENT_OPTIONS: { value: string; label: string }[] = [
+    { value: '__all__', label: 'Semua klasifikasi' },
+    { value: 'operational', label: 'Operasional' },
+    { value: 'incident', label: 'Insiden (Tanpa Kerugian)' },
+    { value: 'accident', label: 'Accident (Ada Kerugian)' },
 ];
 
 export default function WorkOrders({
@@ -436,6 +453,9 @@ export default function WorkOrders({
             department_id: filters.department_id || undefined,
             status: isArchiveTab ? undefined : filters.status || undefined,
             category: isArchiveTab ? undefined : filters.category || undefined,
+            incident_type: isArchiveTab
+                ? undefined
+                : filters.incident_type || undefined,
             from: isArchiveTab ? filters.from || undefined : undefined,
             to: isArchiveTab ? filters.to || undefined : undefined,
             post_mortem: isArchiveTab
@@ -516,6 +536,7 @@ export default function WorkOrders({
             filters.department_id ||
             filters.status ||
             filters.category ||
+            filters.incident_type ||
             filters.from ||
             filters.to ||
             filters.post_mortem ||
@@ -1006,6 +1027,35 @@ export default function WorkOrders({
                                             ))}
                                         </SelectContent>
                                     </Select>
+
+                                    <Select
+                                        value={
+                                            filters.incident_type ?? '__all__'
+                                        }
+                                        onValueChange={(value) =>
+                                            navigateWithQuery({
+                                                incident_type:
+                                                    value === '__all__'
+                                                        ? null
+                                                        : value,
+                                                page: null,
+                                            })
+                                        }
+                                    >
+                                        <SelectTrigger className="h-8 w-[148px] bg-card text-xs">
+                                            <SelectValue placeholder="Klasifikasi" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {INCIDENT_OPTIONS.map((opt) => (
+                                                <SelectItem
+                                                    key={opt.value}
+                                                    value={opt.value}
+                                                >
+                                                    {opt.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                 </>
                             )}
 
@@ -1284,11 +1334,18 @@ export default function WorkOrders({
                                                     </TableCell>
 
                                                     <TableCell className="whitespace-nowrap">
-                                                        <CategoryBadge
-                                                            category={
-                                                                wo.category
-                                                            }
-                                                        />
+                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                            <CategoryBadge
+                                                                category={
+                                                                    wo.category
+                                                                }
+                                                            />
+                                                            <IncidentTypeBadge
+                                                                type={
+                                                                    wo.incident_type
+                                                                }
+                                                            />
+                                                        </div>
                                                     </TableCell>
 
                                                     <TableCell className="max-w-[380px]">
