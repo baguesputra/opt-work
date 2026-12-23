@@ -1076,6 +1076,7 @@ class WorkOrderRequestService
             $from = $workOrder->status;
             $workOrder->update([
                 'status' => WorkOrderStatus::RejectedByDept->value,
+                'status_tiket' => WorkOrderTicketStatus::RejectedByDept->value,
                 'request_rejection_reason' => $reason,
             ]);
 
@@ -1138,6 +1139,7 @@ class WorkOrderRequestService
             $from = $workOrder->status;
             $workOrder->update([
                 'status' => WorkOrderStatus::PendingDeptApproval->value,
+                'status_tiket' => WorkOrderTicketStatus::PendingDeptApproval->value,
                 'request_rejection_reason' => null,
             ]);
 
@@ -1193,7 +1195,10 @@ class WorkOrderRequestService
                 $meta['duplicate_of_id'] = $duplicate->getKey();
             }
 
-            $workOrder->update(['status' => WorkOrderStatus::Cancelled->value]);
+            $workOrder->update([
+                'status' => WorkOrderStatus::Cancelled->value,
+                'status_tiket' => WorkOrderTicketStatus::Cancelled->value,
+            ]);
 
             WorkOrderEvent::record(
                 $workOrder,

@@ -123,6 +123,7 @@ class WorkTimeLogService
             if ($workOrder->status === WorkOrderStatus::Assigned) {
                 $workOrder->update([
                     'status' => WorkOrderStatus::InProgress->value,
+                    'status_pekerjaan' => WorkOrderJobStatus::InProgress->value,
                     'awaiting_shift_handover' => false,
                 ]);
             } elseif ($workOrder->awaiting_shift_handover) {

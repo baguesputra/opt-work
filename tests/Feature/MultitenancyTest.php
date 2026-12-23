@@ -87,6 +87,8 @@ describe('Tenant Isolation', function () {
 
         initTenant('plant-1');
         $user = createUser(['tenant_id' => Tenant::where('code', 'plant-1')->first()->id]);
+        \Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'division.read', 'guard_name' => 'web']);
+        $user->givePermissionTo('division.read');
 
         $response = $this
             ->actingAs($user)
