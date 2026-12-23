@@ -116,6 +116,8 @@ class HandleInertiaRequests extends Middleware
                     // Sinkronisasi OptiGate & pengaturan jadwal.
                     'gate.read' => (bool) ($user?->can('gate.read')),
                     'gate.update' => (bool) ($user?->can('gate.update')),
+                    // Audit Log sistem.
+                    'audit.read' => (bool) ($user?->can('audit.read')),
                     // Organisasi & Master Data.
                     'department.read' => (bool) ($user?->can('department.read')),
                     'department.update' => (bool) ($user?->can('department.update')),

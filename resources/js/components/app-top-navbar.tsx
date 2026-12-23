@@ -326,6 +326,7 @@ export function AppTopNavbar() {
     const canReadGate = Boolean(can?.['gate.read']);
     const canReadWorkTypes = Boolean(can?.['work-type.read']);
     const canReadEscalation = Boolean(can?.['escalation.read']);
+    const canReadAudit = Boolean(can?.['audit.read']);
     const canAccessSettings =
         canReadRoles ||
         canReadPermissions ||
@@ -333,6 +334,7 @@ export function AppTopNavbar() {
         canReadGate ||
         canReadWorkTypes ||
         canReadEscalation ||
+        canReadAudit ||
         isSuperAdmin;
     const settingsHref = canReadRoles
         ? rolesIndex()
@@ -346,14 +348,17 @@ export function AppTopNavbar() {
                 ? whatsappIndex()
                 : canReadGate
                   ? '/settings/gate'
-                  : null;
+                  : canReadAudit
+                    ? '/settings/audit-logs'
+                    : null;
     const isSettingsTabActive =
         currentUrl.startsWith('/hak-akses') ||
         currentUrl.startsWith('/settings/permissions') ||
         currentUrl.startsWith('/settings/whatsapp') ||
         currentUrl.startsWith('/settings/gate') ||
         currentUrl.startsWith('/settings/work-types') ||
-        currentUrl.startsWith('/settings/escalation');
+        currentUrl.startsWith('/settings/escalation') ||
+        currentUrl.startsWith('/settings/audit-logs');
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
     const canManageDailyWork = Boolean(can?.['daily-work.create']);
     const canVerifyDailyWork = Boolean(can?.['daily-work.verify']);

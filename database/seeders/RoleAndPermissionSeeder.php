@@ -199,6 +199,10 @@ class RoleAndPermissionSeeder extends Seeder
             'escalation.read', 'escalation.update',
         ];
 
+        $auditPermissions = [
+            'audit.read',
+        ];
+
         return [
             ...$masterDataPermissions,
             ...$workTypePermissions,
@@ -209,6 +213,7 @@ class RoleAndPermissionSeeder extends Seeder
             ...$akunPermissions,
             ...$whatsappPermissions,
             ...$gatePermissions,
+            ...$auditPermissions,
             'dashboard.read',
             ...$hakAksesPermissions,
         ];
@@ -287,6 +292,7 @@ class RoleAndPermissionSeeder extends Seeder
                 ...$akunPermissions,
                 ...$whatsappPermissions,
                 ...$gatePermissions,
+                'audit.read',
                 ...$workOrderFullPermissions,
                 ...$workPlanningPermissions,
                 ...$dailyWorkPermissions,
@@ -296,6 +302,7 @@ class RoleAndPermissionSeeder extends Seeder
             'general_manager' => [
                 ...$masterDataReadPermissions,
                 ...$escalationPermissions,
+                'audit.read',
                 'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.approve-request', 'work-order.finalize',
                 ...$workPlanningPermissions,
                 ...$dailyWorkPermissions,
@@ -305,6 +312,7 @@ class RoleAndPermissionSeeder extends Seeder
             'deputy_general_manager' => [
                 ...$masterDataReadPermissions,
                 ...$escalationPermissions,
+                'audit.read',
                 'work-order.read', 'work-order.create', 'work-order.review', 'work-order.verify', 'work-order.extend-approve', 'work-order.approve-request', 'work-order.finalize',
                 ...$workPlanningPermissions,
                 ...$dailyWorkPermissions,

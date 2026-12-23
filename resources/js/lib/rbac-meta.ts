@@ -4,6 +4,7 @@ import {
     Building2,
     CalendarClock,
     ClipboardList,
+    FileClock,
     Gauge,
     KeyRound,
     LayoutGrid,
@@ -257,6 +258,13 @@ export const GROUP_META: Record<string, GroupMeta> = {
         icon: Link2,
         order: 13,
     },
+    audit: {
+        label: 'Log Audit',
+        description: 'Riwayat perubahan data sensitif dan aktivitas administratif',
+        macro: 'sistem',
+        icon: FileClock,
+        order: 14,
+    },
     role: {
         label: 'Manajemen Peran',
         description: 'Pengelolaan peran sistem/kustom dan matriks izin per peran',
@@ -501,6 +509,12 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
         label: 'Jalankan Sinkronisasi OptiGate',
         description: 'Memicu sinkronisasi master data OptiGate dari pengaturan sistem.',
         verb: 'Sinkronisasi',
+    },
+
+    'audit.read': {
+        label: 'Lihat Log Audit',
+        description: 'Membuka riwayat perubahan akun, peran, dan aksi administratif.',
+        verb: 'Lihat',
     },
 
     'role.read': {

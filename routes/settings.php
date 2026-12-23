@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Settings\AuditLogController;
 use App\Http\Controllers\Settings\EscalationController;
 use App\Http\Controllers\Settings\GateSyncController;
 use App\Http\Controllers\Settings\PermissionController;
@@ -36,6 +37,10 @@ Route::middleware(['auth'])->group(function () {
 
         if ($user?->can('escalation.read')) {
             return to_route('escalation.index');
+        }
+
+        if ($user?->can('audit.read')) {
+            return to_route('audit-logs.index');
         }
 
         return to_route('profile.edit');
@@ -76,6 +81,8 @@ Route::middleware(['auth'])->prefix('settings/whatsapp')->name('whatsapp.')->gro
     Route::post('/start', [WhatsAppController::class, 'start'])->name('start');
     Route::post('/stop', [WhatsAppController::class, 'stop'])->name('stop');
     Route::get('/qr', [WhatsAppController::class, 'qr'])->name('qr');
+    Route::post('/test', [WhatsAppController::class, 'test'])->name('test');
+    Route::post('/outbox/{waMessage}/retry', [WhatsAppController::class, 'retry'])->name('outbox.retry');
 });
 
 // Sinkronisasi OptiGate & konfigurasi jadwal (terkontrol gate.read / gate.update).
@@ -103,4 +110,9 @@ Route::middleware(['auth'])->prefix('settings/escalation')->name('escalation.')-
     Route::delete('/rules/{rule}', [EscalationController::class, 'destroy'])->name('rules.destroy');
     Route::post('/copy', [EscalationController::class, 'copyToTenants'])->name('copy');
     Route::get('/simulate', [EscalationController::class, 'simulate'])->name('simulate');
+});
+
+// Pembaca Log Audit sistem (terkontrol audit.read, append-only).
+Route::middleware(['auth'])->prefix('settings/audit-logs')->name('audit-logs.')->group(function (): void {
+    Route::get('/', [AuditLogController::class, 'index'])->name('index');
 });

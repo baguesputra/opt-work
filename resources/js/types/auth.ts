@@ -39,6 +39,7 @@ export type Auth = {
         'whatsapp.update': boolean;
         'gate.read': boolean;
         'gate.update': boolean;
+        'audit.read': boolean;
         'department.read': boolean;
         'department.update': boolean;
         'division.read': boolean;

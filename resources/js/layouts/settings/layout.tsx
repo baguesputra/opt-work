@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
-import { AlarmClock, MessageCircle, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, FileClock, MessageCircle, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
@@ -35,6 +35,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const canSeeGate = Boolean(auth?.can?.['gate.read']);
     const canSeeWorkTypes = Boolean(auth?.can?.['work-type.read']);
     const canSeeEscalation = Boolean(auth?.can?.['escalation.read']);
+    const canSeeAudit = Boolean(auth?.can?.['audit.read']);
 
     const sections: SettingsNavSection[] = [
         {
@@ -108,6 +109,18 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                               href: '/settings/gate',
                               icon: RefreshCw,
                               isActive: isCurrentOrParentUrl('/settings/gate'),
+                          } satisfies SettingsNavEntry,
+                      ]
+                    : []),
+                ...(canSeeAudit
+                    ? [
+                          {
+                              title: 'Log Audit',
+                              description: 'Riwayat aksi & perubahan data',
+                              href: '/settings/audit-logs',
+                              icon: FileClock,
+                              isActive:
+                                  isCurrentOrParentUrl('/settings/audit-logs'),
                           } satisfies SettingsNavEntry,
                       ]
                     : []),

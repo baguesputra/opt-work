@@ -1,4 +1,4 @@
-import { Form, Head, usePage, usePoll } from '@inertiajs/react';
+import { Form, Head, router, useForm, usePage, usePoll } from '@inertiajs/react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
     CheckCircle2,
@@ -10,6 +10,8 @@ import {
     PowerOff,
     QrCode,
     RefreshCw,
+    RotateCcw,
+    Send,
     Smartphone,
     TriangleAlert,
     Zap,
@@ -28,6 +30,14 @@ import {
 import { Input } from '@/components/ui/input';
 import InputError from '@/components/input-error';
 import { Label } from '@/components/ui/label';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { qr as qrRoute, index as indexRoute } from '@/routes/whatsapp';
 import { cn } from '@/lib/utils';
 import type { InertiaConfig } from '@inertiajs/core';
@@ -41,7 +51,53 @@ type WaSession = {
     last_synced_at: string | null;
 };
 
-type Props = { configured: boolean; session: WaSession | null };
+type WaOutboxRow = {
+    id: string;
+    event: string;
+    phone: string | null;
+    payload: string;
+    preview: string;
+    status: 'pending' | 'sent' | 'failed' | 'skipped';
+    status_label: string;
+    attempts: number;
+    last_error: string | null;
+    sent_at: string | null;
+    created_at: string | null;
+};
+
+type WaOutboxSummary = {
+    all: number;
+    sent: number;
+    pending: number;
+    failed: number;
+    skipped: number;
+};
+
+type Props = {
+    configured: boolean;
+    session: WaSession | null;
+    outbox?: WaOutboxRow[];
+    outboxSummary?: WaOutboxSummary;
+    outboxFilter?: 'all' | 'sent' | 'pending' | 'failed' | 'skipped';
+};
+
+const OUTBOX_TABS: {
+    key: 'all' | 'sent' | 'pending' | 'failed' | 'skipped';
+    label: string;
+}[] = [
+    { key: 'all', label: 'Semua' },
+    { key: 'sent', label: 'Terkirim' },
+    { key: 'pending', label: 'Antrean' },
+    { key: 'failed', label: 'Gagal' },
+    { key: 'skipped', label: 'Dilewati' },
+];
+
+const OUTBOX_BADGE: Record<WaOutboxRow['status'], string> = {
+    sent: 'border-success/30 bg-success-subtle text-success-ink',
+    pending: 'border-warning/30 bg-warning-subtle text-warning-ink',
+    failed: 'border-danger/30 bg-danger-subtle text-danger',
+    skipped: 'border-border bg-surface-sunken text-ink-muted',
+};
 type FlashProps = InertiaConfig['sharedPageProps'] & {
     flash?: { success?: string | null; error?: string | null };
 };
@@ -112,13 +168,45 @@ function formatPhone(raw?: string | null) {
     return '+' + raw;
 }
 
-export default function WhatsApp({ configured, session }: Props) {
+export default function WhatsApp({
+    configured,
+    session,
+    outbox = [],
+    outboxSummary = { all: 0, sent: 0, pending: 0, failed: 0, skipped: 0 },
+    outboxFilter = 'all',
+}: Props) {
     const { flash, auth } = usePage<FlashProps>().props;
     const canManage = Boolean(
         auth?.isSuperAdmin || auth?.can?.['whatsapp.update'],
     );
     const waitingQr = session !== null && WAITING_QR.includes(session.status);
-    usePoll(15_000, { only: ['session'] });
+    usePoll(15_000, { only: ['session', 'outbox', 'outboxSummary'] });
+
+    const testForm = useForm({ phone: '' });
+    const [retryingId, setRetryingId] = useState<string | null>(null);
+    const [previewMessage, setPreviewMessage] = useState<WaOutboxRow | null>(null);
+
+    const handleRetry = (id: string) => {
+        setRetryingId(id);
+        router.post(
+            `/settings/whatsapp/outbox/${id}/retry`,
+            {},
+            {
+                preserveScroll: true,
+                onFinish: () => setRetryingId(null),
+            },
+        );
+    };
+
+    const switchOutboxFilter = (
+        status: 'all' | 'sent' | 'pending' | 'failed' | 'skipped',
+    ) => {
+        router.get(
+            '/settings/whatsapp',
+            status === 'all' ? {} : { outbox_status: status },
+            { preserveScroll: true, preserveState: true },
+        );
+    };
 
     const [qrSrc, setQrSrc] = useState<string | null>(null);
     const [qrError, setQrError] = useState<string | null>(null);
@@ -473,6 +561,255 @@ export default function WhatsApp({ configured, session }: Props) {
                         </div>
                     </div>
                 )}
+
+                {canManage && (
+                    <div className="rounded-xl border border-border bg-card p-6 shadow-card">
+                        <div className="mb-3 flex items-center gap-2">
+                            <Send
+                                aria-hidden="true"
+                                className="size-4 text-brand"
+                            />
+                            <h3 className="text-sm font-semibold text-ink">
+                                Uji Kirim Pesan
+                            </h3>
+                        </div>
+                        <form
+                            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                testForm.post('/settings/whatsapp/test', {
+                                    preserveScroll: true,
+                                    onSuccess: () => testForm.reset('phone'),
+                                });
+                            }}
+                        >
+                            <div className="flex-1 space-y-1.5">
+                                <Label htmlFor="test_phone">
+                                    Nomor Tujuan Uji
+                                </Label>
+                                <Input
+                                    id="test_phone"
+                                    value={testForm.data.phone}
+                                    onChange={(e) =>
+                                        testForm.setData('phone', e.target.value)
+                                    }
+                                    placeholder="Contoh: 081234567890"
+                                    autoComplete="tel"
+                                    inputMode="tel"
+                                    className="h-9.5"
+                                />
+                                <InputError message={testForm.errors.phone} />
+                            </div>
+                            <Button
+                                type="submit"
+                                disabled={
+                                    testForm.processing ||
+                                    !configured ||
+                                    session?.status !== 'working'
+                                }
+                                className="h-9.5 shrink-0"
+                            >
+                                {testForm.processing ? (
+                                    <Loader2
+                                        aria-hidden="true"
+                                        className="size-4 animate-spin"
+                                    />
+                                ) : (
+                                    <Send
+                                        aria-hidden="true"
+                                        className="size-4"
+                                    />
+                                )}
+                                {testForm.processing
+                                    ? 'Mengirim…'
+                                    : 'Kirim Pesan Uji'}
+                            </Button>
+                        </form>
+                        {(!configured || session?.status !== 'working') && (
+                            <p className="mt-2.5 text-xs text-ink-muted">
+                                Uji kirim hanya aktif bila WAHA terkonfigurasi
+                                dan status sesi{' '}
+                                <strong className="text-ink">Terhubung</strong>.
+                            </p>
+                        )}
+                    </div>
+                )}
+
+                {/* Outbox History Card */}
+                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+                        <div>
+                            <h3 className="text-sm font-semibold text-ink">
+                                Riwayat Pengiriman (Outbox)
+                            </h3>
+                            <p className="text-xs text-ink-muted">
+                                50 pesan terakhir milik cabang aktif
+                            </p>
+                        </div>
+
+                        <div
+                            className="flex flex-wrap items-center gap-1"
+                            role="tablist"
+                            aria-label="Filter status outbox WhatsApp"
+                        >
+                            {OUTBOX_TABS.map((t) => {
+                                const isActive = outboxFilter === t.key;
+                                return (
+                                    <button
+                                        key={t.key}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={isActive}
+                                        onClick={() => switchOutboxFilter(t.key)}
+                                        className={cn(
+                                            'inline-flex cursor-pointer items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+                                            isActive
+                                                ? 'bg-brand text-brand-foreground shadow-2xs'
+                                                : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
+                                        )}
+                                    >
+                                        <span>{t.label}</span>
+                                        <span
+                                            className={cn(
+                                                'font-mono text-[10px] tabular-nums',
+                                                isActive
+                                                    ? 'text-brand-foreground/85'
+                                                    : 'text-ink-subtle',
+                                            )}
+                                        >
+                                            {outboxSummary[t.key]}
+                                        </span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+
+                    {outbox.length === 0 ? (
+                        <div className="px-6 py-10 text-center text-xs text-ink-muted">
+                            Belum ada catatan pengiriman WhatsApp pada filter ini.
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                        <TableHead className="w-[140px]">Waktu</TableHead>
+                                        <TableHead className="w-[130px]">Tujuan</TableHead>
+                                        <TableHead className="min-w-[240px]">Pesan</TableHead>
+                                        <TableHead className="w-[130px]">Status</TableHead>
+                                        <TableHead className="w-[110px]">Percobaan</TableHead>
+                                        {canManage && (
+                                            <TableHead className="w-[120px] text-right">
+                                                Aksi
+                                            </TableHead>
+                                        )}
+                                    </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                    {outbox.map((row) => (
+                                        <TableRow
+                                            key={row.id}
+                                            className="align-top text-xs"
+                                        >
+                                            <TableCell className="whitespace-nowrap font-mono text-[11px] text-ink-muted tabular-nums">
+                                                {formatWhen(row.sent_at ?? row.created_at)}
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap font-mono text-[11.5px] font-medium text-ink tabular-nums">
+                                                {row.phone ? formatPhone(row.phone) : '—'}
+                                            </TableCell>
+                                            <TableCell className="max-w-[340px]">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setPreviewMessage(row)}
+                                                    className="block w-full cursor-pointer text-left hover:text-brand"
+                                                >
+                                                    <p className="truncate font-medium text-ink">
+                                                        {row.preview || row.event}
+                                                    </p>
+                                                    <p className="mt-0.5 font-mono text-[10px] text-ink-subtle">
+                                                        {row.event}
+                                                    </p>
+                                                </button>
+                                                {row.last_error && (
+                                                    <p className="mt-1 line-clamp-2 text-[11px] text-danger">
+                                                        {row.last_error}
+                                                    </p>
+                                                )}
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap">
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                                                        OUTBOX_BADGE[row.status],
+                                                    )}
+                                                >
+                                                    {row.status_label}
+                                                </span>
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap font-mono text-[11px] text-ink-muted tabular-nums">
+                                                {row.attempts}×
+                                            </TableCell>
+                                            {canManage && (
+                                                <TableCell className="text-right whitespace-nowrap">
+                                                    {row.status === 'failed' && (
+                                                        <Button
+                                                            type="button"
+                                                            size="sm"
+                                                            variant="outline"
+                                                            className="h-7 px-2 text-[11px]"
+                                                            disabled={retryingId === row.id}
+                                                            onClick={() => handleRetry(row.id)}
+                                                        >
+                                                            <RotateCcw
+                                                                aria-hidden="true"
+                                                                className="size-3"
+                                                            />
+                                                            {retryingId === row.id
+                                                                ? 'Memproses…'
+                                                                : 'Kirim Ulang'}
+                                                        </Button>
+                                                    )}
+                                                </TableCell>
+                                            )}
+                                        </TableRow>
+                                    ))}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    )}
+                </div>
+
+                <Dialog
+                    open={previewMessage !== null}
+                    onOpenChange={(open) => {
+                        if (!open) setPreviewMessage(null);
+                    }}
+                >
+                    <DialogContent className="max-w-lg">
+                        <DialogHeader>
+                            <DialogTitle>Detail Pesan WhatsApp</DialogTitle>
+                            <DialogDescription>
+                                {previewMessage?.event} ·{' '}
+                                {previewMessage?.phone
+                                    ? formatPhone(previewMessage.phone)
+                                    : '—'}
+                            </DialogDescription>
+                        </DialogHeader>
+                        <div className="space-y-3 text-xs">
+                            <pre className="max-h-72 overflow-auto rounded-lg border border-border bg-surface-raised p-3 font-mono text-[11.5px] whitespace-pre-wrap text-ink">
+                                {previewMessage?.payload}
+                            </pre>
+                            {previewMessage?.last_error && (
+                                <Alert variant="destructive">
+                                    <AlertDescription className="text-xs">
+                                        {previewMessage.last_error}
+                                    </AlertDescription>
+                                </Alert>
+                            )}
+                        </div>
+                    </DialogContent>
+                </Dialog>
 
                 <Dialog open={qrOpen} onOpenChange={setQrOpen}>
                     <DialogContent className="max-w-lg rounded-xl border-border bg-card">

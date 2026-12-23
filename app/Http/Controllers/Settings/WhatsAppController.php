@@ -3,13 +3,18 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\SendWaMessageJob;
 use App\Models\Tenant;
 use App\Models\TenantWaSession;
+use App\Models\WaMessage;
 use App\Services\WahaClient;
+use App\Support\WhatsAppMessage;
 use App\TenantWaSessionStatus;
+use App\WaMessageStatus;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,15 +31,74 @@ use Inertia\Response;
  */
 class WhatsAppController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
         Gate::authorize('whatsapp.read');
+
+        $outboxFilter = (string) $request->query('outbox_status', 'all');
+        if (! in_array($outboxFilter, ['all', 'sent', 'pending', 'failed', 'skipped'], true)) {
+            $outboxFilter = 'all';
+        }
+
+        $tenant = Tenant::current();
+        $outbox = [];
+        $outboxSummary = [
+            'all' => 0,
+            'sent' => 0,
+            'pending' => 0,
+            'failed' => 0,
+            'skipped' => 0,
+        ];
+
+        // WaMessage tidak memakai BelongsToTenant (dibaca worker tanpa konteks
+        // tenant), jadi query outbox WAJIB fail-closed terhadap tenant aktif.
+        if ($tenant !== null) {
+            $baseQuery = WaMessage::query()->where('tenant_id', $tenant->getKey());
+
+            $counts = (clone $baseQuery)
+                ->selectRaw('status, COUNT(*) as aggregate')
+                ->groupBy('status')
+                ->pluck('aggregate', 'status');
+
+            $outboxSummary = [
+                'all' => (int) $counts->sum(),
+                'sent' => (int) ($counts->get(WaMessageStatus::Sent->value) ?? 0),
+                'pending' => (int) ($counts->get(WaMessageStatus::Pending->value) ?? 0),
+                'failed' => (int) ($counts->get(WaMessageStatus::Failed->value) ?? 0),
+                'skipped' => (int) ($counts->get(WaMessageStatus::Skipped->value) ?? 0),
+            ];
+
+            $listQuery = (clone $baseQuery)
+                ->orderByDesc('created_at')
+                ->limit(50);
+
+            if ($outboxFilter !== 'all') {
+                $listQuery->where('status', $outboxFilter);
+            }
+
+            $outbox = $listQuery->get()->map(fn (WaMessage $msg): array => [
+                'id' => $msg->getKey(),
+                'event' => $msg->event,
+                'phone' => $msg->phone,
+                'payload' => $msg->payload,
+                'preview' => Str::limit(preg_replace('/\s+/', ' ', (string) $msg->payload) ?? '', 90),
+                'status' => $msg->status->value,
+                'status_label' => $msg->status->label(),
+                'attempts' => (int) $msg->attempts,
+                'last_error' => $msg->last_error,
+                'sent_at' => $msg->sent_at?->toIso8601String(),
+                'created_at' => $msg->created_at?->toIso8601String(),
+            ])->values()->all();
+        }
 
         return Inertia::render('settings/whatsapp', [
             'configured' => WahaClient::configured(),
             // Scope tenant otomatis (BelongsToTenant) — hanya milik tenant
             // aktif yang pernah terlihat, tanpa perlu filter manual.
             'session' => $this->currentSession(),
+            'outbox' => $outbox,
+            'outboxSummary' => $outboxSummary,
+            'outboxFilter' => $outboxFilter,
         ]);
     }
 
@@ -179,6 +243,121 @@ class WhatsAppController extends Controller
         ])->save();
 
         return back()->with('success', 'Sesi diputus. Pesan tenant berikutnya akan berstatus gagal sampai sesi diaktifkan lagi.');
+    }
+
+    /**
+     * Kirim pesan uji koneksi secara sinkron menggunakan sesi aktif tenant
+     * dan catat hasilnya ke outbox `wa_messages` agar terlihat di riwayat.
+     */
+    public function test(Request $request): RedirectResponse
+    {
+        Gate::authorize('whatsapp.update');
+
+        $validated = $request->validate([
+            'phone' => [
+                'required',
+                'string',
+                'regex:/^\+?[0-9][0-9\s\-]{6,18}$/',
+            ],
+        ], [
+            'phone.required' => 'Nomor tujuan uji kirim wajib diisi.',
+            'phone.regex' => 'Format nomor tujuan tidak valid (8–20 digit).',
+        ]);
+
+        $tenant = Tenant::current();
+
+        if ($tenant === null) {
+            return back()->with('error', 'Konteks unit bisnis tidak ditemukan.');
+        }
+
+        if (! WahaClient::configured()) {
+            return back()->with('error', 'WAHA belum dikonfigurasi (WAHA_URL kosong di .env).');
+        }
+
+        $session = TenantWaSession::first();
+
+        if ($session === null || $session->status !== TenantWaSessionStatus::Working) {
+            return back()->with('error', 'Sesi WhatsApp belum aktif (harus berstatus Terhubung sebelum uji kirim).');
+        }
+
+        $digits = preg_replace('/\D/', '', $validated['phone']) ?? '';
+        if (str_starts_with($digits, '0')) {
+            $digits = '62'.substr($digits, 1);
+        }
+
+        $chatId = WahaClient::normalizeChatId($digits);
+
+        if ($chatId === null) {
+            return back()->withErrors(['phone' => 'Nomor tujuan tidak dapat dinormalisasi.']);
+        }
+
+        $body = WhatsAppMessage::format('Uji Koneksi WhatsApp', [
+            WhatsAppMessage::pair('Cabang', $tenant->name),
+            WhatsAppMessage::pair('Pengirim', $request->user()?->name),
+            WhatsAppMessage::pair('Waktu', now(config('app.timezone', 'Asia/Makassar'))->format('d/m/Y H:i').' WITA'),
+            'Koneksi notifikasi WhatsApp aktif dan siap digunakan.',
+        ]);
+
+        $message = WaMessage::create([
+            'tenant_id' => $tenant->getKey(),
+            'recipient_user_id' => $request->user()?->getKey(),
+            'event' => 'whatsapp.test',
+            'phone' => $digits,
+            'chat_id' => $chatId,
+            'session_name' => $session->session_name,
+            'payload' => $body,
+            'status' => WaMessageStatus::Pending,
+            'attempts' => 1,
+        ]);
+
+        try {
+            app(WahaClient::class)->send($chatId, $body, $session->session_name);
+        } catch (\Throwable $exception) {
+            $error = mb_substr($exception->getMessage(), 0, 2000);
+            $message->forceFill([
+                'status' => WaMessageStatus::Failed,
+                'last_error' => $error,
+            ])->save();
+
+            return back()->with('error', 'Uji kirim gagal: '.$error);
+        }
+
+        $message->forceFill([
+            'status' => WaMessageStatus::Sent,
+            'sent_at' => now(),
+            'last_error' => null,
+        ])->save();
+
+        return back()->with('success', "Pesan uji berhasil dikirim ke {$digits}.");
+    }
+
+    /**
+     * Masukkan kembali pesan outbox berstatus `failed` milik tenant aktif ke
+     * antrean pengiriman.
+     */
+    public function retry(WaMessage $waMessage): RedirectResponse
+    {
+        Gate::authorize('whatsapp.update');
+
+        $tenant = Tenant::current();
+
+        abort_if(
+            $tenant === null || (string) $waMessage->tenant_id !== (string) $tenant->getKey(),
+            404,
+        );
+
+        if ($waMessage->status !== WaMessageStatus::Failed) {
+            return back()->with('error', 'Hanya pesan berstatus gagal yang dapat dikirim ulang.');
+        }
+
+        $waMessage->forceFill([
+            'status' => WaMessageStatus::Pending,
+            'last_error' => null,
+        ])->save();
+
+        SendWaMessageJob::dispatch($waMessage->getKey());
+
+        return back()->with('success', 'Pesan dimasukkan kembali ke antrean pengiriman WhatsApp.');
     }
 
     /**
