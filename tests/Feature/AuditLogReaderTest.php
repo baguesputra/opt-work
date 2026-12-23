@@ -5,6 +5,7 @@ use App\Models\Employee;
 use App\Models\Tenant;
 use App\Models\User;
 use Database\Seeders\RoleAndPermissionSeeder;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -74,4 +75,32 @@ it('allows super admin to filter audit logs across tenants and by action', funct
             ->has('events.data', 1)
             ->where('events.data.0.action', 'akun.roles.sync')
             ->where('events.data.0.tenant_code', 'dmp'));
+});
+
+it('builds MySQL-safe DISTINCT action query without ordering by created_at', function () {
+    initTenant('dmb');
+    $admin = User::factory()->create(['tenant_id' => $this->t1->id]);
+    $admin->assignRole('admin_tenant');
+    $emp = Employee::create(['nama_employee' => 'Emp DMB']);
+    AuditEvent::record($emp, $admin, 'employee.ban');
+    AuditEvent::record($emp, $admin, 'akun.roles.sync');
+
+    $distinctSql = [];
+    DB::listen(function ($query) use (&$distinctSql) {
+        if (str_contains(strtolower($query->sql), 'distinct') && str_contains(strtolower($query->sql), 'audit_events')) {
+            $distinctSql[] = strtolower($query->sql);
+        }
+    });
+
+    $this->actingAs($admin)
+        ->get('/settings/audit-logs')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('settings/audit-logs/index')
+            ->where('actions', ['akun.roles.sync', 'employee.ban']));
+
+    expect($distinctSql)->not->toBeEmpty();
+    foreach ($distinctSql as $sql) {
+        expect($sql)->not->toContain('created_at');
+    }
 });

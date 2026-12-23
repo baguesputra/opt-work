@@ -2,10 +2,13 @@ import { Head, router } from '@inertiajs/react';
 import {
     ChevronLeft,
     ChevronRight,
+    Code2,
+    Download,
     Eye,
     FileClock,
     FilterX,
     Search,
+    ShieldAlert,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -35,9 +38,16 @@ import {
 } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 
+type Severity = 'critical' | 'warning' | 'info';
+
 type AuditEventRow = {
     id: string;
     action: string;
+    action_label: string;
+    category: string;
+    category_label: string;
+    severity: Severity;
+    severity_label: string;
     actor_name: string | null;
     actor_email: string | null;
     tenant_code: string | null;
@@ -46,16 +56,20 @@ type AuditEventRow = {
     subject_id: string;
     ip_address: string | null;
     user_agent: string | null;
+    user_agent_short: string | null;
     before: Record<string, unknown> | null;
     after: Record<string, unknown> | null;
     context: Record<string, unknown> | null;
     created_at: string | null;
 };
 
-type TenantOption = {
-    id: string;
-    code: string;
-    name: string;
+type Option = { value: string; label: string };
+type TenantOption = { id: string; code: string; name: string };
+type Anomaly = {
+    type: 'ip' | 'email';
+    identifier: string;
+    count: number;
+    last_seen_at: string | null;
 };
 
 type Props = {
@@ -66,15 +80,34 @@ type Props = {
         total: number;
     };
     actions: string[];
+    categories: Option[];
+    severities: Option[];
+    stats: {
+        total: number;
+        securityAlerts24h: number;
+        accessChanges: number;
+        exportsAndDeletes: number;
+    };
+    anomalies: Anomaly[];
     tenants: TenantOption[];
     isSuperAdmin: boolean;
     filters: {
         search?: string;
         action?: string | null;
+        category?: string | null;
+        severity?: string | null;
         tenant_id?: string | null;
         from?: string | null;
         to?: string | null;
     };
+};
+
+const SEVERITY_BADGE: Record<Severity, string> = {
+    critical:
+        'border-danger/35 bg-danger-subtle text-danger',
+    warning:
+        'border-amber-300/80 bg-warning-subtle text-warning-ink dark:border-amber-500/40',
+    info: 'border-border bg-surface-raised text-ink-muted',
 };
 
 function formatDateTime(iso: string | null): string {
@@ -87,6 +120,14 @@ function formatDateTime(iso: string | null): string {
         minute: '2-digit',
         second: '2-digit',
     });
+}
+
+function formatDiffValue(val: unknown): string {
+    if (val === null || val === undefined) return '—';
+    if (typeof val === 'boolean') return val ? 'Ya' : 'Tidak';
+    if (Array.isArray(val)) return `${val.length} item`;
+    if (typeof val === 'object') return JSON.stringify(val);
+    return String(val);
 }
 
 function JsonPanel({
@@ -114,7 +155,7 @@ function JsonPanel({
             <p className="mb-1.5 text-[11px] font-semibold tracking-wider text-ink-subtle uppercase">
                 {title}
             </p>
-            <pre className="max-h-60 overflow-auto font-mono text-[11px] whitespace-pre-wrap text-ink">
+            <pre className="max-h-56 overflow-auto font-mono text-[11px] whitespace-pre-wrap text-ink">
                 {JSON.stringify(data, null, 2)}
             </pre>
         </div>
@@ -124,6 +165,10 @@ function JsonPanel({
 export default function AuditLogs({
     events,
     actions,
+    categories,
+    severities,
+    stats,
+    anomalies,
     tenants,
     isSuperAdmin,
     filters,
@@ -132,22 +177,33 @@ export default function AuditLogs({
     const [selectedEvent, setSelectedEvent] = useState<AuditEventRow | null>(
         null,
     );
+    const [showRawJson, setShowRawJson] = useState(false);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const navigate = (next: Partial<Props['filters']> & { page?: number }) => {
+    const buildParams = (
+        overrides: Partial<Props['filters']> & { page?: number } = {},
+    ): Record<string, string> => {
+        const merged = { ...filters, ...overrides };
         const params: Record<string, string> = {};
-        const merged = { ...filters, ...next };
 
         if (merged.search?.trim()) params.search = merged.search.trim();
         if (merged.action) params.action = merged.action;
+        if (merged.category) params.category = merged.category;
+        if (merged.severity) params.severity = merged.severity;
         if (isSuperAdmin && merged.tenant_id) {
             params.tenant_id = merged.tenant_id;
         }
         if (merged.from) params.from = merged.from;
         if (merged.to) params.to = merged.to;
-        if (next.page && next.page > 1) params.page = String(next.page);
+        if (overrides.page && overrides.page > 1) {
+            params.page = String(overrides.page);
+        }
 
-        router.get('/settings/audit-logs', params, {
+        return params;
+    };
+
+    const navigate = (next: Partial<Props['filters']> & { page?: number }) => {
+        router.get('/settings/audit-logs', buildParams(next), {
             preserveState: true,
             preserveScroll: true,
         });
@@ -170,32 +226,114 @@ export default function AuditLogs({
     const hasFilters = Boolean(
         filters.search ||
             filters.action ||
+            filters.category ||
+            filters.severity ||
             filters.from ||
             filters.to ||
             (isSuperAdmin && filters.tenant_id && filters.tenant_id !== 'all'),
     );
 
-    const changedKeys = (() => {
-        if (!selectedEvent?.before || !selectedEvent?.after) return [];
-        const keys = new Set([
-            ...Object.keys(selectedEvent.before),
-            ...Object.keys(selectedEvent.after),
-        ]);
-        return Array.from(keys).filter(
-            (k) =>
-                JSON.stringify(selectedEvent.before?.[k]) !==
-                JSON.stringify(selectedEvent.after?.[k]),
+    const exportQs = new URLSearchParams(buildParams()).toString();
+    const exportUrl = `/settings/audit-logs/export${exportQs ? `?${exportQs}` : ''}`;
+
+    const diffRows = (() => {
+        if (!selectedEvent) return [];
+        const before = selectedEvent.before ?? {};
+        const after = selectedEvent.after ?? {};
+        const keys = Array.from(
+            new Set([...Object.keys(before), ...Object.keys(after)]),
         );
+        return keys
+            .map((key) => {
+                const b = before[key];
+                const a = after[key];
+                const changed = JSON.stringify(b) !== JSON.stringify(a);
+                const isArrayDiff = Array.isArray(b) || Array.isArray(a);
+                const beforeArr = Array.isArray(b) ? b.map(String) : [];
+                const afterArr = Array.isArray(a) ? a.map(String) : [];
+                const added = isArrayDiff
+                    ? afterArr.filter((v) => !beforeArr.includes(v))
+                    : [];
+                const removed = isArrayDiff
+                    ? beforeArr.filter((v) => !afterArr.includes(v))
+                    : [];
+                return { key, before: b, after: a, changed, isArrayDiff, added, removed };
+            })
+            .filter((row) => row.changed || (!selectedEvent.before && selectedEvent.after));
     })();
+
+    const openDetail = (row: AuditEventRow) => {
+        setShowRawJson(false);
+        setSelectedEvent(row);
+    };
 
     return (
         <>
-            <Head title="Log Audit" />
+            <Head title="Log Audit Keamanan" />
 
             <div className="space-y-4">
+                {/* Pilar 4 — Anomaly Alert Banner */}
+                {anomalies.length > 0 && (
+                    <div
+                        role="alert"
+                        className="rounded-xl border border-danger/35 bg-danger-subtle p-3.5 text-xs text-danger shadow-2xs"
+                    >
+                        <div className="flex items-start gap-2.5">
+                            <ShieldAlert
+                                className="mt-0.5 size-4 shrink-0"
+                                aria-hidden="true"
+                            />
+                            <div className="min-w-0 flex-1 space-y-1.5">
+                                <p className="font-semibold">
+                                    Deteksi Anomali Keamanan (15 Menit Terakhir)
+                                </p>
+                                <div className="flex flex-wrap gap-2">
+                                    {anomalies.map((item) => (
+                                        <div
+                                            key={`${item.type}-${item.identifier}`}
+                                            className="inline-flex items-center gap-2 rounded-lg border border-danger/30 bg-card/85 px-2.5 py-1 text-[11.5px] text-ink"
+                                        >
+                                            <span>
+                                                {item.type === 'ip'
+                                                    ? 'IP'
+                                                    : 'Akun'}{' '}
+                                                <strong className="font-mono">
+                                                    {item.identifier}
+                                                </strong>{' '}
+                                                —{' '}
+                                                <strong className="text-danger tabular-nums">
+                                                    {item.count}x
+                                                </strong>{' '}
+                                                ditolak/gagal
+                                            </span>
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                variant="outline"
+                                                className="h-6 px-2 text-[10.5px]"
+                                                onClick={() => {
+                                                    setSearch(item.identifier);
+                                                    navigate({
+                                                        search: item.identifier,
+                                                        severity: 'critical',
+                                                        page: 1,
+                                                    });
+                                                }}
+                                            >
+                                                Selidiki
+                                            </Button>
+                                        </div>
+                                    ))}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                )}
+
+                {/* Main Unified Enterprise Card */}
                 <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-                    {/* Header */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+                    {/* Header + Clickable Security KPI Strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
                         <div className="flex items-center gap-2.5">
                             <div className="flex size-8 items-center justify-center rounded-lg border border-primary/20 bg-primary/8 text-primary">
                                 <FileClock
@@ -205,21 +343,92 @@ export default function AuditLogs({
                             </div>
                             <div>
                                 <h2 className="text-sm font-semibold text-ink">
-                                    Log Audit Sistem
+                                    Log Audit &amp; Keamanan
                                 </h2>
                                 <p className="text-xs text-ink-muted">
-                                    Jejak aktivitas sensitif (append-only)
-                                    {events.total > 0
-                                        ? ` · ${events.total} catatan`
-                                        : ''}
+                                    Append-only · sensor rahasia otomatis ·{' '}
+                                    {events.total} catatan sesuai filter
                                 </p>
                             </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    navigate({
+                                        category: null,
+                                        severity: null,
+                                        action: null,
+                                        page: 1,
+                                    })
+                                }
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface-raised px-2.5 py-1 text-ink-muted hover:border-border-strong hover:text-ink"
+                            >
+                                <span>Total</span>
+                                <strong className="font-mono text-ink tabular-nums">
+                                    {stats.total}
+                                </strong>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    navigate({
+                                        severity: 'critical',
+                                        category: null,
+                                        page: 1,
+                                    })
+                                }
+                                className={cn(
+                                    'inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium',
+                                    stats.securityAlerts24h > 0
+                                        ? 'border-danger/35 bg-danger-subtle text-danger'
+                                        : 'border-border bg-surface-raised text-ink-muted hover:text-ink',
+                                )}
+                            >
+                                <span>Gagal / 403 (24j)</span>
+                                <strong className="font-mono tabular-nums">
+                                    {stats.securityAlerts24h}
+                                </strong>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    navigate({
+                                        category: 'rbac',
+                                        severity: null,
+                                        page: 1,
+                                    })
+                                }
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-border bg-surface-raised px-2.5 py-1 text-ink-muted hover:border-border-strong hover:text-ink"
+                            >
+                                <span>Hak Akses</span>
+                                <strong className="font-mono text-ink tabular-nums">
+                                    {stats.accessChanges}
+                                </strong>
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() =>
+                                    navigate({
+                                        category: 'data',
+                                        severity: null,
+                                        page: 1,
+                                    })
+                                }
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-amber-200 bg-warning-subtle/70 px-2.5 py-1 text-warning-ink hover:border-amber-400"
+                            >
+                                <span>Ekspor &amp; Hapus</span>
+                                <strong className="font-mono tabular-nums">
+                                    {stats.exportsAndDeletes}
+                                </strong>
+                            </button>
                         </div>
                     </div>
 
                     {/* Filter Toolbar */}
                     <div className="flex flex-wrap items-center gap-2 border-b border-border bg-surface-raised/40 px-4 py-2.5">
-                        <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                        <div className="relative min-w-[200px] flex-1 sm:max-w-[240px]">
                             <Search
                                 aria-hidden="true"
                                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
@@ -234,6 +443,62 @@ export default function AuditLogs({
                             />
                         </div>
 
+                        <Select
+                            value={filters.category ?? '__all__'}
+                            onValueChange={(value) =>
+                                navigate({
+                                    category:
+                                        value === '__all__' ? null : value,
+                                    page: 1,
+                                })
+                            }
+                        >
+                            <SelectTrigger className="h-8 w-[160px] bg-card text-xs">
+                                <SelectValue placeholder="Kategori" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="__all__">
+                                    Semua kategori
+                                </SelectItem>
+                                {categories.map((cat) => (
+                                    <SelectItem
+                                        key={cat.value}
+                                        value={cat.value}
+                                    >
+                                        {cat.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+
+                        <Select
+                            value={filters.severity ?? '__all__'}
+                            onValueChange={(value) =>
+                                navigate({
+                                    severity:
+                                        value === '__all__' ? null : value,
+                                    page: 1,
+                                })
+                            }
+                        >
+                            <SelectTrigger className="h-8 w-[130px] bg-card text-xs">
+                                <SelectValue placeholder="Level" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="__all__">
+                                    Semua level
+                                </SelectItem>
+                                {severities.map((sev) => (
+                                    <SelectItem
+                                        key={sev.value}
+                                        value={sev.value}
+                                    >
+                                        {sev.label}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+
                         {actions.length > 0 && (
                             <Select
                                 value={filters.action ?? '__all__'}
@@ -245,7 +510,7 @@ export default function AuditLogs({
                                     })
                                 }
                             >
-                                <SelectTrigger className="h-8 w-[180px] bg-card text-xs">
+                                <SelectTrigger className="h-8 w-[170px] bg-card text-xs">
                                     <SelectValue placeholder="Semua aksi" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -268,8 +533,8 @@ export default function AuditLogs({
                                     navigate({ tenant_id: value, page: 1 })
                                 }
                             >
-                                <SelectTrigger className="h-8 w-[165px] bg-card text-xs">
-                                    <SelectValue placeholder="Semua cabang" />
+                                <SelectTrigger className="h-8 w-[150px] bg-card text-xs">
+                                    <SelectValue placeholder="Cabang" />
                                 </SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="all">
@@ -284,7 +549,7 @@ export default function AuditLogs({
                             </Select>
                         )}
 
-                        <div className="w-[132px]">
+                        <div className="w-[125px]">
                             <DatePicker
                                 aria-label="Dari tanggal"
                                 placeholder="Dari"
@@ -296,7 +561,7 @@ export default function AuditLogs({
                                 className="h-8 bg-card text-xs"
                             />
                         </div>
-                        <div className="w-[132px]">
+                        <div className="w-[125px]">
                             <DatePicker
                                 aria-label="Sampai tanggal"
                                 placeholder="Sampai"
@@ -331,9 +596,24 @@ export default function AuditLogs({
                                 Reset
                             </Button>
                         )}
+
+                        <Button
+                            asChild
+                            variant="outline"
+                            size="sm"
+                            className="ml-auto h-8 bg-card px-2.5 text-xs"
+                        >
+                            <a href={exportUrl} download>
+                                <Download
+                                    className="size-3.5"
+                                    aria-hidden="true"
+                                />
+                                Export CSV
+                            </a>
+                        </Button>
                     </div>
 
-                    {/* Table */}
+                    {/* Dense Table */}
                     {events.data.length === 0 ? (
                         <div className="px-6 py-12 text-center">
                             <FileClock className="mx-auto size-8 text-ink-subtle/60" />
@@ -346,25 +626,25 @@ export default function AuditLogs({
                             <Table>
                                 <TableHeader>
                                     <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
-                                        <TableHead className="w-[160px]">
+                                        <TableHead className="w-[148px]">
                                             Waktu
                                         </TableHead>
-                                        <TableHead className="min-w-[180px]">
-                                            Aktor
+                                        <TableHead className="w-[95px]">
+                                            Level
                                         </TableHead>
-                                        <TableHead className="min-w-[160px]">
+                                        <TableHead className="min-w-[180px]">
+                                            Aktor &amp; IP
+                                        </TableHead>
+                                        <TableHead className="min-w-[220px]">
                                             Aksi
                                         </TableHead>
-                                        <TableHead className="min-w-[160px]">
+                                        <TableHead className="min-w-[140px]">
                                             Objek
                                         </TableHead>
-                                        <TableHead className="w-[110px]">
+                                        <TableHead className="w-[90px]">
                                             Cabang
                                         </TableHead>
-                                        <TableHead className="w-[120px]">
-                                            IP
-                                        </TableHead>
-                                        <TableHead className="w-[80px] text-right">
+                                        <TableHead className="w-[64px] text-right">
                                             Detail
                                         </TableHead>
                                     </TableRow>
@@ -373,13 +653,27 @@ export default function AuditLogs({
                                     {events.data.map((row) => (
                                         <TableRow
                                             key={row.id}
-                                            onClick={() =>
-                                                setSelectedEvent(row)
-                                            }
-                                            className="cursor-pointer text-xs hover:bg-surface-raised/50"
+                                            onClick={() => openDetail(row)}
+                                            className={cn(
+                                                'cursor-pointer text-xs hover:bg-surface-raised/50',
+                                                row.severity === 'critical' &&
+                                                    'bg-danger-subtle/20',
+                                            )}
                                         >
                                             <TableCell className="whitespace-nowrap font-mono text-[11px] text-ink-muted tabular-nums">
                                                 {formatDateTime(row.created_at)}
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap">
+                                                <span
+                                                    className={cn(
+                                                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                                                        SEVERITY_BADGE[
+                                                            row.severity
+                                                        ],
+                                                    )}
+                                                >
+                                                    {row.severity_label}
+                                                </span>
                                             </TableCell>
                                             <TableCell>
                                                 <p className="font-medium text-ink">
@@ -387,26 +681,35 @@ export default function AuditLogs({
                                                 </p>
                                                 <p className="truncate text-[11px] text-ink-subtle">
                                                     {row.actor_email ?? '—'}
+                                                    {row.ip_address
+                                                        ? ` · ${row.ip_address}`
+                                                        : ''}
                                                 </p>
                                             </TableCell>
                                             <TableCell>
-                                                <span className="inline-flex rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
-                                                    {row.action}
-                                                </span>
+                                                <p className="font-medium text-ink">
+                                                    {row.action_label}
+                                                </p>
+                                                <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-ink-subtle">
+                                                    <span className="font-mono">
+                                                        {row.action}
+                                                    </span>
+                                                    <span>·</span>
+                                                    <span>
+                                                        {row.category_label}
+                                                    </span>
+                                                </p>
                                             </TableCell>
                                             <TableCell>
                                                 <p className="font-medium text-ink">
                                                     {row.subject_type}
                                                 </p>
-                                                <p className="max-w-[180px] truncate font-mono text-[10.5px] text-ink-subtle">
+                                                <p className="max-w-[160px] truncate font-mono text-[10.5px] text-ink-subtle">
                                                     {row.subject_id}
                                                 </p>
                                             </TableCell>
                                             <TableCell className="whitespace-nowrap font-mono text-[11px] text-ink-muted uppercase">
                                                 {row.tenant_code ?? '—'}
-                                            </TableCell>
-                                            <TableCell className="whitespace-nowrap font-mono text-[11px] text-ink-subtle tabular-nums">
-                                                {row.ip_address ?? '—'}
                                             </TableCell>
                                             <TableCell className="text-right">
                                                 <Button
@@ -417,7 +720,7 @@ export default function AuditLogs({
                                                     aria-label={`Lihat detail log ${row.action}`}
                                                     onClick={(e) => {
                                                         e.stopPropagation();
-                                                        setSelectedEvent(row);
+                                                        openDetail(row);
                                                     }}
                                                 >
                                                     <Eye className="size-3.5" />
@@ -482,26 +785,39 @@ export default function AuditLogs({
                 </div>
             </div>
 
+            {/* Investigation Dialog */}
             <Dialog
                 open={selectedEvent !== null}
                 onOpenChange={(open) => {
                     if (!open) setSelectedEvent(null);
                 }}
             >
-                <DialogContent className="max-w-2xl">
+                <DialogContent className="max-h-[88vh] max-w-2xl overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle className="font-mono text-base">
-                            {selectedEvent?.action}
-                        </DialogTitle>
-                        <DialogDescription>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {selectedEvent && (
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                                        SEVERITY_BADGE[selectedEvent.severity],
+                                    )}
+                                >
+                                    {selectedEvent.severity_label}
+                                </span>
+                            )}
+                            <DialogTitle className="text-base">
+                                {selectedEvent?.action_label}
+                            </DialogTitle>
+                        </div>
+                        <DialogDescription className="font-mono text-[11.5px]">
                             {selectedEvent
-                                ? `${formatDateTime(selectedEvent.created_at)} · ${selectedEvent.actor_email ?? 'Sistem'}`
+                                ? `${selectedEvent.action} · ${formatDateTime(selectedEvent.created_at)}`
                                 : ''}
                         </DialogDescription>
                     </DialogHeader>
 
                     {selectedEvent && (
-                        <div className="space-y-3 text-xs">
+                        <div className="space-y-3.5 text-xs">
                             <dl className="grid grid-cols-2 gap-2.5 rounded-lg border border-border bg-surface-raised p-3 sm:grid-cols-3">
                                 <div>
                                     <dt className="text-[10.5px] font-semibold text-ink-subtle uppercase">
@@ -510,74 +826,193 @@ export default function AuditLogs({
                                     <dd className="mt-0.5 font-medium text-ink">
                                         {selectedEvent.actor_name ?? 'Sistem'}
                                     </dd>
-                                </div>
-                                <div>
-                                    <dt className="text-[10.5px] font-semibold text-ink-subtle uppercase">
-                                        Objek
-                                    </dt>
-                                    <dd className="mt-0.5 font-mono text-ink">
-                                        {selectedEvent.subject_type}
+                                    <dd className="truncate text-[11px] text-ink-subtle">
+                                        {selectedEvent.actor_email ?? '—'}
                                     </dd>
                                 </div>
                                 <div>
                                     <dt className="text-[10.5px] font-semibold text-ink-subtle uppercase">
-                                        Cabang
+                                        Kategori
                                     </dt>
-                                    <dd className="mt-0.5 font-mono text-ink uppercase">
+                                    <dd className="mt-0.5 font-medium text-ink">
+                                        {selectedEvent.category_label}
+                                    </dd>
+                                    <dd className="font-mono text-[11px] text-ink-subtle uppercase">
+                                        Cabang:{' '}
                                         {selectedEvent.tenant_code ?? '—'}
                                     </dd>
                                 </div>
-                                <div className="col-span-2">
-                                    <dt className="text-[10.5px] font-semibold text-ink-subtle uppercase">
-                                        ID Objek
-                                    </dt>
-                                    <dd className="mt-0.5 font-mono text-[11px] break-all text-ink">
-                                        {selectedEvent.subject_id}
-                                    </dd>
-                                </div>
                                 <div>
                                     <dt className="text-[10.5px] font-semibold text-ink-subtle uppercase">
-                                        Alamat IP
+                                        Jaringan / Perangkat
                                     </dt>
                                     <dd className="mt-0.5 font-mono text-ink">
                                         {selectedEvent.ip_address ?? '—'}
                                     </dd>
+                                    <dd
+                                        className="truncate text-[11px] text-ink-subtle"
+                                        title={
+                                            selectedEvent.user_agent ??
+                                            undefined
+                                        }
+                                    >
+                                        {selectedEvent.user_agent_short ?? '—'}
+                                    </dd>
+                                </div>
+                                <div className="col-span-2 sm:col-span-3">
+                                    <dt className="text-[10.5px] font-semibold text-ink-subtle uppercase">
+                                        Objek Target
+                                    </dt>
+                                    <dd className="mt-0.5 font-mono text-[11px] break-all text-ink">
+                                        {selectedEvent.subject_type} ·{' '}
+                                        {selectedEvent.subject_id}
+                                    </dd>
                                 </div>
                             </dl>
 
-                            {changedKeys.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                    <span className="font-semibold text-ink-muted">
-                                        Atribut berubah:
-                                    </span>
-                                    {changedKeys.map((key) => (
-                                        <span
-                                            key={key}
-                                            className="rounded border border-brand/25 bg-brand-soft px-1.5 py-0.5 font-mono text-brand-deep dark:text-brand-strong"
-                                        >
-                                            {key}
-                                        </span>
-                                    ))}
+                            {/* Visual Field-by-Field Diff Table */}
+                            {diffRows.length > 0 && (
+                                <div className="overflow-hidden rounded-lg border border-border">
+                                    <div className="border-b border-border bg-surface-raised/60 px-3 py-1.5 text-[11px] font-semibold text-ink-muted uppercase">
+                                        Perubahan Atribut
+                                    </div>
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow className="hover:bg-transparent">
+                                                <TableHead className="w-[150px] text-[11px]">
+                                                    Atribut
+                                                </TableHead>
+                                                <TableHead className="text-[11px]">
+                                                    Sebelum
+                                                </TableHead>
+                                                <TableHead className="text-[11px]">
+                                                    Sesudah
+                                                </TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {diffRows.map((row) => (
+                                                <TableRow
+                                                    key={row.key}
+                                                    className="align-top text-[11.5px]"
+                                                >
+                                                    <TableCell className="font-mono font-semibold text-ink">
+                                                        {row.key}
+                                                    </TableCell>
+                                                    {row.isArrayDiff ? (
+                                                        <TableCell
+                                                            colSpan={2}
+                                                            className="space-y-1.5"
+                                                        >
+                                                            {row.added.length >
+                                                                0 && (
+                                                                <div className="flex flex-wrap gap-1">
+                                                                    {row.added.map(
+                                                                        (v) => (
+                                                                            <span
+                                                                                key={`+${v}`}
+                                                                                className="rounded border border-emerald-200 bg-success-subtle px-1.5 py-0.5 font-mono text-[10.5px] text-success-ink"
+                                                                            >
+                                                                                +{' '}
+                                                                                {
+                                                                                    v
+                                                                                }
+                                                                            </span>
+                                                                        ),
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                            {row.removed
+                                                                .length > 0 && (
+                                                                <div className="flex flex-wrap gap-1">
+                                                                    {row.removed.map(
+                                                                        (v) => (
+                                                                            <span
+                                                                                key={`-${v}`}
+                                                                                className="rounded border border-danger/30 bg-danger-subtle px-1.5 py-0.5 font-mono text-[10.5px] text-danger"
+                                                                            >
+                                                                                -{' '}
+                                                                                {
+                                                                                    v
+                                                                                }
+                                                                            </span>
+                                                                        ),
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                            {row.added
+                                                                .length === 0 &&
+                                                                row.removed
+                                                                    .length ===
+                                                                    0 && (
+                                                                    <span className="text-ink-subtle">
+                                                                        {formatDiffValue(
+                                                                            row.after,
+                                                                        )}
+                                                                    </span>
+                                                                )}
+                                                        </TableCell>
+                                                    ) : (
+                                                        <>
+                                                            <TableCell className="font-mono break-all text-ink-muted">
+                                                                {formatDiffValue(
+                                                                    row.before,
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell className="font-mono font-medium break-all text-ink">
+                                                                {formatDiffValue(
+                                                                    row.after,
+                                                                )}
+                                                            </TableCell>
+                                                        </>
+                                                    )}
+                                                </TableRow>
+                                            ))}
+                                        </TableBody>
+                                    </Table>
                                 </div>
                             )}
-
-                            <div className="grid gap-3 md:grid-cols-2">
-                                <JsonPanel
-                                    title="Sebelum (Before)"
-                                    data={selectedEvent.before}
-                                    tone="before"
-                                />
-                                <JsonPanel
-                                    title="Sesudah (After)"
-                                    data={selectedEvent.after}
-                                    tone="after"
-                                />
-                            </div>
 
                             <JsonPanel
                                 title="Konteks Tambahan"
                                 data={selectedEvent.context}
                             />
+
+                            {(selectedEvent.before || selectedEvent.after) && (
+                                <div className="space-y-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-7 text-[11px]"
+                                        onClick={() =>
+                                            setShowRawJson((v) => !v)
+                                        }
+                                    >
+                                        <Code2
+                                            className="size-3.5"
+                                            aria-hidden="true"
+                                        />
+                                        {showRawJson
+                                            ? 'Sembunyikan JSON Mentah'
+                                            : 'Lihat JSON Mentah'}
+                                    </Button>
+                                    {showRawJson && (
+                                        <div className="grid gap-3 md:grid-cols-2">
+                                            <JsonPanel
+                                                title="Before (JSON)"
+                                                data={selectedEvent.before}
+                                                tone="before"
+                                            />
+                                            <JsonPanel
+                                                title="After (JSON)"
+                                                data={selectedEvent.after}
+                                                tone="after"
+                                            />
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             {!selectedEvent.before &&
                                 !selectedEvent.after &&

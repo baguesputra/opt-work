@@ -115,4 +115,5 @@ Route::middleware(['auth'])->prefix('settings/escalation')->name('escalation.')-
 // Pembaca Log Audit sistem (terkontrol audit.read, append-only).
 Route::middleware(['auth'])->prefix('settings/audit-logs')->name('audit-logs.')->group(function (): void {
     Route::get('/', [AuditLogController::class, 'index'])->name('index');
+    Route::get('/export', [AuditLogController::class, 'export'])->name('export');
 });
