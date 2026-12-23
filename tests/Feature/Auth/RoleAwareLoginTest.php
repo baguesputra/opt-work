@@ -132,3 +132,21 @@ it('redirects authenticated users from root straight to their profile mall or ad
         ->get(route('home'))
         ->assertRedirect(route('admin.dashboard'));
 });
+
+it('redirects a guest-only account to the activation waiting page instead of 403', function () {
+    $guestUser = createUser(['tenant_id' => $this->hq->id]);
+    $guestUser->assignRole('guest');
+
+    $this->post(route('login.store'), [
+        'email' => $guestUser->email,
+        'password' => 'password',
+    ])->assertRedirect(route('sso.gagal'))
+        ->assertSessionHas('saml.denial_reason', 'guest_provisioning');
+
+    $this->assertGuest();
+
+    $this->actingAs($guestUser)
+        ->get(route('dashboard', ['tenant' => 'hq']))
+        ->assertRedirect(route('sso.gagal'))
+        ->assertSessionHas('saml.denial_reason', 'guest_provisioning');
+});

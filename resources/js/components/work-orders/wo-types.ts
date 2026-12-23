@@ -97,6 +97,8 @@ export type EmployeeOption = {
     elapsed_seconds?: number;
     last_shift_label?: string | null;
     last_progress_percent?: number | null;
+    is_banned?: boolean;
+    banned_at?: string | null;
 };
 
 export type WoEvent = {

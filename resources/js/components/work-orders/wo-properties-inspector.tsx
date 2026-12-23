@@ -445,16 +445,26 @@ export function WoPropertiesInspector({
                                                     {assignee.nama_employee}
                                                 </span>
                                             </div>
-                                            {badge && (
-                                                <span
-                                                    className={cn(
-                                                        'shrink-0 rounded-sm border px-1.5 py-0.5 text-[9.5px] font-semibold leading-none whitespace-nowrap',
-                                                        badge.cls,
-                                                    )}
-                                                >
-                                                    {badge.label}
-                                                </span>
-                                            )}
+                                            <div className="flex shrink-0 items-center gap-1">
+                                                {assignee.is_banned && (
+                                                    <span
+                                                        title="Karyawan sudah nonaktif / diblokir di OptiGate"
+                                                        className="shrink-0 rounded-sm border border-danger/30 bg-danger-subtle px-1.5 py-0.5 text-[9.5px] font-semibold leading-none whitespace-nowrap text-danger"
+                                                    >
+                                                        Nonaktif
+                                                    </span>
+                                                )}
+                                                {badge && (
+                                                    <span
+                                                        className={cn(
+                                                            'shrink-0 rounded-sm border px-1.5 py-0.5 text-[9.5px] font-semibold leading-none whitespace-nowrap',
+                                                            badge.cls,
+                                                        )}
+                                                    >
+                                                        {badge.label}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </div>
                                     );
                                 })}

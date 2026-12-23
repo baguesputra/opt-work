@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use App\Models\Tenant;
+use App\Services\LoginLanding;
 use App\Services\TenantAccess;
 use Closure;
 use Illuminate\Http\Request;
@@ -32,6 +33,15 @@ class EnsureTenantAccess
         $tenant = Tenant::whereCode($tenantCode)->first();
         if (! $tenant) {
             abort(404, 'Cabang tidak ditemukan.');
+        }
+
+        // Akun SSO baru berstatus `guest` (0 izin) diarahkan ke halaman menunggu
+        // aktivasi yang ramah alih-alih 403 mentah.
+        if (! $user->isSuperAdmin()) {
+            $roleNames = $user->getRoleNames();
+            if ($roleNames->count() === 1 && $roleNames->first() === 'guest') {
+                return app(LoginLanding::class)->deny('guest_provisioning');
+            }
         }
 
         if (! $this->tenantAccess->canOperate($user, $tenantCode)) {

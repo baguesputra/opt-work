@@ -1012,6 +1012,27 @@ export default function ShowWorkOrder(props: PageProps) {
                     );
                 })()}
 
+                {/* Banned/Resigned Assignee Warning */}
+                {!['closed', 'cancelled', 'merged'].includes(workOrder.status) &&
+                    assignees.some((a) => a.is_banned) && (
+                        <div
+                            role="alert"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-danger/30 bg-danger-subtle px-4 py-2.5 text-xs text-danger"
+                        >
+                            <span>
+                                <strong>Pelaksana Nonaktif:</strong> Sebagian
+                                pelaksana (
+                                {assignees
+                                    .filter((a) => a.is_banned)
+                                    .map((a) => a.nama_employee)
+                                    .join(', ')}
+                                ) sudah nonaktif atau diblokir di OptiGate —
+                                segera alihkan penugasan agar WO tidak
+                                terhambat.
+                            </span>
+                        </div>
+                    )}
+
                 {/* Flash Banners */}
                 {flash?.success && (
                     <div

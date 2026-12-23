@@ -45,9 +45,15 @@ class LoginLanding
         }
 
         // hasAnyRole() with no arguments is always false in Spatie — the
-        // question is whether the akun holds ANY role at all.
-        if (! $user->roles()->exists()) {
+        // question is whether the akun holds ANY active (non-guest) role.
+        $roleNames = $user->getRoleNames();
+
+        if ($roleNames->isEmpty()) {
             return $this->deny('no_role');
+        }
+
+        if ($roleNames->count() === 1 && $roleNames->first() === 'guest') {
+            return $this->deny('guest_provisioning');
         }
 
         $tenant = $user->resolvedHomeTenant();
