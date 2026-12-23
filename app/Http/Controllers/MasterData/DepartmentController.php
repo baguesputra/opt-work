@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\MasterData;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditEvent;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\Tenant;
@@ -172,9 +173,21 @@ class DepartmentController extends Controller
             'default_dispatch_mode' => ['required', 'in:specific,team_pool'],
         ]);
 
+        $oldMode = $department->default_dispatch_mode ?? 'specific';
         $department->update([
             'default_dispatch_mode' => $validated['default_dispatch_mode'],
         ]);
+
+        AuditEvent::recordSystem(
+            subjectType: 'department',
+            subjectId: (string) $department->getKey(),
+            actor: $request->user(),
+            action: 'department.dispatch_mode.update',
+            before: ['default_dispatch_mode' => $oldMode],
+            after: ['default_dispatch_mode' => $validated['default_dispatch_mode']],
+            context: ['department_name' => $department->nama_department ?? $department->kode_department],
+            tenantId: (string) $department->tenant_id,
+        );
 
         return back()->with(
             'success',

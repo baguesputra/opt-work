@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditEvent;
 use App\Models\DailyWork;
 use App\Models\DailyWorkTemplate;
 use App\Models\Department;
@@ -1322,6 +1323,18 @@ class DailyWorkController extends Controller
         });
 
         $tenantCode = tenant()?->code ?? 'semua';
+
+        AuditEvent::recordSystem(
+            subjectType: 'report',
+            subjectId: 'daily-work-team',
+            actor: $user,
+            action: 'report.export.daily_work',
+            context: [
+                'date' => $dateString,
+                'rows_count' => $filteredEmployees->count(),
+                'filters' => array_filter($validated, fn ($v) => filled($v)),
+            ],
+        );
 
         return CsvExport::stream("daily-work-tim-{$tenantCode}-{$dateString}.csv", $headers, $rows);
     }

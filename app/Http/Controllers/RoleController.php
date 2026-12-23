@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\Role\StoreRoleRequest;
 use App\Http\Requests\Role\UpdateRoleRequest;
+use App\Models\AuditEvent;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Contracts\Database\Eloquent\Builder;
@@ -79,11 +80,23 @@ class RoleController extends Controller
     {
         Gate::authorize('role.create');
 
-        $role = Role::create(['name' => $request->validated('name'), 'guard_name' => 'web']);
+        DB::transaction(function () use ($request): void {
+            $role = Role::create(['name' => $request->validated('name'), 'guard_name' => 'web']);
+            $permissions = $request->validated('permissions') ?? [];
 
-        if ($request->validated('permissions') !== null) {
-            $role->syncPermissions($request->validated('permissions'));
-        }
+            if ($request->validated('permissions') !== null) {
+                $role->syncPermissions($permissions);
+            }
+
+            sort($permissions);
+            AuditEvent::record(
+                $role,
+                $request->user(),
+                'role.create',
+                null,
+                ['name' => $role->name, 'permissions' => array_values($permissions)],
+            );
+        });
 
         return back();
     }
@@ -110,16 +123,32 @@ class RoleController extends Controller
             }
         }
 
-        $role->update(['name' => $name]);
+        DB::transaction(function () use ($request, $role, $name, $permissions): void {
+            $beforePerms = $role->permissions()->pluck('name')->sort()->values()->all();
+            $before = ['name' => $role->name, 'permissions' => $beforePerms];
 
-        if ($permissions !== null) {
-            $role->syncPermissions($permissions);
-        }
+            $role->update(['name' => $name]);
+
+            if ($permissions !== null) {
+                $role->syncPermissions($permissions);
+                $afterPerms = collect($permissions)->sort()->values()->all();
+            } else {
+                $afterPerms = $beforePerms;
+            }
+
+            AuditEvent::record(
+                $role,
+                $request->user(),
+                'role.update',
+                $before,
+                ['name' => $role->name, 'permissions' => $afterPerms],
+            );
+        });
 
         return back();
     }
 
-    public function destroy(Role $role): RedirectResponse
+    public function destroy(Request $request, Role $role): RedirectResponse
     {
         Gate::authorize('role.delete');
 
@@ -131,7 +160,17 @@ class RoleController extends Controller
             return back()->withErrors(['role' => 'Peran masih dipakai oleh pengguna dan tidak dapat dihapus.']);
         }
 
-        $role->delete();
+        DB::transaction(function () use ($request, $role): void {
+            AuditEvent::record(
+                $role,
+                $request->user(),
+                'role.delete',
+                ['name' => $role->name, 'is_system' => (bool) $role->is_system],
+                null,
+            );
+
+            $role->delete();
+        });
 
         return back();
     }
@@ -155,7 +194,20 @@ class RoleController extends Controller
             return back()->withErrors(['permissions' => $lockoutError]);
         }
 
-        $role->syncPermissions($validated['permissions']);
+        DB::transaction(function () use ($request, $role, $validated): void {
+            $before = $role->permissions()->pluck('name')->sort()->values()->all();
+            $role->syncPermissions($validated['permissions']);
+            $after = collect($validated['permissions'])->sort()->values()->all();
+
+            AuditEvent::record(
+                $role,
+                $request->user(),
+                'role.permissions.sync',
+                ['permissions' => $before],
+                ['permissions' => $after],
+                ['role_name' => $role->name],
+            );
+        });
 
         return back();
     }

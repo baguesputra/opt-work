@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditEvent;
 use App\Models\Tenant;
 use App\Services\TenantAccess;
 use App\Services\TenantSwitchTarget;
@@ -65,7 +66,27 @@ class TenantSwitchController extends Controller
             $validated['route']['params'] ?? [],
         );
 
+        $previousTenantId = $request->hasSession()
+            ? $request->session()->get('current_tenant_id')
+            : null;
+
         $this->persistSwitch($request, $user, $tenant);
+
+        $isImpersonating = $user->isSuperAdmin() && $user->tenant_id !== $tenant->id;
+        AuditEvent::recordSystem(
+            subjectType: 'tenant',
+            subjectId: (string) $tenant->id,
+            actor: $user,
+            action: $isImpersonating ? 'impersonation.start' : 'tenant.switch',
+            before: $previousTenantId ? ['tenant_id' => $previousTenantId] : null,
+            after: ['tenant_id' => $tenant->id, 'tenant_code' => $tenant->code],
+            context: [
+                'target_route' => $validated['route']['name'] ?? null,
+                'target_path' => $target['path'],
+                'fell_back' => $target['fell_back'],
+            ],
+            tenantId: (string) $tenant->id,
+        );
 
         Log::info('Tenant switched', [
             'user_id' => $user->id,
@@ -132,7 +153,22 @@ class TenantSwitchController extends Controller
             abort(403, 'Hanya superadmin yang dapat berpindah cabang.');
         }
 
+        $previousTenantId = $request->hasSession()
+            ? $request->session()->get('current_tenant_id')
+            : null;
+
         $this->persistSwitch($request, $user, $tenant);
+
+        $isImpersonating = $user->isSuperAdmin() && $user->tenant_id !== $tenant->id;
+        AuditEvent::recordSystem(
+            subjectType: 'tenant',
+            subjectId: (string) $tenant->id,
+            actor: $user,
+            action: $isImpersonating ? 'impersonation.start' : 'tenant.switch',
+            before: $previousTenantId ? ['tenant_id' => $previousTenantId] : null,
+            after: ['tenant_id' => $tenant->id, 'tenant_code' => $tenant->code],
+            tenantId: (string) $tenant->id,
+        );
 
         // Log the tenant switch for audit
         Log::info('Tenant switched', [
@@ -230,6 +266,15 @@ class TenantSwitchController extends Controller
             $request->session()->put('current_tenant_id', $homeTenant->id);
             $request->session()->forget(['is_impersonating', 'impersonated_at']);
         }
+
+        AuditEvent::recordSystem(
+            subjectType: 'tenant',
+            subjectId: (string) $homeTenant->id,
+            actor: $user,
+            action: 'impersonation.stop',
+            after: ['tenant_id' => $homeTenant->id, 'tenant_code' => $homeTenant->code],
+            tenantId: (string) $homeTenant->id,
+        );
 
         Log::info('Impersonation stopped', [
             'user_id' => $user->id,

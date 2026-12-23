@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
 use App\Jobs\SendWaMessageJob;
+use App\Models\AuditEvent;
 use App\Models\Tenant;
 use App\Models\TenantWaSession;
 use App\Models\WaMessage;
@@ -129,8 +130,9 @@ class WhatsAppController extends Controller
         }
 
         $phone = preg_replace('/\D/', '', $validated['phone_number']);
+        $previousPhone = TenantWaSession::where('tenant_id', $tenant->getKey())->value('phone_number');
 
-        TenantWaSession::updateOrCreate(
+        $session = TenantWaSession::updateOrCreate(
             ['tenant_id' => $tenant->getKey()],
             [
                 // Nama sesi berlaku se-instance WAHA; konvensi tetap walau
@@ -138,6 +140,16 @@ class WhatsAppController extends Controller
                 'session_name' => 'tw-'.$tenant->code,
                 'phone_number' => $phone,
             ],
+        );
+
+        AuditEvent::recordSystem(
+            subjectType: 'whatsapp_session',
+            subjectId: (string) $session->getKey(),
+            actor: $request->user(),
+            action: 'whatsapp.phone.update',
+            before: $previousPhone !== null ? ['phone_number' => $previousPhone] : null,
+            after: ['phone_number' => $phone, 'session_name' => $session->session_name],
+            tenantId: (string) $tenant->getKey(),
         );
 
         return back()->with('success', 'Nomor WhatsApp tersimpan. Lanjutkan dengan "Mulai Sesi" lalu pindai QR.');
@@ -177,6 +189,15 @@ class WhatsAppController extends Controller
             'status' => TenantWaSessionStatus::Starting,
             'last_synced_at' => now(),
         ])->save();
+
+        AuditEvent::recordSystem(
+            subjectType: 'whatsapp_session',
+            subjectId: (string) $session->getKey(),
+            actor: request()->user(),
+            action: 'whatsapp.session.start',
+            after: ['session_name' => $session->session_name, 'status' => 'starting'],
+            tenantId: (string) $session->tenant_id,
+        );
 
         return back()->with('success', 'Sesi dimulai — buka "Tampilkan QR" lalu pindai dengan WhatsApp di HP tujuan.');
     }
@@ -241,6 +262,15 @@ class WhatsAppController extends Controller
             'status' => TenantWaSessionStatus::Stopped,
             'last_synced_at' => now(),
         ])->save();
+
+        AuditEvent::recordSystem(
+            subjectType: 'whatsapp_session',
+            subjectId: (string) $session->getKey(),
+            actor: request()->user(),
+            action: 'whatsapp.session.stop',
+            after: ['session_name' => $session->session_name, 'status' => 'stopped'],
+            tenantId: (string) $session->tenant_id,
+        );
 
         return back()->with('success', 'Sesi diputus. Pesan tenant berikutnya akan berstatus gagal sampai sesi diaktifkan lagi.');
     }
@@ -319,6 +349,15 @@ class WhatsAppController extends Controller
                 'last_error' => $error,
             ])->save();
 
+            AuditEvent::recordSystem(
+                subjectType: 'wa_message',
+                subjectId: (string) $message->getKey(),
+                actor: $request->user(),
+                action: 'whatsapp.test',
+                context: ['phone' => $digits, 'status' => 'failed'],
+                tenantId: (string) $tenant->getKey(),
+            );
+
             return back()->with('error', 'Uji kirim gagal: '.$error);
         }
 
@@ -327,6 +366,15 @@ class WhatsAppController extends Controller
             'sent_at' => now(),
             'last_error' => null,
         ])->save();
+
+        AuditEvent::recordSystem(
+            subjectType: 'wa_message',
+            subjectId: (string) $message->getKey(),
+            actor: $request->user(),
+            action: 'whatsapp.test',
+            context: ['phone' => $digits, 'status' => 'sent'],
+            tenantId: (string) $tenant->getKey(),
+        );
 
         return back()->with('success', "Pesan uji berhasil dikirim ke {$digits}.");
     }
@@ -356,6 +404,15 @@ class WhatsAppController extends Controller
         ])->save();
 
         SendWaMessageJob::dispatch($waMessage->getKey());
+
+        AuditEvent::recordSystem(
+            subjectType: 'wa_message',
+            subjectId: (string) $waMessage->getKey(),
+            actor: request()->user(),
+            action: 'whatsapp.outbox.retry',
+            context: ['phone' => $waMessage->phone, 'event' => $waMessage->event],
+            tenantId: (string) $tenant->getKey(),
+        );
 
         return back()->with('success', 'Pesan dimasukkan kembali ke antrean pengiriman WhatsApp.');
     }

@@ -8,6 +8,7 @@ use App\Http\Requests\WorkOrder\CancelWorkOrderRequest;
 use App\Http\Requests\WorkOrder\RejectWorkOrderRequest;
 use App\Http\Requests\WorkOrder\ReviewWorkOrderRequest;
 use App\Http\Requests\WorkOrder\UpdateWorkOrderRequest;
+use App\Models\AuditEvent;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\ExtendRequest;
@@ -718,6 +719,17 @@ class WorkOrderController extends Controller
         $tenantCode = tenant()?->code ?? 'semua';
         $filename = 'work-orders-'.$tenantCode.'-'.now()->format('Ymd').'.csv';
 
+        AuditEvent::recordSystem(
+            subjectType: 'report',
+            subjectId: 'work-orders',
+            actor: $user,
+            action: 'report.export.work_orders',
+            context: [
+                'tab' => $tab,
+                'filters' => array_filter($validated, fn ($v) => filled($v)),
+            ],
+        );
+
         return CsvExport::stream($filename, $headers, $rows);
     }
 
@@ -904,11 +916,27 @@ class WorkOrderController extends Controller
 
         Gate::authorize('work-order.delete', $workOrder);
 
-        $workOrder->delete();
+        $nomorWo = $workOrder->nomor_wo;
+        DB::transaction(function () use ($request, $workOrder): void {
+            AuditEvent::record(
+                $workOrder,
+                $request->user(),
+                'work_order.delete',
+                [
+                    'nomor_wo' => $workOrder->nomor_wo,
+                    'title' => $workOrder->title,
+                    'status' => $workOrder->status->value,
+                    'category' => $workOrder->category->value,
+                ],
+                null,
+            );
+
+            $workOrder->delete();
+        });
 
         return redirect()
             ->route('work-orders.index', ['tenant' => tenant()?->code])
-            ->with('success', 'WO '.$workOrder->nomor_wo.' dihapus.');
+            ->with('success', 'WO '.$nomorWo.' dihapus.');
     }
 
     public function review(ReviewWorkOrderRequest $request): RedirectResponse

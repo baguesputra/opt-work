@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AuditEvent;
 use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -28,6 +29,17 @@ class LoginLanding
      */
     public function deny(string $reason): RedirectResponse
     {
+        $user = Auth::guard('web')->user();
+
+        AuditEvent::recordSystem(
+            subjectType: 'auth',
+            subjectId: $reason,
+            actor: $user instanceof User ? $user : null,
+            action: 'auth.sso.denied',
+            context: ['reason' => $reason],
+            tenantId: $user instanceof User ? $user->tenant_id : null,
+        );
+
         Auth::guard('web')->logout();
 
         return redirect()

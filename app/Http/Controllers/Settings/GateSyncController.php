@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditEvent;
 use App\Models\Department;
 use App\Models\Division;
 use App\Models\Employee;
@@ -131,13 +132,32 @@ class GateSyncController extends Controller
             'grace_miss_count' => ['required', 'integer', 'min:1', 'max:10'],
         ]);
 
-        GateSyncSetting::saveSettings([
+        $before = GateSyncSetting::current()->only([
+            'schedule_enabled',
+            'karyawan_interval_minutes',
+            'master_daily_at',
+            'jit_enabled',
+            'grace_miss_count',
+        ]);
+
+        $after = [
             'schedule_enabled' => (bool) ($validated['schedule_enabled'] ?? false),
             'karyawan_interval_minutes' => (int) $validated['karyawan_interval_minutes'],
             'master_daily_at' => (string) $validated['master_daily_at'],
             'jit_enabled' => (bool) ($validated['jit_enabled'] ?? false),
             'grace_miss_count' => (int) $validated['grace_miss_count'],
-        ]);
+        ];
+
+        GateSyncSetting::saveSettings($after);
+
+        AuditEvent::recordSystem(
+            subjectType: 'gate_sync_setting',
+            subjectId: 'global',
+            actor: $request->user(),
+            action: 'gate.schedule.update',
+            before: $before,
+            after: $after,
+        );
 
         return back()->with('success', 'Jadwal sinkronisasi otomatis OptiGate disimpan.');
     }
@@ -176,6 +196,22 @@ class GateSyncController extends Controller
                 'error_summary' => $result['gagal'] !== [] ? implode(' | ', array_slice($result['gagal'], 0, 5)) : null,
                 'user_id' => $request->user()?->getKey(),
             ]);
+
+            AuditEvent::recordSystem(
+                subjectType: 'gate_sync',
+                subjectId: 'master',
+                actor: $request->user(),
+                action: 'gate.sync.trigger',
+                context: [
+                    'kind' => 'master',
+                    'company_id' => $companyId,
+                    'cabang' => $result['cabang'],
+                    'departemen' => $result['departemen'],
+                    'divisi' => $result['divisi'],
+                    'jabatan' => $result['jabatan'],
+                    'gagal' => count($result['gagal']),
+                ],
+            );
         }
 
         $prefix = $dryRun ? 'Pratinjau: ' : '';
@@ -232,6 +268,21 @@ class GateSyncController extends Controller
                 'error_summary' => $result['gagal'] !== [] ? implode(' | ', array_slice($result['gagal'], 0, 5)) : null,
                 'user_id' => $request->user()?->getKey(),
             ]);
+
+            AuditEvent::recordSystem(
+                subjectType: 'gate_sync',
+                subjectId: 'karyawan',
+                actor: $request->user(),
+                action: 'gate.sync.trigger',
+                context: [
+                    'kind' => 'karyawan',
+                    'company_id' => $companyId,
+                    'baru' => count($result['baru']),
+                    'diperbarui' => count($result['diperbarui']),
+                    'nonaktif' => $result['nonaktif'],
+                    'gagal' => count($result['gagal']),
+                ],
+            );
         }
 
         $prefix = $dryRun ? 'Pratinjau: ' : '';
@@ -302,6 +353,22 @@ class GateSyncController extends Controller
                 'error_summary' => $errors !== [] ? implode(' | ', array_slice($errors, 0, 5)) : null,
                 'user_id' => $request->user()?->getKey(),
             ]);
+
+            AuditEvent::recordSystem(
+                subjectType: 'gate_sync',
+                subjectId: 'semua',
+                actor: $request->user(),
+                action: 'gate.sync.trigger',
+                context: [
+                    'kind' => 'semua',
+                    'company_id' => $companyId,
+                    'cabang' => $master['cabang'],
+                    'baru' => count($karyawan['baru']),
+                    'diperbarui' => count($karyawan['diperbarui']),
+                    'nonaktif' => $karyawan['nonaktif'],
+                    'gagal' => count($errors),
+                ],
+            );
         }
 
         $prefix = $dryRun ? 'Pratinjau: ' : '';

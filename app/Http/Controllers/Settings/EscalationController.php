@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Http\Controllers\Controller;
+use App\Models\AuditEvent;
 use App\Models\Employee;
 use App\Models\Tenant;
 use App\Models\WoEscalationLog;
@@ -201,7 +202,7 @@ class EscalationController extends Controller
             'days_overdue.unique' => 'Jenjang hari keterlambatan tersebut sudah ada untuk cabang ini.',
         ]);
 
-        $rule = DB::transaction(function () use ($tenant, $validated): WoEscalationRule {
+        $rule = DB::transaction(function () use ($request, $tenant, $validated): WoEscalationRule {
             $maxSort = (int) WoEscalationRule::withoutGlobalScope('tenant')
                 ->where('tenant_id', $tenant->getKey())
                 ->max('sort_order');
@@ -215,7 +216,22 @@ class EscalationController extends Controller
                 'sort_order' => $maxSort + 10,
             ]);
 
-            $rule->employees()->sync($validated['employee_ids'] ?? []);
+            $employeeIds = $validated['employee_ids'] ?? [];
+            $rule->employees()->sync($employeeIds);
+
+            AuditEvent::record(
+                $rule,
+                $request->user(),
+                'escalation.rule.create',
+                null,
+                [
+                    'days_overdue' => $rule->days_overdue,
+                    'label' => $rule->label,
+                    'include_target_hod' => (bool) $rule->include_target_hod,
+                    'is_active' => (bool) $rule->is_active,
+                    'employee_ids' => array_values($employeeIds),
+                ],
+            );
 
             return $rule;
         });
@@ -249,7 +265,16 @@ class EscalationController extends Controller
             'days_overdue.unique' => 'Jenjang hari keterlambatan tersebut sudah ada untuk cabang ini.',
         ]);
 
-        DB::transaction(function () use ($model, $validated): void {
+        DB::transaction(function () use ($request, $model, $validated): void {
+            $beforeEmployeeIds = $model->employees()->withoutGlobalScope('tenant')->pluck('employees.id')->sort()->values()->all();
+            $before = [
+                'days_overdue' => $model->days_overdue,
+                'label' => $model->label,
+                'include_target_hod' => (bool) $model->include_target_hod,
+                'is_active' => (bool) $model->is_active,
+                'employee_ids' => $beforeEmployeeIds,
+            ];
+
             $model->update([
                 'days_overdue' => (int) $validated['days_overdue'],
                 'label' => trim($validated['label']),
@@ -263,7 +288,24 @@ class EscalationController extends Controller
 
             if (array_key_exists('employee_ids', $validated)) {
                 $model->employees()->sync($validated['employee_ids'] ?? []);
+                $afterEmployeeIds = collect($validated['employee_ids'] ?? [])->sort()->values()->all();
+            } else {
+                $afterEmployeeIds = $beforeEmployeeIds;
             }
+
+            AuditEvent::record(
+                $model,
+                $request->user(),
+                'escalation.rule.update',
+                $before,
+                [
+                    'days_overdue' => $model->days_overdue,
+                    'label' => $model->label,
+                    'include_target_hod' => (bool) $model->include_target_hod,
+                    'is_active' => (bool) $model->is_active,
+                    'employee_ids' => $afterEmployeeIds,
+                ],
+            );
         });
 
         return back()->with('success', "Jenjang eskalasi H+{$model->days_overdue} (\"{$model->label}\") diperbarui.");
@@ -277,7 +319,20 @@ class EscalationController extends Controller
         $this->authorizeTenantAccess($request, $model->tenant_id);
 
         $label = "H+{$model->days_overdue} ({$model->label})";
-        $model->delete();
+        DB::transaction(function () use ($request, $model): void {
+            AuditEvent::record(
+                $model,
+                $request->user(),
+                'escalation.rule.delete',
+                [
+                    'days_overdue' => $model->days_overdue,
+                    'label' => $model->label,
+                    'is_active' => (bool) $model->is_active,
+                ],
+                null,
+            );
+            $model->delete();
+        });
 
         return back()->with('success', "Jenjang eskalasi {$label} dihapus.");
     }
@@ -318,7 +373,7 @@ class EscalationController extends Controller
             ->with(['employees' => fn ($q) => $q->withoutGlobalScope('tenant')->select('employees.id')])
             ->get();
 
-        DB::transaction(function () use ($sourceRules, $targetIds): void {
+        DB::transaction(function () use ($user, $validated, $sourceRules, $targetIds): void {
             foreach ($targetIds as $targetTenantId) {
                 WoEscalationRule::withoutGlobalScope('tenant')
                     ->where('tenant_id', $targetTenantId)
@@ -337,6 +392,19 @@ class EscalationController extends Controller
                     $cloned->employees()->sync($sourceRule->employees->pluck('id')->all());
                 }
             }
+
+            AuditEvent::recordSystem(
+                subjectType: 'escalation_rule',
+                subjectId: $validated['source_tenant_id'],
+                actor: $user,
+                action: 'escalation.rule.copy',
+                context: [
+                    'source_tenant_id' => $validated['source_tenant_id'],
+                    'target_tenant_ids' => $targetIds->all(),
+                    'rules_count' => $sourceRules->count(),
+                ],
+                tenantId: $validated['source_tenant_id'],
+            );
         });
 
         return back()->with('success', "Aturan eskalasi berhasil disalin ke {$targetIds->count()} cabang tujuan.");

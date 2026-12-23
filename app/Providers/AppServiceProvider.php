@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Console\Commands\SyncTenantData;
 use App\Http\Responses\LoginResponse;
+use App\Listeners\AuthAuditSubscriber;
 use App\Services\LoginLanding;
 use App\Services\Sso\OptiGateSamlProvider;
 use App\Services\TenantAccess;
@@ -46,6 +47,8 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $this->configureGate();
         $this->configureSaml2();
+
+        Event::subscribe(AuthAuditSubscriber::class);
     }
 
     /**

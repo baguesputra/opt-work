@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\StorePermissionRequest;
 use App\Http\Requests\Settings\UpdatePermissionRequest;
+use App\Models\AuditEvent;
 use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -97,13 +98,23 @@ class PermissionController extends Controller
 
         $validated = $request->validated();
 
-        DB::transaction(function () use ($validated): void {
+        DB::transaction(function () use ($request, $validated): void {
+            $created = [];
             foreach ($validated['actions'] as $action) {
-                Permission::firstOrCreate([
+                $perm = Permission::firstOrCreate([
                     'name' => $validated['resource'].'.'.$action,
                     'guard_name' => 'web',
                 ]);
+                $created[] = $perm->name;
             }
+
+            AuditEvent::recordSystem(
+                subjectType: 'permission',
+                subjectId: $validated['resource'],
+                actor: $request->user(),
+                action: 'permission.create',
+                after: ['permissions' => $created],
+            );
         });
 
         return back();
@@ -113,12 +124,23 @@ class PermissionController extends Controller
     {
         Gate::authorize('permission.update');
 
-        $permission->update(['name' => $request->validated('name')]);
+        DB::transaction(function () use ($request, $permission): void {
+            $oldName = $permission->name;
+            $permission->update(['name' => $request->validated('name')]);
+
+            AuditEvent::record(
+                $permission,
+                $request->user(),
+                'permission.update',
+                ['name' => $oldName],
+                ['name' => $permission->name],
+            );
+        });
 
         return back();
     }
 
-    public function destroy(Permission $permission): RedirectResponse
+    public function destroy(Request $request, Permission $permission): RedirectResponse
     {
         Gate::authorize('permission.delete');
 
@@ -126,7 +148,17 @@ class PermissionController extends Controller
             return back()->withErrors(['permission' => 'Izin tidak dapat dihapus karena masih digunakan oleh peran.']);
         }
 
-        $permission->delete();
+        DB::transaction(function () use ($request, $permission): void {
+            AuditEvent::record(
+                $permission,
+                $request->user(),
+                'permission.delete',
+                ['name' => $permission->name],
+                null,
+            );
+
+            $permission->delete();
+        });
 
         return back();
     }
