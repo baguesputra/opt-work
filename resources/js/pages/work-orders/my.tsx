@@ -2,13 +2,14 @@ import { Head, Link, router, useForm } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
 import {
     AlertCircle,
+    ArrowUpRight,
     Briefcase,
-    Building2,
     CalendarDays,
     Camera,
     CheckCircle2,
     ChevronLeft,
     ChevronRight,
+    ClipboardList,
     Clock,
     MapPin,
     MessageSquarePlus,
@@ -25,7 +26,7 @@ import {
     Users,
     X,
 } from 'lucide-react';
-import React, { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CategoryBadge } from '@/components/category-badge';
 import { LiveTimer, type TimerState } from '@/components/live-timer';
 import { StatusBadge, type WoStatus } from '@/components/status-badge';
@@ -40,6 +41,14 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import {
+    Table,
+    TableBody,
+    TableCell,
+    TableHead,
+    TableHeader,
+    TableRow,
+} from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import {
     PlaceHoldDialog,
@@ -52,6 +61,7 @@ import { useRequiredTenant } from '@/lib/tenant';
 import { cn } from '@/lib/utils';
 import {
     claimPool,
+    index as workOrdersIndex,
     my as myWorkOrders,
     show as showWorkOrder,
 } from '@/routes/work-orders';
@@ -162,12 +172,15 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     targetBranches?: TargetBranchOption[];
 };
 
-const POOL_FILTER_TABS: { key: NonNullable<PageProps['filters']>['pool_filter']; label: string }[] = [
-    { key: 'all', label: 'Semua Papan Unit' },
+const POOL_FILTER_TABS: {
+    key: NonNullable<NonNullable<PageProps['filters']>['pool_filter']>;
+    label: string;
+}[] = [
+    { key: 'all', label: 'Semua' },
     { key: 'handover', label: 'Perlu Estafet' },
     { key: 'unclaimed', label: 'Belum Diambil' },
     { key: 'matched', label: 'Sesuai Keahlian' },
-    { key: 'active', label: 'Bisa Gabung Bantu' },
+    { key: 'active', label: 'Bisa Gabung' },
 ];
 
 const SHIFT_LABEL: Record<string, string> = {
@@ -179,11 +192,25 @@ const SHIFT_LABEL: Record<string, string> = {
 
 const STATUS_TABS: { key: string; label: string }[] = [
     { key: 'all', label: 'Semua' },
-    { key: 'new', label: 'Baru Ditugaskan' },
-    { key: 'in_progress', label: 'Sedang Dikerjakan' },
+    { key: 'new', label: 'Baru' },
+    { key: 'in_progress', label: 'Dikerjakan' },
     { key: 'on_hold', label: 'Tertunda' },
-    { key: 'revision', label: 'Perlu Revisi' },
+    { key: 'revision', label: 'Revisi' },
 ];
+
+const DEADLINE_DOT: Record<DeadlineState, string> = {
+    on_track: 'bg-success',
+    due_soon: 'bg-warning',
+    overdue: 'bg-danger',
+    escalated: 'bg-escalation',
+};
+
+const DEADLINE_TEXT: Record<DeadlineState, string> = {
+    on_track: 'text-ink-muted',
+    due_soon: 'text-warning-ink font-medium',
+    overdue: 'text-danger font-semibold',
+    escalated: 'text-escalation font-semibold',
+};
 
 const formatDate = (value: string): string =>
     new Date(value).toLocaleDateString('id-ID', {
@@ -191,32 +218,6 @@ const formatDate = (value: string): string =>
         month: 'short',
         year: 'numeric',
     });
-
-function DeadlineRail({
-    state,
-    label,
-}: {
-    state: DeadlineState;
-    label: string;
-}) {
-    const colors: Record<DeadlineState, string> = {
-        on_track: 'bg-success',
-        due_soon: 'bg-warning',
-        overdue: 'bg-danger',
-        escalated: 'bg-escalation',
-    };
-
-    return (
-        <div
-            className={cn(
-                'absolute inset-y-4 left-0 w-1 rounded-r-full',
-                colors[state],
-            )}
-            aria-label={label}
-            title={label}
-        />
-    );
-}
 
 function Pagination({
     currentPage,
@@ -233,25 +234,30 @@ function Pagination({
 
     return (
         <nav
-            className="flex items-center justify-center gap-1"
+            className="flex items-center justify-between gap-2 border-t border-border bg-surface-raised/40 px-4 py-2.5"
             aria-label="Halaman Tugasan Saya"
         >
-            <Button
-                variant="outline"
-                size="sm"
-                disabled={currentPage === 1}
-                onClick={() => onPageChange(currentPage - 1)}
-                aria-label="Halaman sebelumnya"
-            >
-                <ChevronLeft aria-hidden className="size-4" />
-            </Button>
-
-            <div className="flex items-center gap-1" role="group" aria-label="Nomor halaman">
+            <p className="text-[11.5px] text-ink-subtle tabular-nums">
+                Halaman <strong className="text-ink">{currentPage}</strong> dari{' '}
+                <strong className="text-ink">{lastPage}</strong>
+            </p>
+            <div className="flex items-center gap-1">
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 w-7 p-0"
+                    disabled={currentPage === 1}
+                    onClick={() => onPageChange(currentPage - 1)}
+                    aria-label="Halaman sebelumnya"
+                >
+                    <ChevronLeft aria-hidden className="size-3.5" />
+                </Button>
                 {pages.map((page) => (
                     <Button
                         key={page}
                         variant={page === currentPage ? 'default' : 'outline'}
                         size="sm"
+                        className="h-7 min-w-7 px-2 text-xs tabular-nums"
                         onClick={() => {
                             if (page !== currentPage) onPageChange(page);
                         }}
@@ -261,28 +267,29 @@ function Pagination({
                         {page}
                     </Button>
                 ))}
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 w-7 p-0"
+                    disabled={currentPage === lastPage}
+                    onClick={() => onPageChange(currentPage + 1)}
+                    aria-label="Halaman selanjutnya"
+                >
+                    <ChevronRight aria-hidden className="size-3.5" />
+                </Button>
             </div>
-
-            <Button
-                variant="outline"
-                size="sm"
-                disabled={currentPage === lastPage}
-                onClick={() => onPageChange(currentPage + 1)}
-                aria-label="Halaman selanjutnya"
-            >
-                <ChevronRight aria-hidden className="size-4" />
-            </Button>
         </nav>
     );
 }
 
-function AssignmentCard({
+function AssignmentQuickActions({
     assignment,
     tenant,
     onOpenShift,
     onOpenHold,
     onOpenSubmit,
     onOpenResumeHold,
+    compact = false,
 }: {
     assignment: Assignment;
     tenant: string;
@@ -290,18 +297,21 @@ function AssignmentCard({
     onOpenHold: (wo: Assignment) => void;
     onOpenSubmit: (wo: Assignment) => void;
     onOpenResumeHold: (wo: Assignment) => void;
+    compact?: boolean;
 }) {
     const [pendingAction, setPendingAction] = useState<string | null>(null);
 
     const isHeld = assignment.status === 'on_hold';
     const state = assignment.time_log?.state ?? 'not_started';
-    const canAccept = !isHeld && (assignment.time_log === null || state === 'not_started');
+    const canAccept =
+        !isHeld && (assignment.time_log === null || state === 'not_started');
     const canStart = !isHeld && state === 'accepted';
     const canPause = !isHeld && state === 'running';
     const canResume = !isHeld && state === 'paused';
     const isRunningOrPaused = state === 'running' || state === 'paused';
-    const canSubmit = ['assigned', 'in_progress', 'revision'].includes(assignment.status);
-    const progress = Math.min(100, Math.max(0, assignment.progress_percent ?? 0));
+    const canSubmit = ['assigned', 'in_progress', 'revision'].includes(
+        assignment.status,
+    );
 
     const triggerTime = (action: 'accept' | 'start' | 'pause' | 'resume') => {
         setPendingAction(action);
@@ -315,258 +325,158 @@ function AssignmentCard({
         );
     };
 
+    const btnSize = compact ? 'h-7 px-2 text-[11px]' : 'h-8 px-2.5 text-xs';
+
     return (
-        <article className="relative overflow-hidden rounded-xl border border-border bg-card p-4 pl-5 shadow-card transition-colors hover:border-border-strong sm:p-5 sm:pl-6">
-            <DeadlineRail
-                state={assignment.deadline_state}
-                label={assignment.deadline_label}
-            />
-
-            <div className="space-y-3">
-                {/* Top Header Row */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-sm border border-border bg-surface-raised px-2 py-0.5 font-mono text-xs font-semibold text-ink">
-                            {assignment.nomor_wo}
-                        </span>
-                        <CategoryBadge category={assignment.category} />
-                        <StatusBadge status={assignment.status} compact />
-                        {assignment.is_cross_branch && assignment.origin_tenant_code && (
-                            <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
-                                Dari {assignment.origin_tenant_code}
-                            </span>
-                        )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        {assignment.time_log !== null && !isHeld && (
-                            <LiveTimer
-                                elapsedSeconds={assignment.time_log.elapsed_seconds}
-                                state={assignment.time_log.state}
-                            />
-                        )}
-                        <span className="rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-bold text-brand-deep tabular-nums dark:text-brand-strong">
-                            {progress}%
-                        </span>
-                    </div>
-                </div>
-
-                {/* Title + Description */}
-                <div>
-                    <Link
-                        href={showWorkOrder({ tenant, workOrder: assignment.id })}
-                        className="text-sm font-bold leading-snug text-ink hover:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none sm:text-base"
-                    >
-                        {assignment.title}
-                    </Link>
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                        {assignment.description}
-                    </p>
-                </div>
-
-                {/* Progress Strip */}
-                {progress > 0 && (
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface-sunken">
-                        <div
-                            className="h-full rounded-full bg-brand transition-[width]"
-                            style={{ width: `${progress}%` }}
-                        />
-                    </div>
-                )}
-
-                {/* Active Hold Callout */}
-                {assignment.active_hold && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-300/80 bg-amber-50/75 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/30 dark:text-amber-100">
-                        <div className="min-w-0 space-y-0.5">
-                            <p className="font-semibold">
-                                <PauseCircle className="mr-1 inline size-3.5" aria-hidden="true" />
-                                Tertunda — {assignment.active_hold.category_label}
-                            </p>
-                            <p className="truncate text-[11px] text-amber-900/90 dark:text-amber-200/90">
-                                {assignment.active_hold.reason}
-                                {assignment.active_hold.eta_date
-                                    ? ` · ETA ${formatDate(assignment.active_hold.eta_date)}`
-                                    : ''}
-                            </p>
-                        </div>
-                        <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => onOpenResumeHold(assignment)}
-                            className="h-8 shrink-0 bg-amber-700 text-xs text-white hover:bg-amber-800"
-                        >
-                            <Play className="size-3" aria-hidden="true" />
-                            Lanjutkan WO
-                        </Button>
-                    </div>
-                )}
-
-                {/* Dense Meta Grid */}
-                <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs text-ink-subtle sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="flex items-center gap-1.5 truncate">
-                        <UserCheck aria-hidden="true" className="size-3.5 shrink-0" />
-                        <span className="truncate">
-                            Dari:{' '}
-                            <strong className="font-medium text-ink">
-                                {assignment.assigner_name ?? '—'}
-                            </strong>
-                        </span>
-                    </div>
-                    <div className="flex items-center gap-1.5 truncate">
-                        <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
-                        <span className="truncate">
-                            {assignment.target_unit_label ?? assignment.target_department ?? '—'}
-                            {assignment.work_type_label ? ` · ${assignment.work_type_label}` : ''}
-                        </span>
-                    </div>
-                    {assignment.location && (
-                        <div className="flex items-center gap-1.5 truncate">
-                            <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="truncate font-medium text-ink-muted">
-                                {assignment.location}
-                            </span>
-                        </div>
+        <div
+            className="flex flex-wrap items-center justify-end gap-1"
+            onClick={(e) => e.stopPropagation()}
+        >
+            {isHeld && assignment.active_hold && (
+                <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => onOpenResumeHold(assignment)}
+                    className={cn(
+                        btnSize,
+                        'bg-amber-700 text-white hover:bg-amber-800',
                     )}
-                    {assignment.deadline_date && (
-                        <div className="flex items-center gap-1.5">
-                            <CalendarDays aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="truncate tabular-nums">
-                                {formatDate(assignment.deadline_date)} ·{' '}
-                                <strong className="font-semibold text-ink">
-                                    {assignment.deadline_label}
-                                </strong>
-                            </span>
-                        </div>
+                >
+                    <Play className="size-3" aria-hidden="true" />
+                    Lanjutkan
+                </Button>
+            )}
+
+            {canAccept && (
+                <Button
+                    size="sm"
+                    className={btnSize}
+                    disabled={pendingAction !== null}
+                    onClick={() => triggerTime('accept')}
+                >
+                    Terima
+                </Button>
+            )}
+            {canStart && (
+                <Button
+                    size="sm"
+                    className={btnSize}
+                    disabled={pendingAction !== null}
+                    onClick={() => triggerTime('start')}
+                >
+                    <Play className="size-3" aria-hidden="true" />
+                    Mulai
+                </Button>
+            )}
+            {canPause && (
+                <Button
+                    size="sm"
+                    variant="outline"
+                    className={btnSize}
+                    disabled={pendingAction !== null}
+                    onClick={() => triggerTime('pause')}
+                >
+                    Jeda
+                </Button>
+            )}
+            {canResume && (
+                <Button
+                    size="sm"
+                    className={btnSize}
+                    disabled={pendingAction !== null}
+                    onClick={() => triggerTime('resume')}
+                >
+                    <Play className="size-3" aria-hidden="true" />
+                    Lanjut
+                </Button>
+            )}
+
+            {!isHeld && (
+                <Button
+                    type="button"
+                    size="sm"
+                    variant={isRunningOrPaused ? 'secondary' : 'outline'}
+                    className={btnSize}
+                    title={
+                        isRunningOrPaused
+                            ? 'Catat Selesai Shift / Estafet'
+                            : 'Catat Progres Pekerjaan'
+                    }
+                    onClick={() =>
+                        onOpenShift(
+                            assignment,
+                            isRunningOrPaused
+                                ? 'shift_done'
+                                : 'progress_update',
+                        )
+                    }
+                >
+                    <MessageSquarePlus className="size-3" aria-hidden="true" />
+                    {isRunningOrPaused ? 'Shift' : 'Progres'}
+                </Button>
+            )}
+
+            {!isHeld && canSubmit && (
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    title="Laporkan Kendala / Tunda WO"
+                    className={cn(
+                        btnSize,
+                        'border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200',
                     )}
-                </dl>
+                    onClick={() => onOpenHold(assignment)}
+                >
+                    <TriangleAlert className="size-3" aria-hidden="true" />
+                    Kendala
+                </Button>
+            )}
 
-                {assignment.assignment_notes && (
-                    <p className="rounded-md border border-border/70 bg-surface-raised/60 px-2.5 py-1.5 text-[11px] text-ink-muted">
-                        <span className="font-semibold text-ink">Catatan Penugasan:</span>{' '}
-                        {assignment.assignment_notes}
-                    </p>
-                )}
+            {!isHeld && canSubmit && (
+                <Button
+                    type="button"
+                    size="sm"
+                    title="Serahkan Hasil Pekerjaan"
+                    className={cn(
+                        btnSize,
+                        'bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500',
+                    )}
+                    onClick={() => onOpenSubmit(assignment)}
+                >
+                    <Send className="size-3" aria-hidden="true" />
+                    Serahkan
+                </Button>
+            )}
 
-                {/* Inline Quick Actions */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        {canAccept && (
-                            <Button
-                                size="sm"
-                                className="h-9"
-                                disabled={pendingAction !== null}
-                                onClick={() => triggerTime('accept')}
-                            >
-                                Terima Penugasan
-                            </Button>
-                        )}
-                        {canStart && (
-                            <Button
-                                size="sm"
-                                className="h-9"
-                                disabled={pendingAction !== null}
-                                onClick={() => triggerTime('start')}
-                            >
-                                <Play className="size-3.5" aria-hidden="true" />
-                                Mulai Bekerja
-                            </Button>
-                        )}
-                        {canPause && (
-                            <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-9"
-                                disabled={pendingAction !== null}
-                                onClick={() => triggerTime('pause')}
-                            >
-                                Jeda
-                            </Button>
-                        )}
-                        {canResume && (
-                            <Button
-                                size="sm"
-                                className="h-9"
-                                disabled={pendingAction !== null}
-                                onClick={() => triggerTime('resume')}
-                            >
-                                <Play className="size-3.5" aria-hidden="true" />
-                                Lanjutkan Timer
-                            </Button>
-                        )}
-
-                        {!isHeld && (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant={isRunningOrPaused ? 'secondary' : 'outline'}
-                                className="h-9"
-                                onClick={() =>
-                                    onOpenShift(
-                                        assignment,
-                                        isRunningOrPaused ? 'shift_done' : 'progress_update',
-                                    )
-                                }
-                            >
-                                <MessageSquarePlus className="size-3.5" aria-hidden="true" />
-                                {isRunningOrPaused ? 'Selesai Shift' : 'Catat Progres'}
-                            </Button>
-                        )}
-
-                        {!isHeld && canSubmit && (
-                            <Button
-                                type="button"
-                                size="sm"
-                                variant="outline"
-                                className="h-9 border-amber-300 text-amber-800 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200"
-                                onClick={() => onOpenHold(assignment)}
-                            >
-                                <TriangleAlert className="size-3.5" aria-hidden="true" />
-                                Kendala
-                            </Button>
-                        )}
-
-                        {!isHeld && canSubmit && (
-                            <Button
-                                type="button"
-                                size="sm"
-                                className="h-9 bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
-                                onClick={() => onOpenSubmit(assignment)}
-                            >
-                                <Send className="size-3.5" aria-hidden="true" />
-                                Serahkan Hasil
-                            </Button>
-                        )}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                        {assignment.attachments_count > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-ink-subtle tabular-nums">
-                                <Camera aria-hidden="true" className="size-3.5" />
-                                {assignment.attachments_count}
-                            </span>
-                        )}
-                        <Button size="sm" variant="ghost" className="h-9 text-xs" asChild>
-                            <Link href={showWorkOrder({ tenant, workOrder: assignment.id })}>
-                                Buka Detail
-                                <ChevronRight className="size-3.5" aria-hidden="true" />
-                            </Link>
-                        </Button>
-                    </div>
-                </div>
-            </div>
-        </article>
+            <Button
+                size="sm"
+                variant="ghost"
+                className={cn(compact ? 'h-7 w-7 p-0' : 'h-8 px-2 text-xs')}
+                title="Buka detail Work Order"
+                aria-label={`Buka detail ${assignment.nomor_wo}`}
+                asChild
+            >
+                <Link
+                    href={showWorkOrder({ tenant, workOrder: assignment.id })}
+                >
+                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                </Link>
+            </Button>
+        </div>
     );
 }
 
-function PoolWorkOrderCard({
+function PoolClaimButton({
     item,
     tenant,
+    compact = false,
 }: {
     item: PoolWorkOrder;
     tenant: string;
+    compact?: boolean;
 }) {
     const [claiming, setClaiming] = useState(false);
-
     const isHandover = item.pool_action === 'take_handover';
     const isJoin = item.pool_action === 'join';
 
@@ -583,206 +493,74 @@ function PoolWorkOrderCard({
         );
     };
 
+    const btnSize = compact ? 'h-7 px-2.5 text-[11px]' : 'h-8 px-3 text-xs';
+
     return (
-        <article
-            className={cn(
-                'relative overflow-hidden rounded-xl border bg-card p-4 pl-5 shadow-card transition-colors sm:p-5 sm:pl-6',
-                item.matches_position
-                    ? 'border-brand/40 hover:border-brand'
-                    : 'border-border hover:border-border-strong',
-            )}
+        <div
+            className="flex items-center justify-end gap-1"
+            onClick={(e) => e.stopPropagation()}
         >
-            <DeadlineRail
-                state={item.deadline_state}
-                label={item.deadline_label}
-            />
-
-            <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-sm border border-border bg-surface-raised px-2 py-0.5 font-mono text-xs font-semibold text-ink">
-                            {item.nomor_wo}
-                        </span>
-                        <CategoryBadge category={item.category} />
-                        <StatusBadge status={item.status} compact />
-                        {isHandover ? (
-                            <span className="inline-flex items-center gap-1 rounded-sm border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800 dark:border-indigo-500/35 dark:bg-indigo-950/60 dark:text-indigo-200">
-                                <RefreshCw className="size-2.5" aria-hidden="true" />
-                                Perlu Estafet
-                                {item.handover_next_shift
-                                    ? ` → ${SHIFT_LABEL[item.handover_next_shift] ?? item.handover_next_shift}`
-                                    : ''}
-                            </span>
-                        ) : item.is_unclaimed ? (
-                            <span className="inline-flex items-center gap-1 rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
-                                <Radio className="size-2.5" aria-hidden="true" />
-                                Open Pool · Belum Diambil
-                            </span>
-                        ) : (
-                            <span className="inline-flex items-center gap-1 rounded-sm border border-info/30 bg-info-subtle px-2 py-0.5 text-[10px] font-semibold text-info">
-                                <Users className="size-2.5" aria-hidden="true" />
-                                Aktif Tim
-                            </span>
-                        )}
-                        {item.matches_position && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-success-subtle px-2 py-0.5 text-[10px] font-semibold text-success">
-                                Sesuai Keahlian
-                            </span>
-                        )}
-                        {item.is_cross_branch && item.origin_tenant_code && (
-                            <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
-                                Dari {item.origin_tenant_code}
-                            </span>
-                        )}
-                    </div>
-
-                    {item.progress_percent > 0 && (
-                        <span className="rounded-sm border border-brand/25 bg-brand-soft px-2 py-0.5 font-mono text-[11px] font-bold text-brand-deep tabular-nums dark:text-brand-strong">
-                            {item.progress_percent}%
-                        </span>
-                    )}
-                </div>
-
-                <div>
-                    <Link
-                        href={showWorkOrder({ tenant, workOrder: item.id })}
-                        className="text-sm font-bold leading-snug text-ink hover:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none sm:text-base"
-                    >
-                        {item.title}
-                    </Link>
-                    <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                        {item.description}
-                    </p>
-                </div>
-
-                {isHandover && (item.handover_from_name || item.handover_notes) && (
-                    <div className="rounded-lg border border-indigo-200/80 bg-indigo-50/75 px-3 py-2 text-xs text-indigo-950 dark:border-indigo-500/35 dark:bg-indigo-950/35 dark:text-indigo-100">
-                        <p className="font-semibold">
-                            Estafet dari {item.handover_from_name ?? 'shift sebelumnya'}
-                            {item.handover_next_shift
-                                ? ` · Target ${SHIFT_LABEL[item.handover_next_shift] ?? item.handover_next_shift}`
-                                : ''}
-                        </p>
-                        {item.handover_notes && (
-                            <p className="mt-0.5 text-[11px] opacity-90">
-                                &ldquo;{item.handover_notes}&rdquo;
-                            </p>
-                        )}
-                    </div>
+            <Button
+                type="button"
+                size="sm"
+                disabled={claiming}
+                variant={isJoin ? 'outline' : 'default'}
+                onClick={handleClaim}
+                className={cn(
+                    btnSize,
+                    isHandover &&
+                        'bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500',
+                    isJoin &&
+                        'border-brand/40 text-brand-deep hover:bg-brand-soft/60 dark:text-brand-strong',
                 )}
-
-                {item.active_workers.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-muted">
-                        <span className="font-medium text-ink-subtle">Sedang ditangani:</span>
-                        {item.active_workers.map((name) => (
-                            <span
-                                key={name}
-                                className="rounded-full border border-border bg-surface-raised px-2 py-0.5 font-medium text-ink"
-                            >
-                                {name}
-                            </span>
-                        ))}
-                    </div>
+            >
+                {isJoin ? (
+                    <UserPlus className="size-3" aria-hidden="true" />
+                ) : (
+                    <Play className="size-3" aria-hidden="true" />
                 )}
+                {claiming
+                    ? 'Memproses…'
+                    : isHandover
+                      ? 'Ambil Estafet'
+                      : isJoin
+                        ? 'Gabung Bantu'
+                        : 'Ambil & Mulai'}
+            </Button>
 
-                <dl className="grid grid-cols-1 gap-x-4 gap-y-1.5 text-xs text-ink-subtle sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="flex items-center gap-1.5 truncate">
-                        <Building2 aria-hidden="true" className="size-3.5 shrink-0" />
-                        <span className="truncate">
-                            {item.target_unit_label}
-                            {item.work_type_label ? ` · ${item.work_type_label}` : ''}
-                        </span>
-                    </div>
-                    {item.target_position_name && (
-                        <div className="flex items-center gap-1.5 truncate">
-                            <Briefcase aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="truncate font-medium text-ink">
-                                Keahlian: {item.target_position_name}
-                            </span>
-                        </div>
-                    )}
-                    {item.location && (
-                        <div className="flex items-center gap-1.5 truncate">
-                            <MapPin aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="truncate font-medium text-ink-muted">
-                                {item.location}
-                            </span>
-                        </div>
-                    )}
-                    {item.deadline_date && (
-                        <div className="flex items-center gap-1.5">
-                            <CalendarDays aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="truncate tabular-nums">
-                                {formatDate(item.deadline_date)} ·{' '}
-                                <strong className="font-semibold text-ink">
-                                    {item.deadline_label}
-                                </strong>
-                            </span>
-                        </div>
-                    )}
-                    {item.pic_leader_name && (
-                        <div className="flex items-center gap-1.5 truncate">
-                            <ShieldCheck aria-hidden="true" className="size-3.5 shrink-0" />
-                            <span className="truncate">
-                                Leader:{' '}
-                                <strong className="font-medium text-ink">
-                                    {item.pic_leader_name}
-                                </strong>
-                            </span>
-                        </div>
-                    )}
-                </dl>
+            <Button
+                size="sm"
+                variant="ghost"
+                className={cn(compact ? 'h-7 w-7 p-0' : 'h-8 w-8 p-0')}
+                title="Buka detail Work Order"
+                aria-label={`Buka detail ${item.nomor_wo}`}
+                asChild
+            >
+                <Link href={showWorkOrder({ tenant, workOrder: item.id })}>
+                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                </Link>
+            </Button>
+        </div>
+    );
+}
 
-                {(item.assignment_notes || item.hod_notes) && (
-                    <p className="rounded-md border border-border/70 bg-surface-raised/60 px-2.5 py-1.5 text-[11px] text-ink-muted">
-                        <span className="font-semibold text-ink">Arahan Kerja:</span>{' '}
-                        {item.assignment_notes || item.hod_notes}
-                    </p>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                            type="button"
-                            size="sm"
-                            disabled={claiming}
-                            variant={isJoin ? 'outline' : 'default'}
-                            onClick={handleClaim}
-                            className={cn(
-                                'h-9',
-                                isHandover &&
-                                    'bg-indigo-700 text-white hover:bg-indigo-800 dark:bg-indigo-600 dark:hover:bg-indigo-500',
-                                isJoin &&
-                                    'border-brand/40 text-brand-deep hover:bg-brand-soft/60 dark:text-brand-strong',
-                            )}
-                        >
-                            {isJoin ? (
-                                <UserPlus className="size-3.5" aria-hidden="true" />
-                            ) : (
-                                <Play className="size-3.5" aria-hidden="true" />
-                            )}
-                            {claiming
-                                ? 'Memproses…'
-                                : isHandover
-                                  ? 'Ambil Estafet & Mulai'
-                                  : isJoin
-                                    ? 'Gabung Bantu & Mulai'
-                                    : 'Ambil & Kerjakan'}
-                        </Button>
-                        <span className="text-[11px] text-ink-subtle">
-                            1-klik otomatis menerima tugas &amp; menjalankan timer kerja
-                        </span>
-                    </div>
-
-                    <Button size="sm" variant="ghost" className="h-9 text-xs" asChild>
-                        <Link href={showWorkOrder({ tenant, workOrder: item.id })}>
-                            Buka Detail
-                            <ChevronRight className="size-3.5" aria-hidden="true" />
-                        </Link>
-                    </Button>
-                </div>
+function ProgressBar({ percent }: { percent: number }) {
+    const value = Math.min(100, Math.max(0, percent));
+    return (
+        <div className="flex items-center gap-2">
+            <div className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-sunken">
+                <div
+                    className={cn(
+                        'h-full rounded-full transition-[width]',
+                        value >= 100 ? 'bg-success' : 'bg-brand',
+                    )}
+                    style={{ width: `${value}%` }}
+                />
             </div>
-        </article>
+            <span className="font-mono text-[11px] font-semibold text-ink tabular-nums">
+                {value}%
+            </span>
+        </div>
     );
 }
 
@@ -803,6 +581,7 @@ export default function MyAssignments({
     const activePoolFilter = filters?.pool_filter ?? 'all';
     const activeStatus = filters?.status ?? 'all';
     const [searchDraft, setSearchDraft] = useState(filters?.search ?? '');
+    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const poolStats: PoolSummary = pool_summary ?? {
         total: pool_work_orders.length,
@@ -867,27 +646,76 @@ export default function MyAssignments({
         );
     };
 
-    const kpis = [
-        { label: 'Total Tugas Aktif', value: stats.total, tone: 'text-ink' },
-        { label: 'Sedang Dikerjakan', value: stats.inProgress, tone: 'text-brand-deep dark:text-brand-strong' },
-        { label: 'Tertunda / Kendala', value: stats.onHold, tone: 'text-warning-ink' },
-        {
-            label: 'Jatuh Tempo ≤ 1 Hari',
-            value: stats.dueSoonOrLate,
-            tone: stats.dueSoonOrLate > 0 ? 'text-danger' : 'text-ink-muted',
-        },
-    ];
+    useEffect(() => {
+        return () => {
+            if (debounceRef.current) clearTimeout(debounceRef.current);
+        };
+    }, []);
+
+    const handleSearchChange = (value: string) => {
+        setSearchDraft(value);
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        debounceRef.current = setTimeout(() => {
+            navigateWith({ search: value, page: 1 });
+        }, 350);
+    };
+
+    const hasActiveFilters = Boolean(
+        filters?.search ||
+            (activeView === 'mine' && activeStatus !== 'all') ||
+            (activeView === 'pool' && activePoolFilter !== 'all'),
+    );
+
+    const statusCountMap: Record<string, number> = {
+        all: stats.total,
+        new: stats.assigned,
+        in_progress: stats.inProgress,
+        on_hold: stats.onHold,
+        revision: stats.revision,
+    };
+
+    const poolCountMap: Record<string, number> = {
+        all: poolStats.total,
+        handover: poolStats.handover,
+        unclaimed: poolStats.unclaimed,
+        matched: poolStats.matchedSpecialty,
+        active: poolStats.activeJoinable,
+    };
 
     return (
         <>
             <Head title="Tugasan Saya" />
 
-            <div className="mx-auto w-full max-w-[1280px] space-y-3">
+            <div className="mx-auto w-full max-w-[1440px] space-y-3">
+                {/* Compact Header */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        <h1 className="text-lg font-bold tracking-tight text-ink">
+                            Tugasan Saya
+                        </h1>
+                        {my_position_name && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-ink-muted shadow-2xs">
+                                <Briefcase
+                                    className="size-3 text-brand"
+                                    aria-hidden="true"
+                                />
+                                {my_position_name}
+                            </span>
+                        )}
+                    </div>
+                    <Button variant="outline" size="sm" className="h-8 text-xs" asChild>
+                        <Link href={workOrdersIndex({ tenant })}>
+                            <ClipboardList className="size-3.5" aria-hidden="true" />
+                            Daftar Work Order
+                        </Link>
+                    </Button>
+                </div>
+
                 {/* Flash Banners */}
                 {flash?.success && (
                     <div
                         role="status"
-                        className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-success-subtle px-4 py-2.5 text-xs font-medium text-success"
+                        className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-success-subtle px-3.5 py-2 text-xs font-medium text-success"
                     >
                         <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
                         <span>{flash.success}</span>
@@ -896,18 +724,19 @@ export default function MyAssignments({
                 {flash?.error && (
                     <div
                         role="alert"
-                        className="flex items-center gap-2 rounded-lg border border-red-200 bg-danger-subtle px-4 py-2.5 text-xs font-medium text-danger"
+                        className="flex items-center gap-2 rounded-lg border border-red-200 bg-danger-subtle px-3.5 py-2 text-xs font-medium text-danger"
                     >
                         <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
                         <span>{flash.error}</span>
                     </div>
                 )}
 
-                {/* Top View Switcher: Tugas Saya vs Papan Unit (Open Pool) */}
-                {showPoolTab && (
-                    <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2 shadow-card">
+                {/* Unified Enterprise Card */}
+                <section className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
+                    {/* Row 1: View Switcher + Inline KPI Summary Pills */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
                         <div
-                            className="flex flex-wrap items-center gap-1.5"
+                            className="flex flex-wrap items-center gap-1"
                             role="tablist"
                             aria-label="Tampilan Papan Kerja"
                         >
@@ -919,7 +748,7 @@ export default function MyAssignments({
                                     navigateWith({ view: 'mine', page: 1 })
                                 }
                                 className={cn(
-                                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
+                                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors',
                                     activeView === 'mine'
                                         ? 'bg-brand text-brand-foreground shadow-2xs'
                                         : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
@@ -929,7 +758,7 @@ export default function MyAssignments({
                                 <span>Tugas Saya</span>
                                 <span
                                     className={cn(
-                                        'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                                        'rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums',
                                         activeView === 'mine'
                                             ? 'bg-white/20 text-white'
                                             : 'bg-surface-sunken text-ink-muted',
@@ -939,167 +768,319 @@ export default function MyAssignments({
                                 </span>
                             </button>
 
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={activeView === 'pool'}
-                                onClick={() =>
-                                    navigateWith({ view: 'pool', page: 1 })
-                                }
-                                className={cn(
-                                    'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors',
-                                    activeView === 'pool'
-                                        ? 'bg-brand text-brand-foreground shadow-2xs'
-                                        : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
-                                )}
-                            >
-                                <Radio className="size-3.5" aria-hidden="true" />
-                                <span>Papan Unit (Open Pool)</span>
-                                <span
+                            {showPoolTab && (
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={activeView === 'pool'}
+                                    onClick={() =>
+                                        navigateWith({ view: 'pool', page: 1 })
+                                    }
                                     className={cn(
-                                        'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
+                                        'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors',
                                         activeView === 'pool'
-                                            ? 'bg-white/20 text-white'
-                                            : poolStats.handover + poolStats.unclaimed > 0
-                                              ? 'bg-brand-soft text-brand-deep dark:text-brand-strong'
-                                              : 'bg-surface-sunken text-ink-muted',
+                                            ? 'bg-brand text-brand-foreground shadow-2xs'
+                                            : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
                                     )}
                                 >
-                                    {poolStats.total}
-                                </span>
-                            </button>
-                        </div>
-
-                        {my_position_name && (
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-2.5 py-1 text-[11px] font-medium text-ink-muted">
-                                <Briefcase className="size-3 text-brand" aria-hidden="true" />
-                                Jabatan Anda:{' '}
-                                <strong className="text-ink">{my_position_name}</strong>
-                            </span>
-                        )}
-                    </section>
-                )}
-
-                {activeView === 'mine' ? (
-                    <>
-                        {/* Slim 1-Row Horizontal KPI Strip */}
-                        <section className="grid grid-cols-2 divide-x divide-y divide-border overflow-hidden rounded-lg border border-border bg-card shadow-card sm:grid-cols-4 sm:divide-y-0">
-                            {kpis.map((item) => (
-                                <div
-                                    key={item.label}
-                                    className="flex items-center justify-between gap-2 px-3.5 py-2"
-                                >
-                                    <p className="truncate text-[11.5px] font-medium text-ink-muted">
-                                        {item.label}
-                                    </p>
-                                    <p
+                                    <Radio className="size-3.5" aria-hidden="true" />
+                                    <span>Papan Unit</span>
+                                    <span
                                         className={cn(
-                                            'shrink-0 font-mono text-base font-bold tabular-nums',
-                                            item.tone,
+                                            'rounded-full px-1.5 py-0.5 font-mono text-[10px] leading-none tabular-nums',
+                                            activeView === 'pool'
+                                                ? 'bg-white/20 text-white'
+                                                : poolStats.handover +
+                                                      poolStats.unclaimed >
+                                                    0
+                                                  ? 'bg-brand-soft text-brand-deep dark:text-brand-strong'
+                                                  : 'bg-surface-sunken text-ink-muted',
                                         )}
                                     >
-                                        {item.value}
-                                    </p>
-                                </div>
-                            ))}
-                        </section>
-
-                        {/* Filter Toolbar: Status Tabs + Search */}
-                        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
-                            <div
-                                className="flex flex-wrap items-center gap-1"
-                                role="tablist"
-                                aria-label="Filter Status Tugasan"
-                            >
-                                {STATUS_TABS.map((tab) => {
-                                    const countMap: Record<string, number> = {
-                                        all: stats.total,
-                                        new: stats.assigned,
-                                        in_progress: stats.inProgress,
-                                        on_hold: stats.onHold,
-                                        revision: stats.revision,
-                                    };
-                                    const isActive = activeStatus === tab.key;
-                                    return (
-                                        <button
-                                            key={tab.key}
-                                            type="button"
-                                            role="tab"
-                                            aria-selected={isActive}
-                                            onClick={() =>
-                                                navigateWith({ status: tab.key, page: 1 })
-                                            }
-                                            className={cn(
-                                                'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
-                                                isActive
-                                                    ? 'bg-brand text-brand-foreground shadow-2xs'
-                                                    : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
-                                            )}
-                                        >
-                                            <span>{tab.label}</span>
-                                            <span
-                                                className={cn(
-                                                    'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
-                                                    isActive
-                                                        ? 'bg-white/20 text-white'
-                                                        : 'bg-surface-sunken text-ink-muted',
-                                                )}
-                                            >
-                                                {countMap[tab.key] ?? 0}
+                                        {poolStats.total}
+                                    </span>
+                                    {poolStats.handover > 0 &&
+                                        activeView !== 'pool' && (
+                                            <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
+                                                {poolStats.handover} estafet
                                             </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                                        )}
+                                </button>
+                            )}
+                        </div>
 
-                            <form
-                                className="flex w-full items-center gap-1.5 sm:w-72"
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    navigateWith({ search: searchDraft, page: 1 });
-                                }}
-                            >
-                                <div className="relative flex-1">
-                                    <Search
-                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                        aria-hidden="true"
-                                    />
-                                    <Input
-                                        value={searchDraft}
-                                        onChange={(e) => setSearchDraft(e.target.value)}
-                                        placeholder="Cari nomor, judul, lokasi..."
-                                        className="h-8 pl-8 text-xs"
-                                    />
-                                </div>
-                                {filters?.search && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-8 px-2"
-                                        onClick={() => {
-                                            setSearchDraft('');
-                                            navigateWith({ search: '', page: 1 });
-                                        }}
-                                        aria-label="Reset pencarian"
-                                    >
-                                        <X className="size-3.5" />
-                                    </Button>
-                                )}
-                                <Button
-                                    type="submit"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-8 text-xs"
+                        {/* Inline KPI Chips */}
+                        {activeView === 'mine' ? (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({ status: 'new', page: 1 })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-raised px-2 py-1 text-ink-muted hover:border-border-strong hover:text-ink"
                                 >
-                                    Cari
-                                </Button>
-                            </form>
-                        </section>
+                                    Baru{' '}
+                                    <strong className="font-mono text-ink tabular-nums">
+                                        {stats.assigned}
+                                    </strong>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({
+                                            status: 'in_progress',
+                                            page: 1,
+                                        })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand/25 bg-brand-soft/60 px-2 py-1 text-brand-deep hover:border-brand/50 dark:text-brand-strong"
+                                >
+                                    Dikerjakan{' '}
+                                    <strong className="font-mono tabular-nums">
+                                        {stats.inProgress}
+                                    </strong>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({
+                                            status: 'on_hold',
+                                            page: 1,
+                                        })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-warning/30 bg-warning-subtle/70 px-2 py-1 text-warning-ink hover:border-warning/60"
+                                >
+                                    Tertunda{' '}
+                                    <strong className="font-mono tabular-nums">
+                                        {stats.onHold}
+                                    </strong>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({
+                                            status: 'revision',
+                                            page: 1,
+                                        })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-raised px-2 py-1 text-ink-muted hover:border-border-strong hover:text-ink"
+                                >
+                                    Revisi{' '}
+                                    <strong className="font-mono text-ink tabular-nums">
+                                        {stats.revision}
+                                    </strong>
+                                </button>
+                                <span
+                                    className={cn(
+                                        'inline-flex items-center gap-1 rounded-md border px-2 py-1 font-medium',
+                                        stats.dueSoonOrLate > 0
+                                            ? 'border-danger/30 bg-danger-subtle text-danger'
+                                            : 'border-border bg-surface-raised text-ink-muted',
+                                    )}
+                                >
+                                    Jatuh Tempo{' '}
+                                    <strong className="font-mono tabular-nums">
+                                        {stats.dueSoonOrLate}
+                                    </strong>
+                                </span>
+                            </div>
+                        ) : (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({
+                                            view: 'pool',
+                                            pool_filter: 'handover',
+                                        })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-2 py-1 text-indigo-800 hover:border-indigo-400 dark:border-indigo-500/35 dark:bg-indigo-950/50 dark:text-indigo-200"
+                                >
+                                    Perlu Estafet{' '}
+                                    <strong className="font-mono tabular-nums">
+                                        {poolStats.handover}
+                                    </strong>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({
+                                            view: 'pool',
+                                            pool_filter: 'unclaimed',
+                                        })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-brand/25 bg-brand-soft/60 px-2 py-1 text-brand-deep dark:text-brand-strong"
+                                >
+                                    Belum Diambil{' '}
+                                    <strong className="font-mono tabular-nums">
+                                        {poolStats.unclaimed}
+                                    </strong>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({
+                                            view: 'pool',
+                                            pool_filter: 'matched',
+                                        })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-emerald-200 bg-success-subtle px-2 py-1 text-success"
+                                >
+                                    Sesuai Keahlian{' '}
+                                    <strong className="font-mono tabular-nums">
+                                        {poolStats.matchedSpecialty}
+                                    </strong>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() =>
+                                        navigateWith({
+                                            view: 'pool',
+                                            pool_filter: 'active',
+                                        })
+                                    }
+                                    className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-border bg-surface-raised px-2 py-1 text-ink-muted"
+                                >
+                                    Bisa Gabung{' '}
+                                    <strong className="font-mono text-ink tabular-nums">
+                                        {poolStats.activeJoinable}
+                                    </strong>
+                                </button>
+                            </div>
+                        )}
+                    </div>
 
-                        {/* Assignment List */}
-                        {assignments.data.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
+                    {/* Row 2: Integrated Filter & Search Toolbar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-raised/40 px-3.5 py-2">
+                        <div
+                            className="flex flex-wrap items-center gap-1"
+                            role="tablist"
+                            aria-label={
+                                activeView === 'mine'
+                                    ? 'Filter Status Tugasan'
+                                    : 'Filter Papan Unit'
+                            }
+                        >
+                            {activeView === 'mine'
+                                ? STATUS_TABS.map((tab) => {
+                                      const isActive = activeStatus === tab.key;
+                                      return (
+                                          <button
+                                              key={tab.key}
+                                              type="button"
+                                              role="tab"
+                                              aria-selected={isActive}
+                                              onClick={() =>
+                                                  navigateWith({
+                                                      status: tab.key,
+                                                      page: 1,
+                                                  })
+                                              }
+                                              className={cn(
+                                                  'inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                                                  isActive
+                                                      ? 'bg-card text-ink shadow-2xs ring-1 ring-border'
+                                                      : 'text-ink-muted hover:bg-card/60 hover:text-ink',
+                                              )}
+                                          >
+                                              <span>{tab.label}</span>
+                                              <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+                                                  {statusCountMap[tab.key] ?? 0}
+                                              </span>
+                                          </button>
+                                      );
+                                  })
+                                : POOL_FILTER_TABS.map((tab) => {
+                                      const key = tab.key ?? 'all';
+                                      const isActive = activePoolFilter === key;
+                                      return (
+                                          <button
+                                              key={key}
+                                              type="button"
+                                              role="tab"
+                                              aria-selected={isActive}
+                                              onClick={() =>
+                                                  navigateWith({
+                                                      view: 'pool',
+                                                      pool_filter: key,
+                                                  })
+                                              }
+                                              className={cn(
+                                                  'inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',
+                                                  isActive
+                                                      ? 'bg-card text-ink shadow-2xs ring-1 ring-border'
+                                                      : 'text-ink-muted hover:bg-card/60 hover:text-ink',
+                                              )}
+                                          >
+                                              <span>{tab.label}</span>
+                                              <span className="font-mono text-[10px] text-ink-subtle tabular-nums">
+                                                  {poolCountMap[key] ?? 0}
+                                              </span>
+                                          </button>
+                                      );
+                                  })}
+                        </div>
+
+                        <div className="flex w-full items-center gap-1.5 sm:w-72">
+                            <div className="relative flex-1">
+                                <Search
+                                    className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                    aria-hidden="true"
+                                />
+                                <Input
+                                    value={searchDraft}
+                                    onChange={(e) =>
+                                        handleSearchChange(e.target.value)
+                                    }
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                            e.preventDefault();
+                                            if (debounceRef.current)
+                                                clearTimeout(
+                                                    debounceRef.current,
+                                                );
+                                            navigateWith({
+                                                search: searchDraft,
+                                                page: 1,
+                                            });
+                                        }
+                                    }}
+                                    placeholder={
+                                        activeView === 'mine'
+                                            ? 'Cari nomor, judul, lokasi…'
+                                            : 'Cari WO, lokasi, keahlian…'
+                                    }
+                                    className="h-8 bg-card pl-8 text-xs"
+                                />
+                            </div>
+                            {hasActiveFilters && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 px-2 text-xs text-ink-muted"
+                                    onClick={() => {
+                                        if (debounceRef.current)
+                                            clearTimeout(debounceRef.current);
+                                        setSearchDraft('');
+                                        navigateWith({
+                                            status: 'all',
+                                            pool_filter: 'all',
+                                            search: '',
+                                            page: 1,
+                                        });
+                                    }}
+                                    aria-label="Reset filter"
+                                >
+                                    <X className="size-3.5" />
+                                </Button>
+                            )}
+                        </div>
+                    </div>
+
+                    {/* Content */}
+                    {activeView === 'mine' ? (
+                        assignments.data.length === 0 ? (
+                            <div className="p-10 text-center">
                                 <Clock
                                     className="mx-auto size-8 text-ink-subtle"
                                     aria-hidden="true"
@@ -1108,166 +1089,805 @@ export default function MyAssignments({
                                     Tidak ada penugasan yang sesuai filter.
                                 </p>
                                 <p className="mt-0.5 text-xs text-ink-muted">
-                                    Penugasan baru dari HOD/Leader, atau WO yang Anda ambil dari Papan Unit, akan muncul di sini.
+                                    Penugasan baru dari HOD/Leader, atau WO yang
+                                    Anda ambil dari Papan Unit, akan muncul di
+                                    sini.
                                 </p>
                             </div>
                         ) : (
                             <>
-                                <div className="space-y-3">
-                                    {assignments.data.map((assignment) => (
-                                        <AssignmentCard
-                                            key={assignment.id}
-                                            assignment={assignment}
-                                            tenant={tenant}
-                                            onOpenShift={(wo, mode) =>
-                                                setShiftDialog({ wo, mode })
-                                            }
-                                            onOpenHold={(wo) => setHoldTarget(wo)}
-                                            onOpenSubmit={(wo) => setSubmitTarget(wo)}
-                                            onOpenResumeHold={(wo) => {
-                                                resumeForm.reset();
-                                                setResumeTarget(wo);
-                                            }}
-                                        />
-                                    ))}
+                                {/* Desktop Dense Table */}
+                                <div className="hidden overflow-x-auto lg:block">
+                                    <Table>
+                                        <TableHeader>
+                                            <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                                <TableHead className="min-w-[300px] text-[11px] font-semibold uppercase tracking-wide">
+                                                    WO &amp; Pekerjaan
+                                                </TableHead>
+                                                <TableHead className="w-[170px] text-[11px] font-semibold uppercase tracking-wide">
+                                                    Prioritas &amp; Status
+                                                </TableHead>
+                                                <TableHead className="w-[170px] text-[11px] font-semibold uppercase tracking-wide">
+                                                    Progres &amp; Timer
+                                                </TableHead>
+                                                <TableHead className="w-[140px] text-[11px] font-semibold uppercase tracking-wide">
+                                                    Deadline
+                                                </TableHead>
+                                                <TableHead className="w-[290px] text-right text-[11px] font-semibold uppercase tracking-wide">
+                                                    Aksi Cepat
+                                                </TableHead>
+                                            </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                            {assignments.data.map(
+                                                (assignment) => {
+                                                    const isHeld =
+                                                        assignment.status ===
+                                                        'on_hold';
+                                                    return (
+                                                        <TableRow
+                                                            key={assignment.id}
+                                                            onClick={() =>
+                                                                router.visit(
+                                                                    showWorkOrder(
+                                                                        {
+                                                                            tenant,
+                                                                            workOrder:
+                                                                                assignment.id,
+                                                                        },
+                                                                    ),
+                                                                )
+                                                            }
+                                                            className="cursor-pointer align-top transition-colors hover:bg-surface-raised/50"
+                                                        >
+                                                            <TableCell className="py-2.5">
+                                                                <div className="flex items-start gap-2.5">
+                                                                    <span
+                                                                        className={cn(
+                                                                            'mt-1.5 size-2 shrink-0 rounded-full',
+                                                                            DEADLINE_DOT[
+                                                                                assignment
+                                                                                    .deadline_state
+                                                                            ],
+                                                                        )}
+                                                                        title={
+                                                                            assignment.deadline_label
+                                                                        }
+                                                                    />
+                                                                    <div className="min-w-0 flex-1 space-y-1">
+                                                                        <div className="flex flex-wrap items-center gap-1.5">
+                                                                            <span className="rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                                                                                {
+                                                                                    assignment.nomor_wo
+                                                                                }
+                                                                            </span>
+                                                                            {assignment.is_cross_branch &&
+                                                                                assignment.origin_tenant_code && (
+                                                                                    <span className="rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
+                                                                                        Dari{' '}
+                                                                                        {
+                                                                                            assignment.origin_tenant_code
+                                                                                        }
+                                                                                    </span>
+                                                                                )}
+                                                                            {assignment.attachments_count >
+                                                                                0 && (
+                                                                                <span className="inline-flex items-center gap-0.5 text-[10px] text-ink-subtle tabular-nums">
+                                                                                    <Camera className="size-3" />
+                                                                                    {
+                                                                                        assignment.attachments_count
+                                                                                    }
+                                                                                </span>
+                                                                            )}
+                                                                        </div>
+                                                                        <Link
+                                                                            href={showWorkOrder(
+                                                                                {
+                                                                                    tenant,
+                                                                                    workOrder:
+                                                                                        assignment.id,
+                                                                                },
+                                                                            )}
+                                                                            onClick={(
+                                                                                e,
+                                                                            ) =>
+                                                                                e.stopPropagation()
+                                                                            }
+                                                                            className="block truncate text-[13px] font-semibold text-ink hover:text-brand"
+                                                                        >
+                                                                            {
+                                                                                assignment.title
+                                                                            }
+                                                                        </Link>
+                                                                        <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-subtle">
+                                                                            {assignment.location && (
+                                                                                <span className="inline-flex items-center gap-1 truncate text-ink-muted">
+                                                                                    <MapPin className="size-3 shrink-0" />
+                                                                                    {
+                                                                                        assignment.location
+                                                                                    }
+                                                                                </span>
+                                                                            )}
+                                                                            <span>
+                                                                                {assignment.target_unit_label ??
+                                                                                    assignment.target_department ??
+                                                                                    '—'}
+                                                                            </span>
+                                                                            {assignment.assigner_name && (
+                                                                                <span>
+                                                                                    ·
+                                                                                    Dari{' '}
+                                                                                    {
+                                                                                        assignment.assigner_name
+                                                                                    }
+                                                                                </span>
+                                                                            )}
+                                                                        </p>
+                                                                        {assignment.active_hold && (
+                                                                            <p className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-amber-300/80 bg-amber-50/80 px-2 py-0.5 text-[11px] text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/35 dark:text-amber-100">
+                                                                                <PauseCircle className="size-3 shrink-0" />
+                                                                                <span className="truncate">
+                                                                                    <strong>
+                                                                                        {
+                                                                                            assignment
+                                                                                                .active_hold
+                                                                                                .category_label
+                                                                                        }
+                                                                                        :
+                                                                                    </strong>{' '}
+                                                                                    {
+                                                                                        assignment
+                                                                                            .active_hold
+                                                                                            .reason
+                                                                                    }
+                                                                                    {assignment
+                                                                                        .active_hold
+                                                                                        .eta_date
+                                                                                        ? ` · ETA ${formatDate(assignment.active_hold.eta_date)}`
+                                                                                        : ''}
+                                                                                </span>
+                                                                            </p>
+                                                                        )}
+                                                                        {assignment.assignment_notes &&
+                                                                            !assignment.active_hold && (
+                                                                                <p className="truncate text-[11px] text-ink-muted">
+                                                                                    <span className="font-medium text-ink">
+                                                                                        Catatan:
+                                                                                    </span>{' '}
+                                                                                    {
+                                                                                        assignment.assignment_notes
+                                                                                    }
+                                                                                </p>
+                                                                            )}
+                                                                    </div>
+                                                                </div>
+                                                            </TableCell>
+                                                            <TableCell className="py-2.5">
+                                                                <div className="flex flex-col items-start gap-1">
+                                                                    <CategoryBadge
+                                                                        category={
+                                                                            assignment.category
+                                                                        }
+                                                                    />
+                                                                    <StatusBadge
+                                                                        status={
+                                                                            assignment.status
+                                                                        }
+                                                                        compact
+                                                                    />
+                                                                </div>
+                                                            </TableCell>
+                                                            <TableCell className="py-2.5">
+                                                                <div className="space-y-1.5">
+                                                                    <ProgressBar
+                                                                        percent={
+                                                                            assignment.progress_percent ??
+                                                                            0
+                                                                        }
+                                                                    />
+                                                                    {assignment.time_log !==
+                                                                        null &&
+                                                                    !isHeld ? (
+                                                                        <LiveTimer
+                                                                            elapsedSeconds={
+                                                                                assignment
+                                                                                    .time_log
+                                                                                    .elapsed_seconds
+                                                                            }
+                                                                            state={
+                                                                                assignment
+                                                                                    .time_log
+                                                                                    .state
+                                                                            }
+                                                                        />
+                                                                    ) : isHeld ? (
+                                                                        <span className="inline-flex items-center gap-1 text-[11px] text-amber-800 dark:text-amber-200">
+                                                                            <PauseCircle className="size-3" />
+                                                                            SLA
+                                                                            dijeda
+                                                                        </span>
+                                                                    ) : (
+                                                                        <span className="text-[11px] text-ink-subtle">
+                                                                            Belum
+                                                                            dimulai
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            </TableCell>
+                                                            <TableCell className="py-2.5">
+                                                                {assignment.deadline_date ? (
+                                                                    <div className="space-y-0.5 text-[11.5px]">
+                                                                        <p className="font-medium text-ink tabular-nums">
+                                                                            {formatDate(
+                                                                                assignment.deadline_date,
+                                                                            )}
+                                                                        </p>
+                                                                        <p
+                                                                            className={
+                                                                                DEADLINE_TEXT[
+                                                                                    assignment
+                                                                                        .deadline_state
+                                                                                ]
+                                                                            }
+                                                                        >
+                                                                            {
+                                                                                assignment.deadline_label
+                                                                            }
+                                                                        </p>
+                                                                    </div>
+                                                                ) : (
+                                                                    <span className="text-xs text-ink-subtle">
+                                                                        —
+                                                                    </span>
+                                                                )}
+                                                            </TableCell>
+                                                            <TableCell className="py-2.5 text-right">
+                                                                <AssignmentQuickActions
+                                                                    assignment={
+                                                                        assignment
+                                                                    }
+                                                                    tenant={
+                                                                        tenant
+                                                                    }
+                                                                    onOpenShift={(
+                                                                        wo,
+                                                                        mode,
+                                                                    ) =>
+                                                                        setShiftDialog(
+                                                                            {
+                                                                                wo,
+                                                                                mode,
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                    onOpenHold={(
+                                                                        wo,
+                                                                    ) =>
+                                                                        setHoldTarget(
+                                                                            wo,
+                                                                        )
+                                                                    }
+                                                                    onOpenSubmit={(
+                                                                        wo,
+                                                                    ) =>
+                                                                        setSubmitTarget(
+                                                                            wo,
+                                                                        )
+                                                                    }
+                                                                    onOpenResumeHold={(
+                                                                        wo,
+                                                                    ) => {
+                                                                        resumeForm.reset();
+                                                                        setResumeTarget(
+                                                                            wo,
+                                                                        );
+                                                                    }}
+                                                                    compact
+                                                                />
+                                                            </TableCell>
+                                                        </TableRow>
+                                                    );
+                                                },
+                                            )}
+                                        </TableBody>
+                                    </Table>
+                                </div>
+
+                                {/* Mobile Compact List */}
+                                <div className="divide-y divide-border lg:hidden">
+                                    {assignments.data.map((assignment) => {
+                                        const isHeld =
+                                            assignment.status === 'on_hold';
+                                        return (
+                                            <article
+                                                key={assignment.id}
+                                                className="space-y-2 p-3.5"
+                                            >
+                                                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span
+                                                            className={cn(
+                                                                'size-2 rounded-full',
+                                                                DEADLINE_DOT[
+                                                                    assignment
+                                                                        .deadline_state
+                                                                ],
+                                                            )}
+                                                        />
+                                                        <span className="rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                                                            {
+                                                                assignment.nomor_wo
+                                                            }
+                                                        </span>
+                                                        <CategoryBadge
+                                                            category={
+                                                                assignment.category
+                                                            }
+                                                        />
+                                                        <StatusBadge
+                                                            status={
+                                                                assignment.status
+                                                            }
+                                                            compact
+                                                        />
+                                                    </div>
+                                                    {assignment.time_log !==
+                                                        null &&
+                                                        !isHeld && (
+                                                            <LiveTimer
+                                                                elapsedSeconds={
+                                                                    assignment
+                                                                        .time_log
+                                                                        .elapsed_seconds
+                                                                }
+                                                                state={
+                                                                    assignment
+                                                                        .time_log
+                                                                        .state
+                                                                }
+                                                            />
+                                                        )}
+                                                </div>
+                                                <Link
+                                                    href={showWorkOrder({
+                                                        tenant,
+                                                        workOrder:
+                                                            assignment.id,
+                                                    })}
+                                                    className="block text-sm font-semibold leading-snug text-ink hover:text-brand"
+                                                >
+                                                    {assignment.title}
+                                                </Link>
+                                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-subtle">
+                                                    <span className="truncate">
+                                                        {assignment.location ??
+                                                            assignment.target_unit_label ??
+                                                            '—'}
+                                                        {assignment.deadline_date
+                                                            ? ` · ${formatDate(assignment.deadline_date)}`
+                                                            : ''}
+                                                    </span>
+                                                    <ProgressBar
+                                                        percent={
+                                                            assignment.progress_percent ??
+                                                            0
+                                                        }
+                                                    />
+                                                </div>
+                                                {assignment.active_hold && (
+                                                    <p className="rounded-md border border-amber-300/80 bg-amber-50/80 px-2.5 py-1 text-[11px] text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/35 dark:text-amber-100">
+                                                        <PauseCircle className="mr-1 inline size-3" />
+                                                        {
+                                                            assignment
+                                                                .active_hold
+                                                                .category_label
+                                                        }
+                                                        :{' '}
+                                                        {
+                                                            assignment
+                                                                .active_hold
+                                                                .reason
+                                                        }
+                                                    </p>
+                                                )}
+                                                <div className="flex justify-start pt-1">
+                                                    <AssignmentQuickActions
+                                                        assignment={assignment}
+                                                        tenant={tenant}
+                                                        onOpenShift={(
+                                                            wo,
+                                                            mode,
+                                                        ) =>
+                                                            setShiftDialog({
+                                                                wo,
+                                                                mode,
+                                                            })
+                                                        }
+                                                        onOpenHold={(wo) =>
+                                                            setHoldTarget(wo)
+                                                        }
+                                                        onOpenSubmit={(wo) =>
+                                                            setSubmitTarget(wo)
+                                                        }
+                                                        onOpenResumeHold={(
+                                                            wo,
+                                                        ) => {
+                                                            resumeForm.reset();
+                                                            setResumeTarget(wo);
+                                                        }}
+                                                    />
+                                                </div>
+                                            </article>
+                                        );
+                                    })}
                                 </div>
 
                                 <Pagination
                                     currentPage={assignments.current_page}
                                     lastPage={assignments.last_page}
-                                    onPageChange={(page) => navigateWith({ page })}
+                                    onPageChange={(page) =>
+                                        navigateWith({ page })
+                                    }
                                 />
                             </>
-                        )}
-                    </>
-                ) : (
-                    <>
-                        {/* Pool Filter Toolbar */}
-                        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
-                            <div
-                                className="flex flex-wrap items-center gap-1"
-                                role="tablist"
-                                aria-label="Filter Papan Unit"
-                            >
-                                {POOL_FILTER_TABS.map((tab) => {
-                                    const countMap: Record<string, number> = {
-                                        all: poolStats.total,
-                                        handover: poolStats.handover,
-                                        unclaimed: poolStats.unclaimed,
-                                        matched: poolStats.matchedSpecialty,
-                                        active: poolStats.activeJoinable,
-                                    };
-                                    const key = tab.key ?? 'all';
-                                    const isActive = activePoolFilter === key;
+                        )
+                    ) : pool_work_orders.length === 0 ? (
+                        <div className="p-10 text-center">
+                            <Radio
+                                className="mx-auto size-8 text-ink-subtle"
+                                aria-hidden="true"
+                            />
+                            <p className="mt-2 text-sm font-medium text-ink">
+                                Papan Unit saat ini kosong.
+                            </p>
+                            <p className="mt-0.5 text-xs text-ink-muted">
+                                Tidak ada Work Order terbuka atau estafet shift
+                                yang menunggu diambil di unit Anda.
+                            </p>
+                        </div>
+                    ) : (
+                        <>
+                            {/* Desktop Pool Dense Table */}
+                            <div className="hidden overflow-x-auto lg:block">
+                                <Table>
+                                    <TableHeader>
+                                        <TableRow className="bg-surface-raised/60 hover:bg-surface-raised/60">
+                                            <TableHead className="min-w-[320px] text-[11px] font-semibold uppercase tracking-wide">
+                                                WO &amp; Pekerjaan
+                                            </TableHead>
+                                            <TableHead className="w-[190px] text-[11px] font-semibold uppercase tracking-wide">
+                                                Prioritas &amp; Tipe
+                                            </TableHead>
+                                            <TableHead className="w-[170px] text-[11px] font-semibold uppercase tracking-wide">
+                                                Keahlian &amp; Progres
+                                            </TableHead>
+                                            <TableHead className="w-[140px] text-[11px] font-semibold uppercase tracking-wide">
+                                                Deadline
+                                            </TableHead>
+                                            <TableHead className="w-[190px] text-right text-[11px] font-semibold uppercase tracking-wide">
+                                                Aksi
+                                            </TableHead>
+                                        </TableRow>
+                                    </TableHeader>
+                                    <TableBody>
+                                        {pool_work_orders.map((item) => {
+                                            const isHandover =
+                                                item.pool_action ===
+                                                'take_handover';
+                                            return (
+                                                <TableRow
+                                                    key={item.id}
+                                                    onClick={() =>
+                                                        router.visit(
+                                                            showWorkOrder({
+                                                                tenant,
+                                                                workOrder:
+                                                                    item.id,
+                                                            }),
+                                                        )
+                                                    }
+                                                    className={cn(
+                                                        'cursor-pointer align-top transition-colors hover:bg-surface-raised/50',
+                                                        item.matches_position &&
+                                                            'bg-brand-soft/15',
+                                                    )}
+                                                >
+                                                    <TableCell className="py-2.5">
+                                                        <div className="flex items-start gap-2.5">
+                                                            <span
+                                                                className={cn(
+                                                                    'mt-1.5 size-2 shrink-0 rounded-full',
+                                                                    DEADLINE_DOT[
+                                                                        item
+                                                                            .deadline_state
+                                                                    ],
+                                                                )}
+                                                                title={
+                                                                    item.deadline_label
+                                                                }
+                                                            />
+                                                            <div className="min-w-0 flex-1 space-y-1">
+                                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                                    <span className="rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                                                                        {
+                                                                            item.nomor_wo
+                                                                        }
+                                                                    </span>
+                                                                    {item.is_cross_branch &&
+                                                                        item.origin_tenant_code && (
+                                                                            <span className="rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-deep uppercase dark:text-brand-strong">
+                                                                                Dari{' '}
+                                                                                {
+                                                                                    item.origin_tenant_code
+                                                                                }
+                                                                            </span>
+                                                                        )}
+                                                                </div>
+                                                                <Link
+                                                                    href={showWorkOrder(
+                                                                        {
+                                                                            tenant,
+                                                                            workOrder:
+                                                                                item.id,
+                                                                        },
+                                                                    )}
+                                                                    onClick={(
+                                                                        e,
+                                                                    ) =>
+                                                                        e.stopPropagation()
+                                                                    }
+                                                                    className="block truncate text-[13px] font-semibold text-ink hover:text-brand"
+                                                                >
+                                                                    {item.title}
+                                                                </Link>
+                                                                <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-subtle">
+                                                                    {item.location && (
+                                                                        <span className="inline-flex items-center gap-1 text-ink-muted">
+                                                                            <MapPin className="size-3 shrink-0" />
+                                                                            {
+                                                                                item.location
+                                                                            }
+                                                                        </span>
+                                                                    )}
+                                                                    <span>
+                                                                        {
+                                                                            item.target_unit_label
+                                                                        }
+                                                                    </span>
+                                                                    {item.pic_leader_name && (
+                                                                        <span className="inline-flex items-center gap-1">
+                                                                            <ShieldCheck className="size-3 shrink-0" />
+                                                                            {
+                                                                                item.pic_leader_name
+                                                                            }
+                                                                        </span>
+                                                                    )}
+                                                                </p>
+                                                                {isHandover &&
+                                                                    (item.handover_from_name ||
+                                                                        item.handover_notes) && (
+                                                                        <p className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-indigo-200 bg-indigo-50/80 px-2 py-0.5 text-[11px] text-indigo-950 dark:border-indigo-500/35 dark:bg-indigo-950/40 dark:text-indigo-100">
+                                                                            <RefreshCw className="size-3 shrink-0" />
+                                                                            <span className="truncate">
+                                                                                Estafet{' '}
+                                                                                {item.handover_from_name ??
+                                                                                    'shift lalu'}
+                                                                                {item.handover_next_shift
+                                                                                    ? ` → ${SHIFT_LABEL[item.handover_next_shift] ?? item.handover_next_shift}`
+                                                                                    : ''}
+                                                                                {item.handover_notes
+                                                                                    ? `: "${item.handover_notes}"`
+                                                                                    : ''}
+                                                                            </span>
+                                                                        </p>
+                                                                    )}
+                                                                {item
+                                                                    .active_workers
+                                                                    .length >
+                                                                    0 && (
+                                                                    <div className="flex flex-wrap items-center gap-1 text-[10.5px] text-ink-subtle">
+                                                                        <Users className="size-3 shrink-0" />
+                                                                        {item.active_workers.map(
+                                                                            (
+                                                                                name,
+                                                                            ) => (
+                                                                                <span
+                                                                                    key={
+                                                                                        name
+                                                                                    }
+                                                                                    className="rounded-full border border-border bg-surface-raised px-1.5 py-0.5 font-medium text-ink"
+                                                                                >
+                                                                                    {
+                                                                                        name
+                                                                                    }
+                                                                                </span>
+                                                                            ),
+                                                                        )}
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell className="py-2.5">
+                                                        <div className="flex flex-col items-start gap-1">
+                                                            <CategoryBadge
+                                                                category={
+                                                                    item.category
+                                                                }
+                                                            />
+                                                            {isHandover ? (
+                                                                <span className="inline-flex items-center gap-1 rounded-sm border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800 dark:border-indigo-500/35 dark:bg-indigo-950/60 dark:text-indigo-200">
+                                                                    <RefreshCw className="size-2.5" />
+                                                                    Perlu
+                                                                    Estafet
+                                                                </span>
+                                                            ) : item.is_unclaimed ? (
+                                                                <span className="inline-flex items-center gap-1 rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                                                    <Radio className="size-2.5" />
+                                                                    Open Pool
+                                                                </span>
+                                                            ) : (
+                                                                <span className="inline-flex items-center gap-1 rounded-sm border border-info/30 bg-info-subtle px-1.5 py-0.5 text-[10px] font-semibold text-info">
+                                                                    <Users className="size-2.5" />
+                                                                    Aktif Tim
+                                                                </span>
+                                                            )}
+                                                            {item.matches_position && (
+                                                                <span className="inline-flex items-center rounded-full border border-emerald-200 bg-success-subtle px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                                                                    Sesuai
+                                                                    Keahlian
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell className="py-2.5">
+                                                        <div className="space-y-1.5">
+                                                            <p className="truncate text-[11.5px] font-medium text-ink">
+                                                                {item.target_position_name ??
+                                                                    'Umum'}
+                                                            </p>
+                                                            <ProgressBar
+                                                                percent={
+                                                                    item.progress_percent ??
+                                                                    0
+                                                                }
+                                                            />
+                                                        </div>
+                                                    </TableCell>
+                                                    <TableCell className="py-2.5">
+                                                        {item.deadline_date ? (
+                                                            <div className="space-y-0.5 text-[11.5px]">
+                                                                <p className="font-medium text-ink tabular-nums">
+                                                                    {formatDate(
+                                                                        item.deadline_date,
+                                                                    )}
+                                                                </p>
+                                                                <p
+                                                                    className={
+                                                                        DEADLINE_TEXT[
+                                                                            item
+                                                                                .deadline_state
+                                                                        ]
+                                                                    }
+                                                                >
+                                                                    {
+                                                                        item.deadline_label
+                                                                    }
+                                                                </p>
+                                                            </div>
+                                                        ) : (
+                                                            <span className="text-xs text-ink-subtle">
+                                                                —
+                                                            </span>
+                                                        )}
+                                                    </TableCell>
+                                                    <TableCell className="py-2.5 text-right">
+                                                        <PoolClaimButton
+                                                            item={item}
+                                                            tenant={tenant}
+                                                            compact
+                                                        />
+                                                    </TableCell>
+                                                </TableRow>
+                                            );
+                                        })}
+                                    </TableBody>
+                                </Table>
+                            </div>
+
+                            {/* Mobile Pool Compact List */}
+                            <div className="divide-y divide-border lg:hidden">
+                                {pool_work_orders.map((item) => {
+                                    const isHandover =
+                                        item.pool_action === 'take_handover';
                                     return (
-                                        <button
-                                            key={key}
-                                            type="button"
-                                            role="tab"
-                                            aria-selected={isActive}
-                                            onClick={() =>
-                                                navigateWith({
-                                                    view: 'pool',
-                                                    pool_filter: key,
-                                                })
-                                            }
-                                            className={cn(
-                                                'inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
-                                                isActive
-                                                    ? 'bg-brand text-brand-foreground shadow-2xs'
-                                                    : 'text-ink-muted hover:bg-surface-raised hover:text-ink',
-                                            )}
+                                        <article
+                                            key={item.id}
+                                            className="space-y-2 p-3.5"
                                         >
-                                            <span>{tab.label}</span>
-                                            <span
-                                                className={cn(
-                                                    'rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums',
-                                                    isActive
-                                                        ? 'bg-white/20 text-white'
-                                                        : 'bg-surface-sunken text-ink-muted',
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span
+                                                    className={cn(
+                                                        'size-2 rounded-full',
+                                                        DEADLINE_DOT[
+                                                            item.deadline_state
+                                                        ],
+                                                    )}
+                                                />
+                                                <span className="rounded-sm border border-border bg-surface-raised px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink">
+                                                    {item.nomor_wo}
+                                                </span>
+                                                <CategoryBadge
+                                                    category={item.category}
+                                                />
+                                                {isHandover ? (
+                                                    <span className="inline-flex items-center gap-1 rounded-sm border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-800">
+                                                        Estafet
+                                                    </span>
+                                                ) : item.is_unclaimed ? (
+                                                    <span className="rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep">
+                                                        Open Pool
+                                                    </span>
+                                                ) : (
+                                                    <span className="rounded-sm border border-info/30 bg-info-subtle px-1.5 py-0.5 text-[10px] font-semibold text-info">
+                                                        Aktif Tim
+                                                    </span>
                                                 )}
+                                                {item.matches_position && (
+                                                    <span className="rounded-full border border-emerald-200 bg-success-subtle px-1.5 py-0.5 text-[10px] font-semibold text-success">
+                                                        Sesuai
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <Link
+                                                href={showWorkOrder({
+                                                    tenant,
+                                                    workOrder: item.id,
+                                                })}
+                                                className="block text-sm font-semibold leading-snug text-ink hover:text-brand"
                                             >
-                                                {countMap[key] ?? 0}
-                                            </span>
-                                        </button>
+                                                {item.title}
+                                            </Link>
+                                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-subtle">
+                                                <span className="inline-flex items-center gap-1">
+                                                    <CalendarDays className="size-3" />
+                                                    {item.deadline_date
+                                                        ? formatDate(
+                                                              item.deadline_date,
+                                                          )
+                                                        : '—'}{' '}
+                                                    ·{' '}
+                                                    {item.target_position_name ??
+                                                        'Umum'}
+                                                </span>
+                                                <ProgressBar
+                                                    percent={
+                                                        item.progress_percent ??
+                                                        0
+                                                    }
+                                                />
+                                            </div>
+                                            {isHandover &&
+                                                item.handover_notes && (
+                                                    <p className="rounded-md border border-indigo-200 bg-indigo-50/80 px-2.5 py-1 text-[11px] text-indigo-950">
+                                                        &ldquo;
+                                                        {item.handover_notes}
+                                                        &rdquo;
+                                                    </p>
+                                                )}
+                                            <div className="flex justify-end pt-1">
+                                                <PoolClaimButton
+                                                    item={item}
+                                                    tenant={tenant}
+                                                />
+                                            </div>
+                                        </article>
                                     );
                                 })}
                             </div>
-
-                            <form
-                                className="flex w-full items-center gap-1.5 sm:w-72"
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    navigateWith({
-                                        view: 'pool',
-                                        search: searchDraft,
-                                    });
-                                }}
-                            >
-                                <div className="relative flex-1">
-                                    <Search
-                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                        aria-hidden="true"
-                                    />
-                                    <Input
-                                        value={searchDraft}
-                                        onChange={(e) => setSearchDraft(e.target.value)}
-                                        placeholder="Cari WO, lokasi, keahlian..."
-                                        className="h-8 pl-8 text-xs"
-                                    />
-                                </div>
-                                {filters?.search && (
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        className="h-8 px-2"
-                                        onClick={() => {
-                                            setSearchDraft('');
-                                            navigateWith({ view: 'pool', search: '' });
-                                        }}
-                                        aria-label="Reset pencarian"
-                                    >
-                                        <X className="size-3.5" />
-                                    </Button>
-                                )}
-                                <Button
-                                    type="submit"
-                                    size="sm"
-                                    variant="outline"
-                                    className="h-8 text-xs"
-                                >
-                                    Cari
-                                </Button>
-                            </form>
-                        </section>
-
-                        {pool_work_orders.length === 0 ? (
-                            <div className="rounded-xl border border-dashed border-border bg-card p-10 text-center">
-                                <Radio
-                                    className="mx-auto size-8 text-ink-subtle"
-                                    aria-hidden="true"
-                                />
-                                <p className="mt-2 text-sm font-medium text-ink">
-                                    Papan Unit saat ini kosong.
-                                </p>
-                                <p className="mt-0.5 text-xs text-ink-muted">
-                                    Tidak ada Work Order terbuka atau estafet shift yang menunggu diambil di unit Anda.
-                                </p>
-                            </div>
-                        ) : (
-                            <div className="space-y-3">
-                                {pool_work_orders.map((item) => (
-                                    <PoolWorkOrderCard
-                                        key={item.id}
-                                        item={item}
-                                        tenant={tenant}
-                                    />
-                                ))}
-                            </div>
-                        )}
-                    </>
-                )}
+                        </>
+                    )}
+                </section>
             </div>
 
             {shiftDialog && (
@@ -1331,8 +1951,9 @@ export default function MyAssignments({
                             Lanjutkan Pengerjaan {resumeTarget?.nomor_wo}
                         </DialogTitle>
                         <DialogDescription>
-                            Kendala akan ditandai teratasi, jam SLA aktif kembali, dan deadline
-                            otomatis menyesuaikan lama hari kerja selama WO tertunda.
+                            Kendala akan ditandai teratasi, jam SLA aktif
+                            kembali, dan deadline otomatis menyesuaikan lama
+                            hari kerja selama WO tertunda.
                         </DialogDescription>
                     </DialogHeader>
                     <form
@@ -1356,7 +1977,10 @@ export default function MyAssignments({
                         }}
                     >
                         <div className="space-y-1.5">
-                            <Label htmlFor="my-resume-notes" className="text-xs">
+                            <Label
+                                htmlFor="my-resume-notes"
+                                className="text-xs"
+                            >
                                 Catatan Penyelesaian Kendala (opsional)
                             </Label>
                             <Textarea
@@ -1365,7 +1989,10 @@ export default function MyAssignments({
                                 placeholder="Contoh: Barang sudah diterima dan siap dipasang."
                                 value={resumeForm.data.resolution_notes}
                                 onChange={(e) =>
-                                    resumeForm.setData('resolution_notes', e.target.value)
+                                    resumeForm.setData(
+                                        'resolution_notes',
+                                        e.target.value,
+                                    )
                                 }
                                 className="text-xs"
                             />
@@ -1378,7 +2005,10 @@ export default function MyAssignments({
                             >
                                 Batal
                             </Button>
-                            <Button type="submit" disabled={resumeForm.processing}>
+                            <Button
+                                type="submit"
+                                disabled={resumeForm.processing}
+                            >
                                 Konfirmasi &amp; Lanjutkan
                             </Button>
                         </DialogFooter>
