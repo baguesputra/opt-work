@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
+use LogicException;
 
 /**
  * Satu baris audit per aksi sensitif (fase 1: akun.link/unlink,
@@ -50,6 +52,52 @@ class AuditEvent extends Model
     use HasUuids;
 
     /**
+     * Regex key sensitif yang tidak pernah boleh tersimpan mentah di log audit.
+     */
+    private const SENSITIVE_KEY_PATTERN = '/password|token|secret|api[_-]?key|authorization|cookie|qr|credential|private[_-]?key/i';
+
+    protected static function booted(): void
+    {
+        static::updating(function (): void {
+            throw new LogicException('AuditEvent bersifat append-only dan tidak dapat diubah.');
+        });
+
+        static::deleting(function (): void {
+            throw new LogicException('AuditEvent bersifat append-only dan tidak dapat dihapus.');
+        });
+    }
+
+    /**
+     * Sensor rekursif untuk nilai dengan key sensitif sebelum ditulis ke DB.
+     *
+     * @param  array<string, mixed>|null  $payload
+     * @return array<string, mixed>|null
+     */
+    public static function sanitizePayload(?array $payload): ?array
+    {
+        if ($payload === null) {
+            return null;
+        }
+
+        $clean = [];
+        foreach ($payload as $key => $value) {
+            if (is_string($key) && preg_match(self::SENSITIVE_KEY_PATTERN, $key) === 1) {
+                $clean[$key] = '[REDACTED]';
+
+                continue;
+            }
+
+            if (is_array($value)) {
+                $clean[$key] = self::sanitizePayload($value);
+            } else {
+                $clean[$key] = $value;
+            }
+        }
+
+        return $clean;
+    }
+
+    /**
      * Tulis satu baris audit. Sengaja TIDAK membuka transaksi sendiri:
      * pemanggil wajib berada di dalam DB::transaction yang sama dengan
      * aksi yang diaudit, supaya aksi ikut ter-rollback bila catatan audit
@@ -83,12 +131,54 @@ class AuditEvent extends Model
             'subject_type' => $subject->getMorphClass(),
             'subject_id' => (string) $subject->getKey(),
             'action' => $action,
-            'before' => $before,
-            'after' => $after,
+            'before' => self::sanitizePayload($before),
+            'after' => self::sanitizePayload($after),
             'ip_address' => request()->ip(),
             'user_agent' => request()->userAgent(),
-            'context' => $context === [] ? null : $context,
+            'context' => $context === [] ? null : self::sanitizePayload($context),
         ]);
+    }
+
+    /**
+     * Pencatatan non-transaksional (fail-safe) untuk event sistem seperti
+     * login/logout/login gagal, penolakan SSO, dan ekspor laporan.
+     *
+     * @param  array<string, mixed>|null  $before
+     * @param  array<string, mixed>|null  $after
+     * @param  array<string, mixed>  $context
+     */
+    public static function recordSystem(
+        string $subjectType,
+        string $subjectId,
+        ?User $actor,
+        string $action,
+        ?array $before = null,
+        ?array $after = null,
+        array $context = [],
+        ?string $tenantId = null,
+        ?string $actorEmail = null,
+    ): ?self {
+        try {
+            return static::create([
+                'tenant_id' => $tenantId ?? Tenant::current()?->id ?? $actor?->tenant_id,
+                'actor_user_id' => $actor?->getKey(),
+                'actor_email' => $actorEmail ?? $actor?->email,
+                'subject_type' => $subjectType,
+                'subject_id' => $subjectId,
+                'action' => $action,
+                'before' => self::sanitizePayload($before),
+                'after' => self::sanitizePayload($after),
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->userAgent(),
+                'context' => $context === [] ? null : self::sanitizePayload($context),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning("AuditEvent::recordSystem({$action}) gagal ditulis.", [
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
     }
 
     /**
