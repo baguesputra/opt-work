@@ -13,6 +13,7 @@ use App\Notifications\DailyWorkRejected;
 use App\Services\DailyWorkService;
 use App\Services\WorkOrderRequestService;
 use App\Services\WorkOrderService;
+use App\Support\CsvExport;
 use App\WorkOrderCategory;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -27,6 +28,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * FR-5.x Daily Work v2:
@@ -1223,6 +1225,105 @@ class DailyWorkController extends Controller
                 'verification_scope' => $verificationScope,
             ],
         ]);
+    }
+
+    /**
+     * Ekspor CSV rekap kepatuhan harian tim (UTF-8 BOM) sesuai filter aktif.
+     */
+    public function teamExport(Request $request): StreamedResponse
+    {
+        Gate::authorize('daily-work.read');
+
+        $validated = $request->validate([
+            'date' => ['nullable', 'date_format:Y-m-d'],
+            'department_id' => ['nullable', 'uuid'],
+            'division_id' => ['nullable', 'uuid'],
+            'search' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $tz = config('app.timezone', 'Asia/Makassar');
+        $date = isset($validated['date'])
+            ? CarbonImmutable::parse($validated['date'], $tz)->startOfDay()
+            : CarbonImmutable::today($tz);
+
+        $user = $request->user();
+        $managedBaseQuery = $this->dailyWorkService->managedEmployeeQuery($user);
+
+        $searchLower = mb_strtolower(trim((string) ($validated['search'] ?? '')));
+        $filteredEmployees = $managedBaseQuery
+            ->with(['department', 'division'])
+            ->orderBy('nama_employee')
+            ->get(['id', 'nama_employee', 'department_id', 'division_id'])
+            ->filter(function (Employee $emp) use ($validated, $searchLower): bool {
+                if (filled($validated['department_id'] ?? null) && $emp->department_id !== $validated['department_id']) {
+                    return false;
+                }
+                if (filled($validated['division_id'] ?? null) && $emp->division_id !== $validated['division_id']) {
+                    return false;
+                }
+                if ($searchLower !== '' && ! str_contains(mb_strtolower($emp->nama_employee), $searchLower)) {
+                    return false;
+                }
+
+                return true;
+            })
+            ->values();
+
+        $filteredIds = $filteredEmployees->pluck('id');
+        $this->dailyWorkService->materializeForEmployees($filteredIds, $date);
+
+        $rowsByEmployee = $filteredIds->isEmpty()
+            ? collect()
+            : DailyWork::query()
+                ->whereIn('employee_id', $filteredIds)
+                ->whereBetween('work_date', [$date->startOfDay(), $date->endOfDay()])
+                ->get(['id', 'employee_id', 'status', 'source'])
+                ->groupBy('employee_id');
+
+        $headers = [
+            'Tanggal',
+            'Nama Karyawan',
+            'Departemen',
+            'Divisi',
+            'Total SOP',
+            'Selesai/Terverifikasi',
+            'Menunggu Verifikasi',
+            'Sedang Dikerjakan',
+            'Belum Dimulai',
+            'Perlu Revisi',
+            'Dikecualikan',
+            'Target Efektif',
+            'Kepatuhan (%)',
+            'Aktivitas Mandiri (Total)',
+            'Aktivitas Mandiri (Terverifikasi)',
+        ];
+
+        $dateString = $date->toDateString();
+        $rows = $filteredEmployees->map(function (Employee $emp) use ($rowsByEmployee, $dateString): array {
+            $summary = $this->summarizeRows($rowsByEmployee->get($emp->getKey(), collect()));
+
+            return [
+                $dateString,
+                $emp->nama_employee,
+                $emp->department?->nama_department,
+                $emp->division?->nama_division,
+                $summary['total'],
+                $summary['completed'],
+                $summary['submitted'],
+                $summary['in_progress'],
+                $summary['pending'],
+                $summary['rejected'],
+                $summary['excused'],
+                $summary['effective_total'],
+                $summary['completion_rate'],
+                $summary['self_log_total'],
+                $summary['self_log_verified'],
+            ];
+        });
+
+        $tenantCode = tenant()?->code ?? 'semua';
+
+        return CsvExport::stream("daily-work-tim-{$tenantCode}-{$dateString}.csv", $headers, $rows);
     }
 
     public function verificationIndex(Request $request): RedirectResponse

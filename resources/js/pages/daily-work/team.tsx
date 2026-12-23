@@ -11,6 +11,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Clock,
+    Download,
     ListChecks,
     MapPin,
     Plus,
@@ -972,28 +973,55 @@ function OverviewView(props: OverviewProps) {
                             </div>
 
                             {tab === 'summary' ? (
-                                <Select
-                                    value={summarySort}
-                                    onValueChange={(val) =>
-                                        setSummarySort(
-                                            val as 'priority' | 'lowest_progress' | 'name_asc',
-                                        )
-                                    }
-                                >
-                                    <SelectTrigger
-                                        aria-label="Urutkan daftar karyawan"
-                                        className="h-8 bg-card text-xs sm:w-44"
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                    <Select
+                                        value={summarySort}
+                                        onValueChange={(val) =>
+                                            setSummarySort(
+                                                val as 'priority' | 'lowest_progress' | 'name_asc',
+                                            )
+                                        }
                                     >
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="priority">Urut: Prioritas</SelectItem>
-                                        <SelectItem value="lowest_progress">
-                                            Urut: Progres Terendah
-                                        </SelectItem>
-                                        <SelectItem value="name_asc">Urut: Nama A–Z</SelectItem>
-                                    </SelectContent>
-                                </Select>
+                                        <SelectTrigger
+                                            aria-label="Urutkan daftar karyawan"
+                                            className="h-8 bg-card text-xs sm:w-44"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="priority">Urut: Prioritas</SelectItem>
+                                            <SelectItem value="lowest_progress">
+                                                Urut: Progres Terendah
+                                            </SelectItem>
+                                            <SelectItem value="name_asc">Urut: Nama A–Z</SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                    <Button
+                                        asChild
+                                        variant="outline"
+                                        size="sm"
+                                        className="h-8 bg-card px-2.5 text-xs"
+                                    >
+                                        <a
+                                            href={`/${tenant}/daily-work/team/export?${new URLSearchParams({
+                                                date,
+                                                ...(departmentId !== 'all'
+                                                    ? { department_id: departmentId }
+                                                    : {}),
+                                                ...(divisionId !== 'all'
+                                                    ? { division_id: divisionId }
+                                                    : {}),
+                                                ...(searchTerm.trim()
+                                                    ? { search: searchTerm.trim() }
+                                                    : {}),
+                                            }).toString()}`}
+                                            download
+                                        >
+                                            <Download aria-hidden="true" className="size-3.5" />
+                                            Export CSV
+                                        </a>
+                                    </Button>
+                                </div>
                             ) : (
                                 can_verify &&
                                 verificationQueue.length > 0 && (

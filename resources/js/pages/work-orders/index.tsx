@@ -7,6 +7,7 @@ import {
     ChevronRight,
     ClipboardList,
     Database,
+    Download,
     FilterX,
     Hourglass,
     Inbox,
@@ -95,6 +96,8 @@ type WorkOrder = {
     is_unclaimed_pool?: boolean;
     target_position_name?: string | null;
     pic_leader_name?: string | null;
+    has_banned_assignee?: boolean;
+    banned_assignees_count?: number;
     active_hold?: {
         id: string;
         category: string;
@@ -340,6 +343,11 @@ function WorkOrderMobileCard({
                 <CategoryBadge category={workOrder.category} />
                 <IncidentTypeBadge type={workOrder.incident_type} />
                 <StatusBadge status={workOrder.status} compact />
+                {workOrder.has_banned_assignee && (
+                    <span className="inline-flex items-center rounded-sm border border-danger/30 bg-danger-subtle px-1.5 py-0.5 text-[10px] font-semibold text-danger">
+                        Pelaksana Nonaktif
+                    </span>
+                )}
                 {workOrder.is_unclaimed_pool && (
                     <span className="inline-flex items-center rounded-sm border border-brand/25 bg-brand-soft px-1.5 py-0.5 text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
                         Open Pool
@@ -551,6 +559,29 @@ export default function WorkOrders({
             { preserveState: true, preserveScroll: true, replace: true },
         );
     };
+
+    const exportParams = new URLSearchParams();
+    if (tab !== 'all') exportParams.set('tab', tab);
+    if (filters.direction && filters.direction !== 'all') {
+        exportParams.set('direction', filters.direction);
+    }
+    if (filters.search) exportParams.set('search', filters.search);
+    if (filters.department_id) {
+        exportParams.set('department_id', filters.department_id);
+    }
+    if (filters.status) exportParams.set('status', filters.status);
+    if (filters.category) exportParams.set('category', filters.category);
+    if (filters.incident_type) {
+        exportParams.set('incident_type', filters.incident_type);
+    }
+    if (filters.from) exportParams.set('from', filters.from);
+    if (filters.to) exportParams.set('to', filters.to);
+    if (filters.post_mortem) {
+        exportParams.set('post_mortem', filters.post_mortem);
+    }
+    if (filters.handover) exportParams.set('handover', filters.handover);
+    const exportQuery = exportParams.toString();
+    const exportUrl = `/${tenant}/work-orders/export${exportQuery ? `?${exportQuery}` : ''}`;
 
     const goToPage = (page: number) => {
         navigateWithQuery({ page: String(page) });
@@ -1071,6 +1102,18 @@ export default function WorkOrders({
                                     Reset
                                 </Button>
                             )}
+
+                            <Button
+                                asChild
+                                variant="outline"
+                                size="sm"
+                                className="h-8 bg-card px-2.5 text-xs"
+                            >
+                                <a href={exportUrl} download>
+                                    <Download aria-hidden className="size-3.5" />
+                                    Export CSV
+                                </a>
+                            </Button>
                         </div>
                     </RegisterToolbar>
 
@@ -1401,6 +1444,14 @@ export default function WorkOrders({
                                                                 status={wo.status}
                                                                 compact
                                                             />
+                                                            {wo.has_banned_assignee && (
+                                                                <span
+                                                                    title={`${wo.banned_assignees_count ?? 1} pelaksana sudah nonaktif/diblokir di OptiGate`}
+                                                                    className="rounded border border-danger/30 bg-danger-subtle px-1.5 py-0.5 text-[10px] font-semibold text-danger"
+                                                                >
+                                                                    Pelaksana Nonaktif
+                                                                </span>
+                                                            )}
                                                             {wo.is_unclaimed_pool && (
                                                                 <span
                                                                     title={

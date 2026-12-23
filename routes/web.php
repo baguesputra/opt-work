@@ -138,6 +138,9 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
     Route::get('dashboard', [TenantDashboardController::class, 'index'])->name('dashboard');
     Route::get('quick-search', [QuickSearchController::class, 'index'])->name('quick-search');
 
+    Route::get('work-orders/export', [WorkOrderController::class, 'export'])
+        ->name('work-orders.export');
+
     Route::get('work-orders/approvals', [WorkOrderController::class, 'approvals'])
         ->name('work-orders.approvals');
 
@@ -265,6 +268,8 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('daily-work.adhoc.store');
     Route::get('daily-work/team', [DailyWorkController::class, 'teamIndex'])
         ->name('daily-work.team');
+    Route::get('daily-work/team/export', [DailyWorkController::class, 'teamExport'])
+        ->name('daily-work.team.export');
     Route::post('daily-work/team/excuse-day', [DailyWorkController::class, 'excuseDay'])
         ->name('daily-work.team.excuse-day');
     Route::get('daily-work/verification', [DailyWorkController::class, 'verificationIndex'])
