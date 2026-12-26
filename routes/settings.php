@@ -3,6 +3,7 @@
 use App\Http\Controllers\Settings\AuditLogController;
 use App\Http\Controllers\Settings\EscalationController;
 use App\Http\Controllers\Settings\GateSyncController;
+use App\Http\Controllers\Settings\LocationController;
 use App\Http\Controllers\Settings\PermissionController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
@@ -33,6 +34,10 @@ Route::middleware(['auth'])->group(function () {
 
         if ($user?->can('work-type.read')) {
             return to_route('work-types.index');
+        }
+
+        if ($user?->can('location.read')) {
+            return to_route('locations.index');
         }
 
         if ($user?->can('escalation.read')) {
@@ -100,6 +105,15 @@ Route::middleware(['auth'])->prefix('settings/work-types')->name('work-types.')-
     Route::post('/', [WorkTypeController::class, 'store'])->name('store');
     Route::patch('{workType}', [WorkTypeController::class, 'update'])->name('update');
     Route::delete('{workType}', [WorkTypeController::class, 'destroy'])->name('destroy');
+});
+
+// Master Penempatan / Lokasi fisik hierarkis per cabang (terkontrol location.*).
+Route::middleware(['auth'])->prefix('settings/locations')->name('locations.')->group(function (): void {
+    Route::get('/', [LocationController::class, 'index'])->name('index');
+    Route::post('/', [LocationController::class, 'store'])->name('store');
+    Route::post('/seed-defaults', [LocationController::class, 'seedDefaults'])->name('seed-defaults');
+    Route::patch('{location}', [LocationController::class, 'update'])->name('update');
+    Route::delete('{location}', [LocationController::class, 'destroy'])->name('destroy');
 });
 
 // Pengaturan Eskalasi Keterlambatan SLA per cabang (terkontrol escalation.*).

@@ -133,6 +133,7 @@ type Filters = {
     search?: string;
     direction?: 'all' | 'internal' | 'outgoing' | 'incoming' | null;
     department_id?: string | null;
+    location_id?: string | null;
     status?: string | null;
     category?: string | null;
     incident_type?: string | null;
@@ -143,6 +144,7 @@ type Filters = {
 };
 
 type DepartmentOption = { id: string; nama_department: string | null };
+type LocationFilterOption = { id: string; name: string; full_path: string; type: string; parent_id: string | null };
 
 type WorkOrderTab = 'all' | 'mine' | 'unit' | 'on_hold' | 'archive';
 
@@ -151,6 +153,7 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
     tab?: WorkOrderTab;
     filters?: Filters;
     departments?: DepartmentOption[];
+    locations?: LocationFilterOption[];
     tabCounts?: {
         all: number;
         mine?: number;
@@ -432,6 +435,7 @@ export default function WorkOrders({
     tab = 'all',
     filters = {},
     departments = [],
+    locations = [],
     tabCounts,
     allStats,
     archiveStats,
@@ -459,6 +463,7 @@ export default function WorkOrders({
                     ? filters.direction
                     : undefined,
             department_id: filters.department_id || undefined,
+            location_id: filters.location_id || undefined,
             status: isArchiveTab ? undefined : filters.status || undefined,
             category: isArchiveTab ? undefined : filters.category || undefined,
             incident_type: isArchiveTab
@@ -542,6 +547,7 @@ export default function WorkOrders({
     const hasActiveFilters = Boolean(
         (search && search.trim() !== '') ||
             filters.department_id ||
+            filters.location_id ||
             filters.status ||
             filters.category ||
             filters.incident_type ||
@@ -568,6 +574,9 @@ export default function WorkOrders({
     if (filters.search) exportParams.set('search', filters.search);
     if (filters.department_id) {
         exportParams.set('department_id', filters.department_id);
+    }
+    if (filters.location_id) {
+        exportParams.set('location_id', filters.location_id);
     }
     if (filters.status) exportParams.set('status', filters.status);
     if (filters.category) exportParams.set('category', filters.category);
@@ -914,6 +923,33 @@ export default function WorkOrders({
                                         {departments.map((dept) => (
                                             <SelectItem key={dept.id} value={dept.id}>
                                                 {dept.nama_department ?? '—'}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
+
+                            {locations.length > 0 && (
+                                <Select
+                                    value={filters.location_id ?? '__all__'}
+                                    onValueChange={(value) =>
+                                        navigateWithQuery({
+                                            location_id:
+                                                value === '__all__' ? null : value,
+                                            page: null,
+                                        })
+                                    }
+                                >
+                                    <SelectTrigger className="h-8 w-[144px] bg-card text-xs">
+                                        <SelectValue placeholder="Lokasi" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="__all__">
+                                            Semua lokasi
+                                        </SelectItem>
+                                        {locations.map((loc) => (
+                                            <SelectItem key={loc.id} value={loc.id}>
+                                                {loc.full_path}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>

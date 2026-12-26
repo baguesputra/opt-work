@@ -26,12 +26,23 @@ export type TargetDepartmentOption = {
     divisions: TargetDivisionOption[];
 };
 
+export type LocationOption = {
+    id: string;
+    parent_id: string | null;
+    code: string | null;
+    name: string;
+    type: string;
+    type_label?: string;
+    full_path: string;
+};
+
 export type TargetBranchOption = {
     id: string;
     code: string;
     name: string;
     departments: TargetDepartmentOption[];
     standalone_divisions: TargetDivisionOption[];
+    locations?: LocationOption[];
 };
 
 export type WorkTypeOption = {

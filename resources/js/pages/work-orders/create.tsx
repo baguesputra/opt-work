@@ -9,7 +9,6 @@ import {
     ClipboardPaste,
     GitPullRequestArrow,
     ImagePlus,
-    MapPin,
     Trash2,
     UploadCloud,
 } from 'lucide-react';
@@ -21,6 +20,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { WorkOrderCategoryChoice } from '@/components/work-order-category-choice';
 import { IncidentClassificationField } from '@/components/work-orders/incident-classification-field';
+import { LocationPicker } from '@/components/work-orders/location-picker';
 import type { IncidentType } from '@/components/incident-type-badge';
 import {
     PersonnelRequirementField,
@@ -97,6 +97,8 @@ export default function CreateWorkOrder({
         damage_type: string;
         description: string;
         location: string;
+        location_id: string;
+        location_detail: string;
         personnel_count: number | null;
         attachments: File[];
     }>({
@@ -113,6 +115,8 @@ export default function CreateWorkOrder({
         damage_type: '',
         description: '',
         location: '',
+        location_id: '',
+        location_detail: '',
         personnel_count: null,
         attachments: [],
     });
@@ -434,6 +438,9 @@ export default function CreateWorkOrder({
                                         form.setData((prev) => ({
                                             ...prev,
                                             ...next,
+                                            ...(next.target_tenant_id !== prev.target_tenant_id
+                                                ? { location_id: '', location_detail: '', location: '' }
+                                                : {}),
                                         }))
                                     }
                                     errors={{
@@ -484,45 +491,25 @@ export default function CreateWorkOrder({
                                 )}
                             </div>
 
-                            {/* Lokasi */}
-                            <div className="space-y-1.5">
-                                <Label
-                                    htmlFor="location"
-                                    className="text-xs font-medium text-ink"
-                                >
-                                    Lokasi Kejadian / Area{' '}
-                                    <span className="font-normal text-ink-subtle">
-                                        (opsional)
-                                    </span>
-                                </Label>
-                                <div className="relative">
-                                    <MapPin
-                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                        aria-hidden="true"
-                                    />
-                                    <Input
-                                        id="location"
-                                        placeholder="mis. Lt. 2, Ruang Rapat Utama / Unit Tenant A-12"
-                                        autoComplete="off"
-                                        value={form.data.location}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'location',
-                                                e.target.value,
-                                            )
-                                        }
-                                        className="h-9 pl-8 text-sm"
-                                        aria-invalid={Boolean(
-                                            form.errors.location,
-                                        )}
-                                    />
-                                </div>
-                                {form.errors.location && (
-                                    <p className="text-xs text-danger">
-                                        {form.errors.location}
-                                    </p>
-                                )}
-                            </div>
+                            {/* Lokasi (Master hierarkis bila tersedia, fallback teks bebas) */}
+                            <LocationPicker
+                                locations={selectedBranch?.locations ?? []}
+                                branchName={selectedBranch?.code?.toUpperCase()}
+                                locationId={form.data.location_id}
+                                locationDetail={form.data.location_detail}
+                                locationText={form.data.location}
+                                onChange={(next) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        ...next,
+                                    }))
+                                }
+                                errors={{
+                                    location_id: form.errors.location_id,
+                                    location_detail: form.errors.location_detail,
+                                    location: form.errors.location,
+                                }}
+                            />
 
                             {/* Keterangan */}
                             <div className="space-y-1.5">

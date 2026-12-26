@@ -26,6 +26,8 @@ class UpdateWorkOrderRequest extends FormRequest
             'title' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string', 'max:5000'],
             'location' => ['nullable', 'string', 'max:255'],
+            'location_id' => ['nullable', 'uuid'],
+            'location_detail' => ['nullable', 'string', 'max:160'],
             'category' => ['required', Rule::enum(WorkOrderCategory::class)],
             'incident_type' => ['nullable', Rule::enum(WorkOrderIncidentType::class)],
             'loss_impact_type' => ['nullable', 'string', Rule::in(WorkOrderIncidentType::lossImpactValues())],

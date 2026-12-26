@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { InertiaConfig } from '@inertiajs/core';
-import { AlarmClock, FileClock, MessageCircle, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
+import { AlarmClock, FileClock, MapPin, MessageCircle, RefreshCw, ShieldCheck, Wrench, type LucideIcon } from 'lucide-react';
 import type { PropsWithChildren } from 'react';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { cn, toUrl } from '@/lib/utils';
@@ -34,6 +34,7 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
     const canSeeWhatsApp = Boolean(auth?.can?.['whatsapp.read']);
     const canSeeGate = Boolean(auth?.can?.['gate.read']);
     const canSeeWorkTypes = Boolean(auth?.can?.['work-type.read']);
+    const canSeeLocations = Boolean(auth?.can?.['location.read']);
     const canSeeEscalation = Boolean(auth?.can?.['escalation.read']);
     const canSeeAudit = Boolean(auth?.can?.['audit.read']);
 
@@ -51,6 +52,18 @@ export default function SettingsLayout({ children }: PropsWithChildren) {
                               icon: Wrench,
                               isActive:
                                   isCurrentOrParentUrl('/settings/work-types'),
+                          } satisfies SettingsNavEntry,
+                      ]
+                    : []),
+                ...(canSeeLocations
+                    ? [
+                          {
+                              title: 'Master Lokasi',
+                              description: 'Gedung, lantai, parkir & titik area',
+                              href: '/settings/locations',
+                              icon: MapPin,
+                              isActive:
+                                  isCurrentOrParentUrl('/settings/locations'),
                           } satisfies SettingsNavEntry,
                       ]
                     : []),

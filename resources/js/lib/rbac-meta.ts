@@ -9,6 +9,7 @@ import {
     KeyRound,
     LayoutGrid,
     Link2,
+    MapPin,
     MessageSquareCode,
     Network,
     ShieldCheck,
@@ -228,6 +229,13 @@ export const GROUP_META: Record<string, GroupMeta> = {
         description: 'Katalog global jenis pekerjaan Work Order pada Pengaturan Sistem',
         macro: 'organisasi',
         icon: Wrench,
+        order: 10,
+    },
+    location: {
+        label: 'Master Penempatan / Lokasi',
+        description: 'Hierarki gedung, lantai, zona parkir, dan area fisik per cabang',
+        macro: 'organisasi',
+        icon: MapPin,
         order: 10,
     },
     escalation: {
@@ -464,6 +472,27 @@ export const PERMISSION_META: Record<string, PermissionMeta> = {
     'work-type.delete': {
         label: 'Hapus Jenis Pekerjaan',
         description: 'Menghapus jenis pekerjaan yang belum digunakan pada Work Order.',
+        verb: 'Hapus',
+    },
+
+    'location.read': {
+        label: 'Lihat Master Lokasi',
+        description: 'Mengakses hierarki penempatan dan area fisik cabang.',
+        verb: 'Lihat',
+    },
+    'location.create': {
+        label: 'Tambah Master Lokasi',
+        description: 'Menambahkan gedung, lantai, zona parkir, atau titik lokasi baru.',
+        verb: 'Buat',
+    },
+    'location.update': {
+        label: 'Ubah Master Lokasi',
+        description: 'Mengubah nama, induk hierarki, urutan, atau status aktif lokasi.',
+        verb: 'Ubah',
+    },
+    'location.delete': {
+        label: 'Hapus Master Lokasi',
+        description: 'Menghapus lokasi yang tidak memiliki sub-lokasi dan belum dipakai WO.',
         verb: 'Hapus',
     },
 

@@ -1,5 +1,5 @@
 import { Head, Link, useForm } from '@inertiajs/react';
-import { AlertCircle, ArrowLeft, MapPin } from 'lucide-react';
+import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import WorkOrderController from '@/actions/App/Http/Controllers/WorkOrderController';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { WorkOrderCategoryChoice } from '@/components/work-order-category-choice';
 import { IncidentClassificationField } from '@/components/work-orders/incident-classification-field';
+import { LocationPicker } from '@/components/work-orders/location-picker';
 import type { IncidentType } from '@/components/incident-type-badge';
 import {
     PersonnelRequirementField,
@@ -30,6 +31,8 @@ type WorkOrder = {
     title: string;
     description: string;
     location?: string | null;
+    location_id?: string | null;
+    location_detail?: string | null;
     category: 'normal' | 'accident' | 'owner';
     incident_type?: IncidentType;
     loss_impact_type?: string | null;
@@ -86,6 +89,8 @@ export default function EditWorkOrder({
         work_type_id: string;
         damage_type: string;
         location: string;
+        location_id: string;
+        location_detail: string;
         description: string;
         personnel_count: number | null;
     }>({
@@ -105,9 +110,18 @@ export default function EditWorkOrder({
         work_type_id: workOrder.work_type_id ?? '',
         damage_type: workOrder.damage_type ?? '',
         location: workOrder.location ?? '',
+        location_id: workOrder.location_id ?? '',
+        location_detail: workOrder.location_detail ?? '',
         description: workOrder.description,
         personnel_count: workOrder.personnel_count ?? null,
     });
+
+    const selectedBranch = useMemo(
+        () =>
+            targetBranches.find((b) => b.id === form.data.target_tenant_id) ??
+            null,
+        [targetBranches, form.data.target_tenant_id],
+    );
 
     const activeTenantId = useMemo(
         () =>
@@ -239,6 +253,9 @@ export default function EditWorkOrder({
                                         form.setData((prev) => ({
                                             ...prev,
                                             ...next,
+                                            ...(next.target_tenant_id !== prev.target_tenant_id
+                                                ? { location_id: '', location_detail: '', location: '' }
+                                                : {}),
                                         }))
                                     }
                                     errors={{
@@ -280,44 +297,24 @@ export default function EditWorkOrder({
                                 )}
                             </div>
 
-                            <div className="space-y-1.5">
-                                <Label
-                                    htmlFor="location"
-                                    className="text-xs font-medium text-ink"
-                                >
-                                    Lokasi Kejadian / Area{' '}
-                                    <span className="font-normal text-ink-subtle">
-                                        (opsional)
-                                    </span>
-                                </Label>
-                                <div className="relative">
-                                    <MapPin
-                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
-                                        aria-hidden="true"
-                                    />
-                                    <Input
-                                        id="location"
-                                        placeholder="mis. Lt. 2, Ruang 204"
-                                        autoComplete="off"
-                                        value={form.data.location}
-                                        onChange={(e) =>
-                                            form.setData(
-                                                'location',
-                                                e.target.value,
-                                            )
-                                        }
-                                        className="h-9 pl-8 text-sm"
-                                        aria-invalid={Boolean(
-                                            form.errors.location,
-                                        )}
-                                    />
-                                </div>
-                                {form.errors.location && (
-                                    <p className="text-xs text-danger">
-                                        {form.errors.location}
-                                    </p>
-                                )}
-                            </div>
+                            <LocationPicker
+                                locations={selectedBranch?.locations ?? []}
+                                branchName={selectedBranch?.code?.toUpperCase()}
+                                locationId={form.data.location_id}
+                                locationDetail={form.data.location_detail}
+                                locationText={form.data.location}
+                                onChange={(next) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        ...next,
+                                    }))
+                                }
+                                errors={{
+                                    location_id: form.errors.location_id,
+                                    location_detail: form.errors.location_detail,
+                                    location: form.errors.location,
+                                }}
+                            />
 
                             <div className="space-y-1.5">
                                 <Label

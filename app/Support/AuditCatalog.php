@@ -77,9 +77,15 @@ final class AuditCatalog
         'gate.schedule.update' => ['label' => 'Ubah Jadwal Sync OptiGate', 'category' => 'settings', 'severity' => 'warning'],
         'gate.sync.trigger' => ['label' => 'Picu Sinkronisasi OptiGate', 'category' => 'settings', 'severity' => 'info'],
         'department.dispatch_mode.update' => ['label' => 'Ubah Mode Dispatch Unit', 'category' => 'settings', 'severity' => 'warning'],
+        'location.create' => ['label' => 'Tambah Master Lokasi', 'category' => 'settings', 'severity' => 'info'],
+        'location.update' => ['label' => 'Ubah Master Lokasi', 'category' => 'settings', 'severity' => 'info'],
+        'location.delete' => ['label' => 'Hapus Master Lokasi', 'category' => 'settings', 'severity' => 'warning'],
+        'location.seed_defaults' => ['label' => 'Muat Template Lokasi Mall', 'category' => 'settings', 'severity' => 'info'],
 
         // Data Destruktif & Ekspor
         'work_order.delete' => ['label' => 'Hapus Work Order', 'category' => 'data', 'severity' => 'critical'],
+        'work_order.hold.approve' => ['label' => 'Setujui Kendala WO (On-Hold)', 'category' => 'data', 'severity' => 'warning'],
+        'work_order.hold.reject' => ['label' => 'Tolak Kendala WO', 'category' => 'data', 'severity' => 'warning'],
         'report.export.work_orders' => ['label' => 'Ekspor CSV Work Order', 'category' => 'data', 'severity' => 'warning'],
         'report.export.daily_work' => ['label' => 'Ekspor CSV Daily Work', 'category' => 'data', 'severity' => 'warning'],
         'report.export.audit_logs' => ['label' => 'Ekspor CSV Log Audit', 'category' => 'data', 'severity' => 'warning'],
