@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -127,7 +128,9 @@ class LocationController extends Controller
         $validated = $request->validate([
             'parent_id' => ['nullable', 'uuid'],
             'code' => ['nullable', 'string', 'max:40'],
-            'name' => ['required', 'string', 'max:120'],
+            'name' => ['required_unless:batch_mode,true', 'nullable', 'string', 'max:120'],
+            'batch_mode' => ['nullable', 'boolean'],
+            'batch_names' => ['required_if:batch_mode,true', 'nullable', 'string', 'max:2000'],
             'type' => ['required', Rule::in(array_keys(Location::TYPES))],
             'description' => ['nullable', 'string', 'max:255'],
             'sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
@@ -144,6 +147,71 @@ class LocationController extends Controller
             }
         }
 
+        if ($request->boolean('batch_mode')) {
+            $parts = preg_split('/[\r\n,]+/', (string) ($validated['batch_names'] ?? '')) ?: [];
+            $names = array_values(array_filter(array_map('trim', $parts), fn (string $n): bool => $n !== ''));
+
+            if ($names === []) {
+                throw ValidationException::withMessages([
+                    'batch_names' => 'Masukkan minimal satu nama lokasi.',
+                ]);
+            }
+
+            if (count($names) > 30) {
+                throw ValidationException::withMessages([
+                    'batch_names' => 'Maksimal 30 lokasi sekaligus dalam satu proses tambah cepat.',
+                ]);
+            }
+
+            foreach ($names as $itemName) {
+                if (mb_strlen($itemName) > 120) {
+                    throw ValidationException::withMessages([
+                        'batch_names' => 'Setiap nama lokasi maksimal 120 karakter ("'.mb_substr($itemName, 0, 30).'…").',
+                    ]);
+                }
+            }
+
+            $createdCount = DB::transaction(function () use ($request, $tenant, $validated, $names): int {
+                $nextSort = (int) Location::withoutGlobalScope('tenant')
+                    ->where('tenant_id', $tenant->getKey())
+                    ->where('parent_id', $validated['parent_id'] ?? null)
+                    ->max('sort_order');
+
+                $baseSort = isset($validated['sort_order']) ? (int) $validated['sort_order'] : ($nextSort + 10);
+
+                foreach ($names as $idx => $itemName) {
+                    $location = Location::withoutGlobalScope('tenant')->create([
+                        'tenant_id' => $tenant->getKey(),
+                        'parent_id' => $validated['parent_id'] ?? null,
+                        'code' => null,
+                        'name' => $itemName,
+                        'type' => $validated['type'],
+                        'description' => filled($validated['description'] ?? null) ? trim((string) $validated['description']) : null,
+                        'sort_order' => $baseSort + ($idx * 10),
+                        'is_active' => (bool) ($validated['is_active'] ?? true),
+                    ]);
+
+                    AuditEvent::record(
+                        $location,
+                        $request->user(),
+                        'location.create',
+                        null,
+                        [
+                            'name' => $location->name,
+                            'type' => $location->type,
+                            'parent_id' => $location->parent_id,
+                            'is_active' => (bool) $location->is_active,
+                            'batch' => true,
+                        ],
+                    );
+                }
+
+                return count($names);
+            });
+
+            return back()->with('success', "Berhasil menambahkan {$createdCount} lokasi sekaligus.");
+        }
+
         $location = DB::transaction(function () use ($request, $tenant, $validated): Location {
             $maxSort = (int) Location::withoutGlobalScope('tenant')
                 ->where('tenant_id', $tenant->getKey())
@@ -154,7 +222,7 @@ class LocationController extends Controller
                 'tenant_id' => $tenant->getKey(),
                 'parent_id' => $validated['parent_id'] ?? null,
                 'code' => filled($validated['code'] ?? null) ? trim((string) $validated['code']) : null,
-                'name' => trim($validated['name']),
+                'name' => trim((string) $validated['name']),
                 'type' => $validated['type'],
                 'description' => filled($validated['description'] ?? null) ? trim((string) $validated['description']) : null,
                 'sort_order' => (int) ($validated['sort_order'] ?? ($maxSort + 10)),

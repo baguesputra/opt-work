@@ -1,18 +1,27 @@
 import type { InertiaConfig } from '@inertiajs/core';
 import { Head, router, useForm } from '@inertiajs/react';
 import {
-    AlertCircle,
     Building2,
-    CheckCircle2,
+    ChevronDown,
+    ChevronRight,
+    ChevronsDownUp,
+    ChevronsUpDown,
     CornerDownRight,
     MapPin,
     Pencil,
     Plus,
+    Search,
     Sparkles,
     Trash2,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '@/components/confirm-dialog';
+import { EmptyState } from '@/components/enterprise/empty-state';
+import {
+    RegisterCard,
+    RegisterToolbar,
+} from '@/components/enterprise/register-card';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -41,7 +50,6 @@ import {
     TableRow,
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import SettingsLayout from '@/layouts/settings/layout';
 import { cn } from '@/lib/utils';
 
 type LocationRow = {
@@ -87,28 +95,54 @@ type PageProps = InertiaConfig['sharedPageProps'] & {
 };
 
 const TYPE_BADGE_CLASSES: Record<string, string> = {
-    building: 'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-950/50 dark:text-indigo-200',
+    building:
+        'border-indigo-200 bg-indigo-50 text-indigo-800 dark:border-indigo-500/30 dark:bg-indigo-950/50 dark:text-indigo-200',
     zone: 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-500/30 dark:bg-sky-950/50 dark:text-sky-200',
     floor: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-500/30 dark:bg-emerald-950/50 dark:text-emerald-200',
     area: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-500/30 dark:bg-amber-950/50 dark:text-amber-200',
     room: 'border-slate-200 bg-slate-100 text-slate-700 dark:border-slate-600/40 dark:bg-slate-900 dark:text-slate-300',
 };
 
+function parseBatchNames(raw: string): string[] {
+    return raw
+        .split(/[\r\n,]+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+}
+
+/**
+ * Halaman Master Lokasi & Penempatan per cabang.
+ * Catatan: layout `[AppLayout, SettingsLayout]` otomatis dibungkus oleh `resources/js/app.tsx`.
+ */
 export default function LocationsSettingsPage(props: PageProps) {
-    const canCreate = Boolean(props.auth?.can?.['location.create']) || Boolean(props.auth?.isSuperAdmin);
-    const canUpdate = Boolean(props.auth?.can?.['location.update']) || Boolean(props.auth?.isSuperAdmin);
-    const canDelete = Boolean(props.auth?.can?.['location.delete']) || Boolean(props.auth?.isSuperAdmin);
+    const canCreate =
+        Boolean(props.auth?.can?.['location.create']) ||
+        Boolean(props.auth?.isSuperAdmin);
+    const canUpdate =
+        Boolean(props.auth?.can?.['location.update']) ||
+        Boolean(props.auth?.isSuperAdmin);
+    const canDelete =
+        Boolean(props.auth?.can?.['location.delete']) ||
+        Boolean(props.auth?.isSuperAdmin);
+
+    const [search, setSearch] = useState('');
+    const [typeFilter, setTypeFilter] = useState('__all__');
+    const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+    const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editing, setEditing] = useState<LocationRow | null>(null);
     const [deleting, setDeleting] = useState<LocationRow | null>(null);
     const [seeding, setSeeding] = useState(false);
+    const [togglingId, setTogglingId] = useState<string | null>(null);
 
     const form = useForm<{
         tenant_id: string;
         parent_id: string;
         code: string;
         name: string;
+        batch_mode: boolean;
+        batch_names: string;
         type: string;
         description: string;
         sort_order: string;
@@ -118,11 +152,142 @@ export default function LocationsSettingsPage(props: PageProps) {
         parent_id: '',
         code: '',
         name: '',
+        batch_mode: false,
+        batch_names: '',
         type: 'floor',
         description: '',
         sort_order: '',
         is_active: true,
     });
+
+    const hasActiveFilter =
+        search.trim() !== '' ||
+        typeFilter !== '__all__' ||
+        statusFilter !== 'all';
+
+    const byId = useMemo(() => {
+        const map = new Map<string, LocationRow>();
+        for (const loc of props.locations) {
+            map.set(loc.id, loc);
+        }
+        return map;
+    }, [props.locations]);
+
+    const collapsibleIds = useMemo(
+        () =>
+            props.locations
+                .filter((loc) => loc.children_count > 0)
+                .map((loc) => loc.id),
+        [props.locations],
+    );
+
+    const allCollapsed =
+        collapsibleIds.length > 0 &&
+        collapsibleIds.every((id) => collapsedIds.has(id));
+
+    const toggleCollapse = (id: string) => {
+        setCollapsedIds((prev) => {
+            const next = new Set(prev);
+            if (next.has(id)) {
+                next.delete(id);
+            } else {
+                next.add(id);
+            }
+            return next;
+        });
+    };
+
+    const toggleCollapseAll = () => {
+        if (allCollapsed) {
+            setCollapsedIds(new Set());
+        } else {
+            setCollapsedIds(new Set(collapsibleIds));
+        }
+    };
+
+    const visibleRows = useMemo(() => {
+        if (hasActiveFilter) {
+            const needle = search.trim().toLowerCase();
+            const matchedIds = new Set<string>();
+
+            for (const loc of props.locations) {
+                const matchSearch =
+                    needle === '' ||
+                    loc.name.toLowerCase().includes(needle) ||
+                    loc.full_path.toLowerCase().includes(needle) ||
+                    (loc.code ?? '').toLowerCase().includes(needle) ||
+                    (loc.description ?? '').toLowerCase().includes(needle);
+                const matchType =
+                    typeFilter === '__all__' || loc.type === typeFilter;
+                const matchStatus =
+                    statusFilter === 'all' ||
+                    (statusFilter === 'active' ? loc.is_active : !loc.is_active);
+
+                if (matchSearch && matchType && matchStatus) {
+                    matchedIds.add(loc.id);
+                    // Sertakan seluruh leluhur agar konteks hierarki tetap utuh
+                    let parentId = loc.parent_id;
+                    const seen = new Set<string>([loc.id]);
+                    while (parentId && !seen.has(parentId)) {
+                        seen.add(parentId);
+                        matchedIds.add(parentId);
+                        parentId = byId.get(parentId)?.parent_id ?? null;
+                    }
+                }
+            }
+
+            return props.locations.filter((loc) => matchedIds.has(loc.id));
+        }
+
+        // Hormati status expand/collapse saat tidak ada filter aktif
+        return props.locations.filter((loc) => {
+            let parentId = loc.parent_id;
+            const seen = new Set<string>([loc.id]);
+            while (parentId && !seen.has(parentId)) {
+                if (collapsedIds.has(parentId)) {
+                    return false;
+                }
+                seen.add(parentId);
+                parentId = byId.get(parentId)?.parent_id ?? null;
+            }
+            return true;
+        });
+    }, [props.locations, byId, hasActiveFilter, search, typeFilter, statusFilter, collapsedIds]);
+
+    // Anti-turunan pada dropdown Lokasi Induk saat Edit
+    const editingBlockedIds = useMemo(() => {
+        if (!editing) return new Set<string>();
+        const blocked = new Set<string>([editing.id]);
+        const childrenByParent = new Map<string, string[]>();
+        for (const loc of props.locations) {
+            if (loc.parent_id) {
+                const list = childrenByParent.get(loc.parent_id) ?? [];
+                list.push(loc.id);
+                childrenByParent.set(loc.parent_id, list);
+            }
+        }
+        const queue = [editing.id];
+        while (queue.length > 0) {
+            const current = queue.shift()!;
+            for (const childId of childrenByParent.get(current) ?? []) {
+                if (!blocked.has(childId)) {
+                    blocked.add(childId);
+                    queue.push(childId);
+                }
+            }
+        }
+        return blocked;
+    }, [props.locations, editing]);
+
+    const parentOptions = useMemo(
+        () => props.locations.filter((loc) => !editingBlockedIds.has(loc.id)),
+        [props.locations, editingBlockedIds],
+    );
+
+    const parsedBatchNames = useMemo(
+        () => parseBatchNames(form.data.batch_names),
+        [form.data.batch_names],
+    );
 
     const openCreate = (parent?: LocationRow) => {
         setEditing(null);
@@ -132,7 +297,13 @@ export default function LocationsSettingsPage(props: PageProps) {
             parent_id: parent?.id ?? '',
             code: '',
             name: '',
-            type: parent ? (parent.type === 'building' ? 'floor' : 'area') : 'building',
+            batch_mode: false,
+            batch_names: '',
+            type: parent
+                ? parent.type === 'building'
+                    ? 'floor'
+                    : 'area'
+                : 'building',
             description: '',
             sort_order: '',
             is_active: true,
@@ -148,6 +319,8 @@ export default function LocationsSettingsPage(props: PageProps) {
             parent_id: row.parent_id ?? '',
             code: row.code ?? '',
             name: row.name,
+            batch_mode: false,
+            batch_names: '',
             type: row.type,
             description: row.description ?? '',
             sort_order: String(row.sort_order),
@@ -156,19 +329,16 @@ export default function LocationsSettingsPage(props: PageProps) {
         setDialogOpen(true);
     };
 
-    const parentOptions = useMemo(() => {
-        if (!editing) return props.locations;
-        return props.locations.filter((loc) => loc.id !== editing.id);
-    }, [props.locations, editing]);
-
     const handleSubmit = (event: React.FormEvent) => {
         event.preventDefault();
         form.transform((data) => ({
             ...data,
             parent_id: data.parent_id || null,
-            code: data.code.trim() || null,
+            code: data.batch_mode ? null : data.code.trim() || null,
+            name: data.batch_mode ? null : data.name.trim(),
             description: data.description.trim() || null,
-            sort_order: data.sort_order.trim() !== '' ? Number(data.sort_order) : undefined,
+            sort_order:
+                data.sort_order.trim() !== '' ? Number(data.sort_order) : undefined,
         }));
 
         if (editing) {
@@ -182,6 +352,27 @@ export default function LocationsSettingsPage(props: PageProps) {
                 onSuccess: () => setDialogOpen(false),
             });
         }
+    };
+
+    const handleToggleActive = (row: LocationRow) => {
+        if (!canUpdate || togglingId === row.id) return;
+        setTogglingId(row.id);
+        router.patch(
+            `/settings/locations/${row.id}`,
+            {
+                parent_id: row.parent_id,
+                code: row.code,
+                name: row.name,
+                type: row.type,
+                description: row.description,
+                sort_order: row.sort_order,
+                is_active: !row.is_active,
+            },
+            {
+                preserveScroll: true,
+                onFinish: () => setTogglingId(null),
+            },
+        );
     };
 
     const handleSeedDefaults = () => {
@@ -204,69 +395,24 @@ export default function LocationsSettingsPage(props: PageProps) {
         );
     };
 
+    const hasActions = canCreate || canUpdate || canDelete;
+
     return (
-        <SettingsLayout>
+        <>
             <Head title="Master Lokasi — Pengaturan" />
 
             <div className="space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                        <h2 className="text-base font-semibold text-ink">
-                            Master Lokasi &amp; Penempatan
-                        </h2>
-                        <p className="mt-0.5 text-xs text-ink-muted">
-                            Struktur hierarkis gedung, lantai, parkir, dan titik area untuk{' '}
-                            <strong className="text-ink">{props.selectedTenant.name}</strong>.
-                            Cabang tanpa master lokasi akan otomatis fallback ke input teks bebas.
-                        </p>
-                    </div>
+                {props.flash?.success && (
+                    <Alert className="border-success/30 bg-success-subtle text-success">
+                        <AlertDescription>{props.flash.success}</AlertDescription>
+                    </Alert>
+                )}
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        {props.operableTenants.length > 1 && (
-                            <Select
-                                value={props.selectedTenant.id}
-                                onValueChange={handleSwitchTenant}
-                            >
-                                <SelectTrigger className="h-8 w-[190px] bg-card text-xs">
-                                    <Building2 className="mr-1 size-3.5 text-ink-subtle" />
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {props.operableTenants.map((t) => (
-                                        <SelectItem key={t.id} value={t.id}>
-                                            {t.name} ({t.code.toUpperCase()})
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                        )}
-
-                        {canCreate && (
-                            <>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-8 text-xs"
-                                    disabled={seeding}
-                                    onClick={handleSeedDefaults}
-                                >
-                                    <Sparkles className="size-3.5" aria-hidden="true" />
-                                    {seeding ? 'Memuat…' : 'Muat Template Standar Mall'}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    className="h-8 text-xs"
-                                    onClick={() => openCreate()}
-                                >
-                                    <Plus className="size-3.5" aria-hidden="true" />
-                                    Tambah Lokasi
-                                </Button>
-                            </>
-                        )}
-                    </div>
-                </div>
+                {props.flash?.error && (
+                    <Alert className="border-danger/30 bg-danger-subtle text-danger">
+                        <AlertDescription>{props.flash.error}</AlertDescription>
+                    </Alert>
+                )}
 
                 {/* Inline Stats Strip */}
                 <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -283,7 +429,7 @@ export default function LocationsSettingsPage(props: PageProps) {
                         </strong>
                     </span>
                     <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1 text-ink-muted">
-                        Gedung / Zona Utama
+                        Gedung / Zona
                         <strong className="font-mono text-ink tabular-nums">
                             {props.stats.roots}
                         </strong>
@@ -296,217 +442,468 @@ export default function LocationsSettingsPage(props: PageProps) {
                     </span>
                 </div>
 
-                {props.flash?.success && (
-                    <div
-                        role="status"
-                        className="flex items-start gap-2 rounded-lg border border-emerald-200 bg-success-subtle px-3.5 py-2.5 text-xs font-medium text-success"
-                    >
-                        <CheckCircle2 className="mt-0.5 size-4 shrink-0" />
-                        <span>{props.flash.success}</span>
-                    </div>
-                )}
+                <RegisterCard>
+                    <RegisterToolbar className="flex-col items-stretch gap-3 lg:flex-row lg:items-center lg:justify-between">
+                        <div className="min-w-0">
+                            <h2 className="text-sm font-semibold text-ink">
+                                Master Lokasi &amp; Penempatan
+                            </h2>
+                            <p className="text-xs text-ink-muted">
+                                Struktur hierarkis gedung, lantai, parkir, dan
+                                titik area untuk{' '}
+                                <strong className="text-ink">
+                                    {props.selectedTenant.name}
+                                </strong>
+                                .
+                            </p>
+                        </div>
 
-                {props.flash?.error && (
-                    <div
-                        role="alert"
-                        className="flex items-start gap-2 rounded-lg border border-red-200 bg-danger-subtle px-3.5 py-2.5 text-xs font-medium text-danger"
-                    >
-                        <AlertCircle className="mt-0.5 size-4 shrink-0" />
-                        <span>{props.flash.error}</span>
-                    </div>
-                )}
+                        <div className="flex flex-wrap items-center gap-2">
+                            {props.operableTenants.length > 1 && (
+                                <Select
+                                    value={props.selectedTenant.id}
+                                    onValueChange={handleSwitchTenant}
+                                >
+                                    <SelectTrigger className="h-8 w-[190px] bg-card text-xs">
+                                        <Building2 className="mr-1 size-3.5 text-ink-subtle" />
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {props.operableTenants.map((t) => (
+                                            <SelectItem key={t.id} value={t.id}>
+                                                {t.name} ({t.code.toUpperCase()})
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
 
-                {/* Dense Indented Tree Table */}
-                <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-                    <Table>
-                        <TableHeader>
-                            <TableRow className="bg-surface-raised/70 hover:bg-surface-raised/70">
-                                <TableHead className="text-[11px] font-semibold uppercase">
-                                    Nama Lokasi / Hierarki
-                                </TableHead>
-                                <TableHead className="w-[120px] text-[11px] font-semibold uppercase">
-                                    Tipe
-                                </TableHead>
-                                <TableHead className="w-[100px] text-[11px] font-semibold uppercase">
-                                    Kode
-                                </TableHead>
-                                <TableHead className="w-[90px] text-center text-[11px] font-semibold uppercase">
-                                    WO
-                                </TableHead>
-                                <TableHead className="w-[90px] text-center text-[11px] font-semibold uppercase">
-                                    Status
-                                </TableHead>
-                                {(canCreate || canUpdate || canDelete) && (
-                                    <TableHead className="w-[170px] text-right text-[11px] font-semibold uppercase">
-                                        Aksi
-                                    </TableHead>
+                            {canCreate && props.locations.length > 0 && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-8 text-xs"
+                                    disabled={seeding}
+                                    onClick={handleSeedDefaults}
+                                >
+                                    <Sparkles
+                                        className="size-3.5"
+                                        aria-hidden="true"
+                                    />
+                                    {seeding ? 'Memuat…' : 'Template Mall'}
+                                </Button>
+                            )}
+
+                            {canCreate && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    className="h-8 text-xs"
+                                    onClick={() => openCreate()}
+                                >
+                                    <Plus
+                                        className="size-3.5"
+                                        aria-hidden="true"
+                                    />
+                                    Tambah Lokasi
+                                </Button>
+                            )}
+                        </div>
+                    </RegisterToolbar>
+
+                    {/* Filter & Tree Controls Strip */}
+                    {props.locations.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-surface-raised/40 px-4 py-2.5 sm:px-5">
+                            <div className="flex flex-1 flex-wrap items-center gap-2">
+                                <div className="relative w-full sm:w-[230px]">
+                                    <Search
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-ink-subtle"
+                                    />
+                                    <Input
+                                        type="search"
+                                        value={search}
+                                        onChange={(e) => setSearch(e.target.value)}
+                                        placeholder="Cari nama, kode, atau jalur..."
+                                        aria-label="Cari lokasi"
+                                        className="h-8 bg-card pl-8 text-xs"
+                                    />
+                                </div>
+
+                                <Select
+                                    value={typeFilter}
+                                    onValueChange={setTypeFilter}
+                                >
+                                    <SelectTrigger className="h-8 w-[136px] bg-card text-xs">
+                                        <SelectValue placeholder="Tipe" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="__all__">
+                                            Semua tipe
+                                        </SelectItem>
+                                        {props.typeOptions.map((opt) => (
+                                            <SelectItem
+                                                key={opt.value}
+                                                value={opt.value}
+                                            >
+                                                {opt.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+
+                                <Select
+                                    value={statusFilter}
+                                    onValueChange={(v) =>
+                                        setStatusFilter(
+                                            v as 'all' | 'active' | 'inactive',
+                                        )
+                                    }
+                                >
+                                    <SelectTrigger className="h-8 w-[132px] bg-card text-xs">
+                                        <SelectValue placeholder="Status" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">
+                                            Semua status
+                                        </SelectItem>
+                                        <SelectItem value="active">
+                                            Aktif saja
+                                        </SelectItem>
+                                        <SelectItem value="inactive">
+                                            Nonaktif saja
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+
+                                {hasActiveFilter && (
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-8 px-2 text-xs text-ink-muted hover:text-ink"
+                                        onClick={() => {
+                                            setSearch('');
+                                            setTypeFilter('__all__');
+                                            setStatusFilter('all');
+                                        }}
+                                    >
+                                        Reset
+                                    </Button>
                                 )}
-                            </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                            {props.locations.length === 0 ? (
-                                <TableRow>
-                                    <TableCell
-                                        colSpan={canCreate || canUpdate || canDelete ? 6 : 5}
-                                        className="py-12 text-center"
-                                    >
-                                        <MapPin
-                                            className="mx-auto size-8 text-ink-subtle/60"
-                                            aria-hidden="true"
-                                        />
-                                        <p className="mt-2 text-sm font-medium text-ink">
-                                            Belum ada master lokasi pada cabang ini
-                                        </p>
-                                        <p className="mt-0.5 text-xs text-ink-muted">
-                                            Klik <strong>Muat Template Standar Mall</strong> untuk membuat
-                                            DM1, DM2 (GF–P4, Mezanine, Rooftop), dan Area Parkir secara otomatis.
-                                        </p>
-                                    </TableCell>
-                                </TableRow>
-                            ) : (
-                                props.locations.map((row) => (
-                                    <TableRow
-                                        key={row.id}
-                                        className={cn(
-                                            'hover:bg-surface-raised/40',
-                                            !row.is_active && 'opacity-60',
-                                        )}
-                                    >
-                                        <TableCell className="py-2">
-                                            <div
-                                                className="flex items-center gap-1.5"
-                                                style={{
-                                                    paddingLeft: `${Math.min(row.depth, 4) * 20}px`,
-                                                }}
+                            </div>
+
+                            {collapsibleIds.length > 0 && !hasActiveFilter && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    className="h-8 px-2.5 text-xs text-ink-muted hover:text-ink"
+                                    onClick={toggleCollapseAll}
+                                >
+                                    {allCollapsed ? (
+                                        <>
+                                            <ChevronsUpDown className="size-3.5" />
+                                            Buka Semua
+                                        </>
+                                    ) : (
+                                        <>
+                                            <ChevronsDownUp className="size-3.5" />
+                                            Lipat Semua
+                                        </>
+                                    )}
+                                </Button>
+                            )}
+                        </div>
+                    )}
+
+                    {props.locations.length === 0 ? (
+                        <div className="py-6">
+                            <EmptyState
+                                icon={MapPin}
+                                title="Belum ada master lokasi pada cabang ini"
+                                description="Muat struktur standar mall (DM1, DM2 GF–P4/Mezanine/Rooftop, dan Area Parkir) dalam 1 klik atau tambah lokasi secara manual."
+                                action={
+                                    canCreate ? (
+                                        <div className="flex flex-wrap justify-center gap-2">
+                                            <Button
+                                                type="button"
+                                                size="sm"
+                                                disabled={seeding}
+                                                onClick={handleSeedDefaults}
                                             >
-                                                {row.depth > 0 ? (
-                                                    <CornerDownRight
-                                                        className="size-3.5 shrink-0 text-ink-subtle"
-                                                        aria-hidden="true"
-                                                    />
-                                                ) : (
-                                                    <Building2
-                                                        className="size-3.5 shrink-0 text-brand"
-                                                        aria-hidden="true"
-                                                    />
-                                                )}
-                                                <div className="min-w-0">
-                                                    <p
-                                                        className={cn(
-                                                            'truncate text-xs',
-                                                            row.depth === 0
-                                                                ? 'font-semibold text-ink'
-                                                                : 'font-medium text-ink',
-                                                        )}
-                                                    >
-                                                        {row.name}
-                                                    </p>
-                                                    {row.description && (
-                                                        <p className="truncate text-[11px] text-ink-subtle">
-                                                            {row.description}
-                                                        </p>
-                                                    )}
-                                                </div>
-                                            </div>
-                                        </TableCell>
-                                        <TableCell className="py-2">
-                                            <span
-                                                className={cn(
-                                                    'inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold',
-                                                    TYPE_BADGE_CLASSES[row.type] ??
-                                                        TYPE_BADGE_CLASSES.room,
-                                                )}
+                                                <Sparkles
+                                                    className="size-3.5"
+                                                    aria-hidden="true"
+                                                />
+                                                {seeding
+                                                    ? 'Memuat…'
+                                                    : 'Muat Template Standar Mall'}
+                                            </Button>
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                onClick={() => openCreate()}
                                             >
-                                                {row.type_label}
-                                            </span>
-                                        </TableCell>
-                                        <TableCell className="py-2 font-mono text-[11px] text-ink-muted">
-                                            {row.code ?? '—'}
-                                        </TableCell>
-                                        <TableCell className="py-2 text-center font-mono text-xs text-ink-muted tabular-nums">
-                                            {row.work_orders_count}
-                                        </TableCell>
-                                        <TableCell className="py-2 text-center">
-                                            <span
-                                                className={cn(
-                                                    'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold',
-                                                    row.is_active
-                                                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-                                                )}
-                                            >
-                                                {row.is_active ? 'Aktif' : 'Nonaktif'}
-                                            </span>
-                                        </TableCell>
-                                        {(canCreate || canUpdate || canDelete) && (
-                                            <TableCell className="py-2 text-right whitespace-nowrap">
-                                                <div className="inline-flex items-center gap-1">
-                                                    {canCreate && row.depth < 3 && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            className="h-7 px-2 text-[11px] text-brand hover:text-brand"
-                                                            onClick={() => openCreate(row)}
-                                                        >
-                                                            <Plus className="size-3" />
-                                                            Sub
-                                                        </Button>
-                                                    )}
-                                                    {canUpdate && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            aria-label={`Edit ${row.name}`}
-                                                            className="h-7 w-7 p-0"
-                                                            onClick={() => openEdit(row)}
-                                                        >
-                                                            <Pencil className="size-3.5" />
-                                                        </Button>
-                                                    )}
-                                                    {canDelete && (
-                                                        <Button
-                                                            type="button"
-                                                            variant="ghost"
-                                                            size="sm"
-                                                            aria-label={`Hapus ${row.name}`}
-                                                            disabled={
-                                                                row.work_orders_count > 0 ||
-                                                                row.children_count > 0
-                                                            }
-                                                            title={
-                                                                row.work_orders_count > 0
-                                                                    ? 'Lokasi sudah digunakan pada Work Order'
-                                                                    : row.children_count > 0
-                                                                      ? 'Hapus sub-lokasi terlebih dahulu'
-                                                                      : 'Hapus lokasi'
-                                                            }
-                                                            className="h-7 w-7 p-0 text-danger hover:bg-danger-subtle hover:text-danger disabled:opacity-35"
-                                                            onClick={() => setDeleting(row)}
-                                                        >
-                                                            <Trash2 className="size-3.5" />
-                                                        </Button>
-                                                    )}
-                                                </div>
-                                            </TableCell>
+                                                <Plus className="size-3.5" />
+                                                Tambah Manual
+                                            </Button>
+                                        </div>
+                                    ) : undefined
+                                }
+                            />
+                        </div>
+                    ) : visibleRows.length === 0 ? (
+                        <div className="px-6 py-10 text-center">
+                            <p className="text-sm font-medium text-ink">
+                                Tidak ada lokasi yang cocok dengan filter.
+                            </p>
+                            <p className="mt-1 text-xs text-ink-muted">
+                                Coba ubah kata kunci pencarian atau reset filter.
+                            </p>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <Table>
+                                <TableHeader>
+                                    <TableRow className="bg-surface-raised/70 hover:bg-surface-raised/70">
+                                        <TableHead className="pl-5 text-[11px] font-semibold uppercase">
+                                            Nama Lokasi / Hierarki
+                                        </TableHead>
+                                        <TableHead className="w-[120px] text-[11px] font-semibold uppercase">
+                                            Tipe
+                                        </TableHead>
+                                        <TableHead className="w-[110px] text-[11px] font-semibold uppercase">
+                                            Kode
+                                        </TableHead>
+                                        <TableHead className="w-[80px] text-center text-[11px] font-semibold uppercase">
+                                            WO
+                                        </TableHead>
+                                        <TableHead className="w-[100px] text-center text-[11px] font-semibold uppercase">
+                                            Status
+                                        </TableHead>
+                                        {hasActions && (
+                                            <TableHead className="w-[160px] pr-5 text-right text-[11px] font-semibold uppercase">
+                                                Aksi
+                                            </TableHead>
                                         )}
                                     </TableRow>
-                                ))
-                            )}
-                        </TableBody>
-                    </Table>
-                </div>
+                                </TableHeader>
+                                <TableBody>
+                                    {visibleRows.map((row) => {
+                                        const isRoot = row.depth === 0;
+                                        const isCollapsed = collapsedIds.has(row.id);
+                                        const hasChildren = row.children_count > 0;
+
+                                        return (
+                                            <TableRow
+                                                key={row.id}
+                                                className={cn(
+                                                    isRoot
+                                                        ? 'bg-surface-raised/45 hover:bg-surface-raised/70'
+                                                        : 'hover:bg-surface-raised/35',
+                                                    !row.is_active && 'opacity-65',
+                                                )}
+                                            >
+                                                <TableCell className="py-2 pl-5">
+                                                    <div
+                                                        className="flex items-center gap-1.5"
+                                                        style={{
+                                                            paddingLeft: `${Math.min(row.depth, 4) * 20}px`,
+                                                        }}
+                                                    >
+                                                        {hasChildren && !hasActiveFilter ? (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() =>
+                                                                    toggleCollapse(row.id)
+                                                                }
+                                                                aria-label={
+                                                                    isCollapsed
+                                                                        ? `Buka ${row.name}`
+                                                                        : `Lipat ${row.name}`
+                                                                }
+                                                                className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-ink-muted hover:bg-surface-sunken hover:text-ink"
+                                                            >
+                                                                {isCollapsed ? (
+                                                                    <ChevronRight className="size-3.5" />
+                                                                ) : (
+                                                                    <ChevronDown className="size-3.5" />
+                                                                )}
+                                                            </button>
+                                                        ) : row.depth > 0 ? (
+                                                            <CornerDownRight
+                                                                className="size-3.5 shrink-0 text-ink-subtle"
+                                                                aria-hidden="true"
+                                                            />
+                                                        ) : (
+                                                            <span className="inline-flex size-5 shrink-0 items-center justify-center">
+                                                                <Building2
+                                                                    className="size-3.5 text-brand"
+                                                                    aria-hidden="true"
+                                                                />
+                                                            </span>
+                                                        )}
+
+                                                        {isRoot && hasChildren && !hasActiveFilter && (
+                                                            <Building2
+                                                                className="size-3.5 shrink-0 text-brand"
+                                                                aria-hidden="true"
+                                                            />
+                                                        )}
+
+                                                        <div className="min-w-0">
+                                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                                <span
+                                                                    className={cn(
+                                                                        'truncate text-xs',
+                                                                        isRoot
+                                                                            ? 'font-semibold text-ink'
+                                                                            : 'font-medium text-ink',
+                                                                    )}
+                                                                >
+                                                                    {row.name}
+                                                                </span>
+                                                                {hasChildren && (
+                                                                    <span className="rounded bg-surface-sunken px-1.5 py-0.5 font-mono text-[10px] font-medium text-ink-muted tabular-nums">
+                                                                        {row.children_count} sub
+                                                                    </span>
+                                                                )}
+                                                            </div>
+                                                            {row.description && (
+                                                                <p className="truncate text-[11px] text-ink-subtle">
+                                                                    {row.description}
+                                                                </p>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </TableCell>
+                                                <TableCell className="py-2">
+                                                    <span
+                                                        className={cn(
+                                                            'inline-flex rounded border px-1.5 py-0.5 text-[10px] font-semibold',
+                                                            TYPE_BADGE_CLASSES[row.type] ??
+                                                                TYPE_BADGE_CLASSES.room,
+                                                        )}
+                                                    >
+                                                        {row.type_label}
+                                                    </span>
+                                                </TableCell>
+                                                <TableCell className="py-2 font-mono text-[11px] text-ink-muted">
+                                                    {row.code ?? '—'}
+                                                </TableCell>
+                                                <TableCell className="py-2 text-center font-mono text-xs text-ink-muted tabular-nums">
+                                                    {row.work_orders_count}
+                                                </TableCell>
+                                                <TableCell className="py-2 text-center">
+                                                    {canUpdate ? (
+                                                        <button
+                                                            type="button"
+                                                            disabled={togglingId === row.id}
+                                                            onClick={() => handleToggleActive(row)}
+                                                            title={
+                                                                row.is_active
+                                                                    ? 'Klik untuk menonaktifkan'
+                                                                    : 'Klik untuk mengaktifkan'
+                                                            }
+                                                            className={cn(
+                                                                'inline-flex cursor-pointer rounded-full px-2.5 py-0.5 text-[10px] font-semibold transition-opacity hover:opacity-80 disabled:opacity-50',
+                                                                row.is_active
+                                                                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:ring-emerald-500/30'
+                                                                    : 'bg-slate-100 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-600/40',
+                                                            )}
+                                                        >
+                                                            {row.is_active ? 'Aktif' : 'Nonaktif'}
+                                                        </button>
+                                                    ) : (
+                                                        <span
+                                                            className={cn(
+                                                                'inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold',
+                                                                row.is_active
+                                                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+                                                            )}
+                                                        >
+                                                            {row.is_active ? 'Aktif' : 'Nonaktif'}
+                                                        </span>
+                                                    )}
+                                                </TableCell>
+                                                {hasActions && (
+                                                    <TableCell className="py-2 pr-5 text-right whitespace-nowrap">
+                                                        <div className="inline-flex items-center gap-1">
+                                                            {canCreate && row.depth < 3 && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    className="h-7 px-2 text-[11px] text-brand hover:text-brand"
+                                                                    onClick={() => openCreate(row)}
+                                                                >
+                                                                    <Plus className="size-3" />
+                                                                    Sub
+                                                                </Button>
+                                                            )}
+                                                            {canUpdate && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    aria-label={`Edit ${row.name}`}
+                                                                    className="h-7 w-7 p-0"
+                                                                    onClick={() => openEdit(row)}
+                                                                >
+                                                                    <Pencil className="size-3.5" />
+                                                                </Button>
+                                                            )}
+                                                            {canDelete && (
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    aria-label={`Hapus ${row.name}`}
+                                                                    disabled={
+                                                                        row.work_orders_count > 0 ||
+                                                                        row.children_count > 0
+                                                                    }
+                                                                    title={
+                                                                        row.work_orders_count > 0
+                                                                            ? 'Lokasi sudah digunakan pada Work Order'
+                                                                            : row.children_count > 0
+                                                                              ? 'Hapus sub-lokasi terlebih dahulu'
+                                                                              : 'Hapus lokasi'
+                                                                    }
+                                                                    className="h-7 w-7 p-0 text-danger hover:bg-danger-subtle hover:text-danger disabled:opacity-35"
+                                                                    onClick={() => setDeleting(row)}
+                                                                >
+                                                                    <Trash2 className="size-3.5" />
+                                                                </Button>
+                                                            )}
+                                                        </div>
+                                                    </TableCell>
+                                                )}
+                                            </TableRow>
+                                        );
+                                    })}
+                                </TableBody>
+                            </Table>
+                        </div>
+                    )}
+                </RegisterCard>
             </div>
 
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
                 <DialogContent className="sm:max-w-md">
                     <DialogHeader>
                         <DialogTitle>
-                            {editing ? `Edit Lokasi: ${editing.name}` : 'Tambah Lokasi Baru'}
+                            {editing
+                                ? `Edit Lokasi: ${editing.name}`
+                                : 'Tambah Lokasi Baru'}
                         </DialogTitle>
                         <DialogDescription>
-                            Atur hierarki lokasi fisik untuk memudahkan pelaporan &amp; filter Work Order.
+                            Atur hierarki lokasi fisik untuk memudahkan
+                            pelaporan &amp; filter Work Order.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -518,10 +915,16 @@ export default function LocationsSettingsPage(props: PageProps) {
                             <Select
                                 value={form.data.parent_id || '__root__'}
                                 onValueChange={(v) =>
-                                    form.setData('parent_id', v === '__root__' ? '' : v)
+                                    form.setData(
+                                        'parent_id',
+                                        v === '__root__' ? '' : v,
+                                    )
                                 }
                             >
-                                <SelectTrigger id="loc-parent" className="h-8 text-xs">
+                                <SelectTrigger
+                                    id="loc-parent"
+                                    className="h-8 text-xs"
+                                >
                                     <SelectValue placeholder="Jadikan gedung / zona utama" />
                                 </SelectTrigger>
                                 <SelectContent>
@@ -536,75 +939,164 @@ export default function LocationsSettingsPage(props: PageProps) {
                                 </SelectContent>
                             </Select>
                             {form.errors.parent_id && (
-                                <p className="text-xs text-danger">{form.errors.parent_id}</p>
+                                <p className="text-xs text-danger">
+                                    {form.errors.parent_id}
+                                </p>
                             )}
                         </div>
 
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div className="space-y-1">
-                                <Label htmlFor="loc-name" className="text-xs">
-                                    Nama Lokasi <span className="text-danger">*</span>
-                                </Label>
-                                <Input
-                                    id="loc-name"
-                                    required
-                                    maxLength={120}
-                                    placeholder="mis. P2, Parkir Timur, Rooftop DM1"
-                                    value={form.data.name}
-                                    onChange={(e) => form.setData('name', e.target.value)}
-                                    className="h-8 text-xs"
+                        {!editing && (
+                            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-surface-raised/60 px-3 py-2 text-xs font-medium text-ink">
+                                <Checkbox
+                                    checked={form.data.batch_mode}
+                                    onCheckedChange={(checked) => {
+                                        form.clearErrors('name', 'batch_names');
+                                        form.setData(
+                                            'batch_mode',
+                                            Boolean(checked),
+                                        );
+                                    }}
                                 />
-                                {form.errors.name && (
-                                    <p className="text-xs text-danger">{form.errors.name}</p>
+                                <span>
+                                    Tambah beberapa lokasi sekaligus (dipisah
+                                    koma / baris baru)
+                                </span>
+                            </label>
+                        )}
+
+                        {form.data.batch_mode && !editing ? (
+                            <div className="space-y-1.5">
+                                <div className="flex items-center justify-between gap-2">
+                                    <Label
+                                        htmlFor="loc-batch-names"
+                                        className="text-xs"
+                                    >
+                                        Daftar Nama Lokasi{' '}
+                                        <span className="text-danger">*</span>
+                                    </Label>
+                                    {parsedBatchNames.length > 0 && (
+                                        <span className="rounded bg-brand-soft px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand-deep dark:text-brand-strong">
+                                            {parsedBatchNames.length} lokasi
+                                            akan dibuat
+                                        </span>
+                                    )}
+                                </div>
+                                <Textarea
+                                    id="loc-batch-names"
+                                    required
+                                    rows={4}
+                                    placeholder={'P1, P2, P3, P4\natau satu lokasi per baris'}
+                                    value={form.data.batch_names}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'batch_names',
+                                            e.target.value,
+                                        )
+                                    }
+                                    className="text-xs"
+                                />
+                                {form.errors.batch_names && (
+                                    <p className="text-xs text-danger">
+                                        {form.errors.batch_names}
+                                    </p>
                                 )}
                             </div>
+                        ) : (
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div className="space-y-1">
+                                    <Label
+                                        htmlFor="loc-name"
+                                        className="text-xs"
+                                    >
+                                        Nama Lokasi{' '}
+                                        <span className="text-danger">*</span>
+                                    </Label>
+                                    <Input
+                                        id="loc-name"
+                                        required
+                                        maxLength={120}
+                                        placeholder="mis. P2, Parkir Timur, Rooftop DM1"
+                                        value={form.data.name}
+                                        onChange={(e) =>
+                                            form.setData('name', e.target.value)
+                                        }
+                                        className="h-8 text-xs"
+                                    />
+                                    {form.errors.name && (
+                                        <p className="text-xs text-danger">
+                                            {form.errors.name}
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="space-y-1">
+                                    <Label
+                                        htmlFor="loc-code"
+                                        className="text-xs"
+                                    >
+                                        Kode (opsional)
+                                    </Label>
+                                    <Input
+                                        id="loc-code"
+                                        maxLength={40}
+                                        placeholder="mis. DM1-P2"
+                                        value={form.data.code}
+                                        onChange={(e) =>
+                                            form.setData('code', e.target.value)
+                                        }
+                                        className="h-8 font-mono text-xs"
+                                    />
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div className="space-y-1">
                                 <Label htmlFor="loc-type" className="text-xs">
-                                    Tipe Lokasi <span className="text-danger">*</span>
+                                    Tipe Lokasi{' '}
+                                    <span className="text-danger">*</span>
                                 </Label>
                                 <Select
                                     value={form.data.type}
-                                    onValueChange={(v) => form.setData('type', v)}
+                                    onValueChange={(v) =>
+                                        form.setData('type', v)
+                                    }
                                 >
-                                    <SelectTrigger id="loc-type" className="h-8 text-xs">
+                                    <SelectTrigger
+                                        id="loc-type"
+                                        className="h-8 text-xs"
+                                    >
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
                                         {props.typeOptions.map((opt) => (
-                                            <SelectItem key={opt.value} value={opt.value}>
+                                            <SelectItem
+                                                key={opt.value}
+                                                value={opt.value}
+                                            >
                                                 {opt.label}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
                                 </Select>
                             </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            <div className="space-y-1">
-                                <Label htmlFor="loc-code" className="text-xs">
-                                    Kode (opsional)
-                                </Label>
-                                <Input
-                                    id="loc-code"
-                                    maxLength={40}
-                                    placeholder="mis. DM1-P2"
-                                    value={form.data.code}
-                                    onChange={(e) => form.setData('code', e.target.value)}
-                                    className="h-8 font-mono text-xs"
-                                />
-                            </div>
                             <div className="space-y-1">
                                 <Label htmlFor="loc-sort" className="text-xs">
-                                    Urutan Tampil
+                                    {form.data.batch_mode && !editing
+                                        ? 'Urutan Awal'
+                                        : 'Urutan Tampil'}
                                 </Label>
                                 <Input
                                     id="loc-sort"
                                     type="number"
                                     min={0}
-                                    placeholder="Otomatis"
+                                    placeholder="Otomatis (+10)"
                                     value={form.data.sort_order}
-                                    onChange={(e) => form.setData('sort_order', e.target.value)}
+                                    onChange={(e) =>
+                                        form.setData(
+                                            'sort_order',
+                                            e.target.value,
+                                        )
+                                    }
                                     className="h-8 font-mono text-xs"
                                 />
                             </div>
@@ -619,7 +1111,9 @@ export default function LocationsSettingsPage(props: PageProps) {
                                 rows={2}
                                 maxLength={255}
                                 value={form.data.description}
-                                onChange={(e) => form.setData('description', e.target.value)}
+                                onChange={(e) =>
+                                    form.setData('description', e.target.value)
+                                }
                                 className="text-xs"
                             />
                         </div>
@@ -631,7 +1125,9 @@ export default function LocationsSettingsPage(props: PageProps) {
                                     form.setData('is_active', Boolean(checked))
                                 }
                             />
-                            <span>Lokasi aktif dan dapat dipilih pada Work Order</span>
+                            <span>
+                                Lokasi aktif dan dapat dipilih pada Work Order
+                            </span>
                         </label>
 
                         <DialogFooter>
@@ -643,7 +1139,12 @@ export default function LocationsSettingsPage(props: PageProps) {
                                 Batal
                             </Button>
                             <Button type="submit" disabled={form.processing}>
-                                {editing ? 'Simpan Perubahan' : 'Tambah Lokasi'}
+                                {editing
+                                    ? 'Simpan Perubahan'
+                                    : form.data.batch_mode &&
+                                        parsedBatchNames.length > 0
+                                      ? `Tambah ${parsedBatchNames.length} Lokasi`
+                                      : 'Tambah Lokasi'}
                             </Button>
                         </DialogFooter>
                     </form>
@@ -667,6 +1168,6 @@ export default function LocationsSettingsPage(props: PageProps) {
                     });
                 }}
             />
-        </SettingsLayout>
+        </>
     );
 }

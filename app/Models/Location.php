@@ -155,6 +155,156 @@ class Location extends Model
     }
 
     /**
+     * Kembalikan seluruh lokasi satu cabang dalam urutan pohon ketat
+     * (`sort_order` -> `name`), dilengkapi `depth`, `root_id`, `root_name`,
+     * dan `full_path` untuk dropdown WO maupun halaman Master Lokasi.
+     *
+     * @return list<array{
+     *     id: string,
+     *     tenant_id: string,
+     *     parent_id: string|null,
+     *     code: string|null,
+     *     name: string,
+     *     type: string,
+     *     type_label: string,
+     *     description: string|null,
+     *     sort_order: int,
+     *     is_active: bool,
+     *     depth: int,
+     *     root_id: string,
+     *     root_name: string,
+     *     full_path: string,
+     * }>
+     */
+    public static function treeOrderedForTenant(string $tenantId, bool $onlyActive = true): array
+    {
+        $query = static::withoutGlobalScope('tenant')
+            ->where('tenant_id', $tenantId)
+            ->ordered();
+
+        if ($onlyActive) {
+            $query->where('is_active', true);
+        }
+
+        $raw = $query->get();
+        $byParent = $raw->groupBy(fn (self $loc): string => (string) ($loc->parent_id ?? '__root__'));
+        $ordered = [];
+        $seen = [];
+
+        $walk = function (
+            string $parentKey,
+            int $depth,
+            string $parentPath,
+            ?string $rootId,
+            ?string $rootName,
+        ) use (&$walk, &$ordered, &$seen, $byParent): void {
+            $children = $byParent->get($parentKey, collect());
+
+            foreach ($children as $loc) {
+                /** @var self $loc */
+                $id = (string) $loc->getKey();
+                if (isset($seen[$id])) {
+                    continue;
+                }
+                $seen[$id] = true;
+
+                $currentRootId = $rootId ?? $id;
+                $currentRootName = $rootName ?? $loc->name;
+                $fullPath = $parentPath !== '' ? $parentPath.' › '.$loc->name : $loc->name;
+
+                $ordered[] = [
+                    'id' => $id,
+                    'tenant_id' => $loc->tenant_id,
+                    'parent_id' => $loc->parent_id,
+                    'code' => $loc->code,
+                    'name' => $loc->name,
+                    'type' => $loc->type,
+                    'type_label' => $loc->typeLabel(),
+                    'description' => $loc->description,
+                    'sort_order' => (int) $loc->sort_order,
+                    'is_active' => (bool) $loc->is_active,
+                    'depth' => $depth,
+                    'root_id' => $currentRootId,
+                    'root_name' => $currentRootName,
+                    'full_path' => $fullPath,
+                ];
+
+                $walk($id, $depth + 1, $fullPath, $currentRootId, $currentRootName);
+            }
+        };
+
+        $walk('__root__', 0, '', null, null);
+
+        // Safeguard: tambahkan node yatim (parent nonaktif/hilang) di depth 0
+        foreach ($raw as $loc) {
+            /** @var self $loc */
+            $id = (string) $loc->getKey();
+            if (! isset($seen[$id])) {
+                $seen[$id] = true;
+                $ordered[] = [
+                    'id' => $id,
+                    'tenant_id' => $loc->tenant_id,
+                    'parent_id' => null,
+                    'code' => $loc->code,
+                    'name' => $loc->name,
+                    'type' => $loc->type,
+                    'type_label' => $loc->typeLabel(),
+                    'description' => $loc->description,
+                    'sort_order' => (int) $loc->sort_order,
+                    'is_active' => (bool) $loc->is_active,
+                    'depth' => 0,
+                    'root_id' => $id,
+                    'root_name' => $loc->name,
+                    'full_path' => $loc->name,
+                ];
+            }
+        }
+
+        return $ordered;
+    }
+
+    /**
+     * Kembalikan ID lokasi beserta seluruh turunan (anak/cucu/dst) untuk
+     * filter hierarkis daftar & ekspor Work Order.
+     *
+     * @return list<string>
+     */
+    public static function selfAndDescendantIds(string $locationId, string $tenantId): array
+    {
+        $rows = static::withoutGlobalScope('tenant')
+            ->where('tenant_id', $tenantId)
+            ->get(['id', 'parent_id']);
+
+        $childrenMap = [];
+        foreach ($rows as $row) {
+            if ($row->parent_id !== null) {
+                $childrenMap[(string) $row->parent_id][] = (string) $row->id;
+            }
+        }
+
+        $result = [];
+        $visited = [];
+        $queue = [$locationId];
+
+        while ($queue !== []) {
+            $current = array_shift($queue);
+            if (isset($visited[$current])) {
+                continue;
+            }
+            $visited[$current] = true;
+            $result[] = $current;
+
+            foreach ($childrenMap[$current] ?? [] as $childId) {
+                if (! isset($visited[$childId])) {
+                    $queue[] = $childId;
+                }
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Muat struktur penempatan standar Mall (idempoten, aman dijalankan berulang).
      */
     public static function seedMallDefaultsForTenant(Tenant $tenant): int
