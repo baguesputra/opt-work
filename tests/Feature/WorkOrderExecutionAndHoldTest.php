@@ -212,6 +212,7 @@ it('places WO on_hold for waiting_material with Purchasing coordination, freezes
     $purchasing->forceFill(['hod_employee_id' => $purHodEmp->getKey()])->save();
 
     [$techEmp, $techUser] = makeShiftActor($this->dmb, $eng, 'Teknisi Lapangan', 'karyawan');
+    [, $gmUser] = makeShiftActor($this->dmb, $eng, 'General Manager Cabang', 'general_manager');
 
     // Senin pagi 08:00
     Carbon::setTestNow(Carbon::parse('2026-12-14 08:00:00', 'Asia/Makassar'));
@@ -249,12 +250,26 @@ it('places WO on_hold for waiting_material with Purchasing coordination, freezes
         'notified_department_id' => $purchasing->getKey(),
     ])->assertRedirect();
 
-    $wo->refresh();
     $hold = WorkOrderHold::query()->where('work_order_id', $wo->getKey())->sole();
+    expect($hold->approval_status)->toBe(WorkOrderHold::APPROVAL_PENDING)
+        ->and($wo->fresh()->status)->toBe(WorkOrderStatus::InProgress);
+
+    // GM menyetujui pengajuan kendala -> barulah WO berstatus OnHold & SLA dijeda
+    $this->actingAs($gmUser)->post(route('work-orders.holds.approve', [
+        'tenant' => 'dmb',
+        'workOrder' => $wo->getKey(),
+        'hold' => $hold->getKey(),
+    ]), [
+        'decision_notes' => 'Disetujui, Purchasing segera proses.',
+    ])->assertRedirect();
+
+    $wo->refresh();
+    $hold->refresh();
     $autoPausedLog = WorkOrderWorkLog::query()->where('work_order_id', $wo->getKey())->sole();
 
     expect($wo->status)->toBe(WorkOrderStatus::OnHold)
         ->and($wo->on_hold_previous_status)->toBe('in_progress')
+        ->and($hold->approval_status)->toBe(WorkOrderHold::APPROVAL_APPROVED)
         ->and($hold->notified_department_id)->toBe($purchasing->getKey())
         ->and($autoPausedLog->entry_type)->toBe('hold_pause')
         ->and($autoPausedLog->duration_minutes)->toBe(30);
@@ -345,6 +360,19 @@ it('creates a prerequisite WO for another department and auto-notifies when the 
     ])->assertRedirect();
 
     $hold = WorkOrderHold::query()->where('work_order_id', $mainWo->getKey())->sole();
+
+    // Sebelum GM menyetujui, WO prasyarat belum dibuat agar tidak yatim
+    expect($hold->approval_status)->toBe(WorkOrderHold::APPROVAL_PENDING)
+        ->and($hold->blocking_work_order_id)->toBeNull();
+
+    [, $gmUser] = makeShiftActor($this->dmb, $eng, 'GM Cabang', 'general_manager');
+    $this->actingAs($gmUser)->post(route('work-orders.holds.approve', [
+        'tenant' => 'dmb',
+        'workOrder' => $mainWo->getKey(),
+        'hold' => $hold->getKey(),
+    ]))->assertRedirect();
+
+    $hold->refresh();
     $prereqWo = WorkOrder::query()->findOrFail($hold->blocking_work_order_id);
 
     expect($prereqWo->target_department_id)->toBe($bs->getKey())

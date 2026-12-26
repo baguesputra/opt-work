@@ -197,6 +197,9 @@ export type ShowPageProps = InertiaConfig['sharedPageProps'] & {
         nomor_wo: string;
         title: string;
         status: WoStatus;
+        is_closed?: boolean;
+        closed_at?: string | null;
+        resolution_summary?: string | null;
         target_unit_label?: string | null;
         target_tenant_name?: string | null;
         merged_at?: string | null;
@@ -236,11 +239,14 @@ export type ShowPageProps = InertiaConfig['sharedPageProps'] & {
     can_resume_time: boolean;
     can_log_work?: boolean;
     can_place_hold?: boolean;
+    can_decide_hold?: boolean;
+    can_cancel_pending_hold?: boolean;
     can_resume_hold?: boolean;
     can_manage_team?: boolean;
     can_submit_result?: boolean;
     work_logs?: WorkLogItem[];
     active_hold?: HoldView | null;
+    pending_hold?: HoldView | null;
     hold_history?: HoldView[];
     execution_summary?: ExecutionSummary;
     purchasing_departments?: PurchasingDeptOption[];

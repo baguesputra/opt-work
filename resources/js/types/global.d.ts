@@ -41,6 +41,8 @@ declare module '@inertiajs/core' {
                 pendingApprovals: number;
                 canApproveRequests?: boolean;
                 pendingExtends: number;
+                pendingHoldApprovals?: number;
+                canDecideHolds?: boolean;
                 pendingDailyVerifications: number;
                 myAssignments?: number;
                 poolAvailable?: number;

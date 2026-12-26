@@ -44,6 +44,8 @@ use Illuminate\Support\Collection;
  * @property string $title
  * @property string $description
  * @property string|null $location
+ * @property string|null $location_id
+ * @property string|null $location_detail
  * @property string|null $priority
  * @property int|null $personnel_count
  * @property string|null $damage_type
@@ -106,6 +108,8 @@ use Illuminate\Support\Collection;
     'title',
     'description',
     'location',
+    'location_id',
+    'location_detail',
     'priority',
     'personnel_count',
     'damage_type',
@@ -286,6 +290,17 @@ class WorkOrder extends Model
     }
 
     /**
+     * Master penempatan / lokasi fisik (opsional untuk WO lama).
+     *
+     * @return BelongsTo<Location, $this>
+     */
+    public function locationNode(): BelongsTo
+    {
+        return $this->belongsTo(Location::class, 'location_id')
+            ->withoutGlobalScope('tenant');
+    }
+
+    /**
      * Master Jenis Pekerjaan global.
      *
      * @return BelongsTo<WorkType, $this>
@@ -368,11 +383,11 @@ class WorkOrder extends Model
     {
         return $this->hasMany(WorkOrderHold::class)
             ->withoutGlobalScope('tenant')
-            ->orderByDesc('started_at');
+            ->orderByDesc('created_at');
     }
 
     /**
-     * Kendala aktif yang sedang menahan WO ini (maksimal 1).
+     * Kendala aktif yang sudah disetujui GM dan sedang menahan WO ini (maks. 1).
      *
      * @return HasOne<WorkOrderHold, $this>
      */
@@ -380,8 +395,23 @@ class WorkOrder extends Model
     {
         return $this->hasOne(WorkOrderHold::class)
             ->withoutGlobalScope('tenant')
+            ->where('approval_status', WorkOrderHold::APPROVAL_APPROVED)
             ->whereNull('resolved_at')
             ->orderByDesc('started_at');
+    }
+
+    /**
+     * Pengajuan kendala yang masih menunggu persetujuan GM cabang (1A).
+     *
+     * @return HasOne<WorkOrderHold, $this>
+     */
+    public function pendingHold(): HasOne
+    {
+        return $this->hasOne(WorkOrderHold::class)
+            ->withoutGlobalScope('tenant')
+            ->where('approval_status', WorkOrderHold::APPROVAL_PENDING)
+            ->whereNull('resolved_at')
+            ->orderByDesc('created_at');
     }
 
     /**

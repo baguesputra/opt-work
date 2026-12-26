@@ -67,6 +67,7 @@ import { Textarea } from '@/components/ui/textarea';
 import {
     ActiveHoldBanner,
     HoldHistoryStrip,
+    PendingHoldBanner,
     PlaceHoldDialog,
 } from '@/components/work-orders/hold-blocker-panel';
 import {
@@ -1083,18 +1084,47 @@ export default function ShowWorkOrder(props: PageProps) {
 
                 {/* Consolidation Banner (when this WO is merged into a Parent WO) */}
                 {props.merged_into && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-info/30 bg-info-subtle/70 px-4 py-3 text-xs">
+                    <div
+                        className={cn(
+                            'flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs',
+                            props.merged_into.is_closed
+                                ? 'border-emerald-300 bg-emerald-50/80 dark:border-emerald-500/40 dark:bg-emerald-950/30'
+                                : 'border-info/30 bg-info-subtle/70',
+                        )}
+                    >
                         <div className="flex items-start gap-2.5">
-                            <GitMerge
-                                aria-hidden="true"
-                                className="mt-0.5 size-4 shrink-0 text-info"
-                            />
+                            {props.merged_into.is_closed ? (
+                                <CheckCircle2
+                                    aria-hidden="true"
+                                    className="mt-0.5 size-4 shrink-0 text-emerald-700 dark:text-emerald-300"
+                                />
+                            ) : (
+                                <GitMerge
+                                    aria-hidden="true"
+                                    className="mt-0.5 size-4 shrink-0 text-info"
+                                />
+                            )}
                             <div>
-                                <p className="font-semibold text-info">
-                                    Permintaan ini dikonsolidasikan ke WO Induk{' '}
+                                <p
+                                    className={cn(
+                                        'font-semibold',
+                                        props.merged_into.is_closed
+                                            ? 'text-emerald-900 dark:text-emerald-100'
+                                            : 'text-info',
+                                    )}
+                                >
+                                    {props.merged_into.is_closed
+                                        ? 'Pekerjaan Sudah Selesai — Digabungkan ke WO '
+                                        : 'Permintaan ini dikonsolidasikan ke WO Induk '}
                                     <span className="font-mono">
                                         {props.merged_into.nomor_wo}
                                     </span>
+                                    {props.merged_into.is_closed &&
+                                        props.merged_into.closed_at && (
+                                            <span className="ml-1.5 font-normal text-emerald-800 dark:text-emerald-200">
+                                                ({formatDate(props.merged_into.closed_at)})
+                                            </span>
+                                        )}
                                 </p>
                                 <p className="mt-0.5 text-ink-muted">
                                     {props.merged_into.title}
@@ -1105,6 +1135,13 @@ export default function ShowWorkOrder(props: PageProps) {
                                         ? ` — Catatan: ${props.merged_into.merge_notes}`
                                         : ''}
                                 </p>
+                                {props.merged_into.is_closed &&
+                                    props.merged_into.resolution_summary && (
+                                        <p className="mt-1 text-[11px] text-emerald-900/90 dark:text-emerald-100/90">
+                                            Ringkasan hasil:{' '}
+                                            {props.merged_into.resolution_summary}
+                                        </p>
+                                    )}
                             </div>
                         </div>
                         <Button asChild size="sm" variant="outline" className="h-8 text-xs">
@@ -1114,11 +1151,24 @@ export default function ShowWorkOrder(props: PageProps) {
                                     workOrder: props.merged_into.id,
                                 })}
                             >
-                                Buka WO Induk
+                                {props.merged_into.is_closed
+                                    ? 'Lihat Bukti & Hasil Penyelesaian'
+                                    : 'Buka WO Induk'}
                                 <ExternalLink className="size-3" aria-hidden="true" />
                             </Link>
                         </Button>
                     </div>
+                )}
+
+                {/* Pending GM Hold Approval Banner (1A) */}
+                {props.pending_hold && (
+                    <PendingHoldBanner
+                        hold={props.pending_hold}
+                        workOrderId={workOrder.id}
+                        tenant={tenant}
+                        canDecide={Boolean(props.can_decide_hold)}
+                        canCancel={Boolean(props.can_cancel_pending_hold)}
+                    />
                 )}
 
                 {/* Active Hold / Blocker Banner */}

@@ -9,6 +9,7 @@ use App\Models\Employee;
 use App\Models\ExtendRequest;
 use App\Models\Tenant;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderHold;
 use App\Services\DailyWorkService;
 use App\Services\StructuralAuthorityResolver;
 use App\Services\WorkOrderRequestService;
@@ -133,6 +134,10 @@ class HandleInertiaRequests extends Middleware
                     'work-type.create' => (bool) ($user?->can('work-type.create')),
                     'work-type.update' => (bool) ($user?->can('work-type.update')),
                     'work-type.delete' => (bool) ($user?->can('work-type.delete')),
+                    'location.read' => (bool) ($user?->can('location.read')),
+                    'location.create' => (bool) ($user?->can('location.create')),
+                    'location.update' => (bool) ($user?->can('location.update')),
+                    'location.delete' => (bool) ($user?->can('location.delete')),
                     // Eskalasi keterlambatan SLA per cabang.
                     'escalation.read' => (bool) ($user?->can('escalation.read')),
                     'escalation.update' => (bool) ($user?->can('escalation.update')),
@@ -333,6 +338,8 @@ class HandleInertiaRequests extends Middleware
             'work_order.consolidated' => 'Permintaan WO Dikonsolidasikan',
             'work_order.rerouted' => 'Work Order Dialihkan',
             'work_order.placed_on_hold' => 'Work Order Tertunda (Kendala)',
+            'work_order.hold_requested' => 'Pengajuan Kendala WO (Approval GM)',
+            'work_order.hold_rejected' => 'Pengajuan Kendala WO Ditolak',
             'work_order.resumed_from_hold' => 'Work Order Dilanjutkan',
             'work_order.prerequisite_completed' => 'WO Prasyarat Selesai',
             'work_order.escalated' => 'Eskalasi Deadline WO',
@@ -400,6 +407,8 @@ class HandleInertiaRequests extends Middleware
                 'pendingApprovals' => 0,
                 'canApproveRequests' => false,
                 'pendingExtends' => 0,
+                'pendingHoldApprovals' => 0,
+                'canDecideHolds' => false,
                 'pendingDailyVerifications' => 0,
                 'myAssignments' => 0,
                 'poolAvailable' => 0,
@@ -547,6 +556,17 @@ class HandleInertiaRequests extends Middleware
                     ->count()
                 : 0;
 
+            $canDecideHolds = $user->isSuperAdmin()
+                || $user->hasAnyRole(['general_manager', 'deputy_general_manager']);
+
+            $pendingHoldApprovals = $canDecideHolds
+                ? WorkOrderHold::withoutGlobalScope('tenant')
+                    ->where('tenant_id', $activeTenant->getKey())
+                    ->where('approval_status', WorkOrderHold::APPROVAL_PENDING)
+                    ->whereNull('resolved_at')
+                    ->count()
+                : 0;
+
             $pendingDailyVerifications = $user->can('daily-work.verify')
                 ? DailyWork::query()
                     ->where('status', DailyWork::STATUS_SUBMITTED)
@@ -559,6 +579,8 @@ class HandleInertiaRequests extends Middleware
                 'pendingApprovals' => $pendingApprovals,
                 'canApproveRequests' => $canApproveRequests,
                 'pendingExtends' => $pendingExtends,
+                'pendingHoldApprovals' => $pendingHoldApprovals,
+                'canDecideHolds' => $canDecideHolds,
                 'pendingDailyVerifications' => $pendingDailyVerifications,
                 'myAssignments' => $myAssignmentsCount,
                 'poolAvailable' => $poolAvailableCount,
@@ -573,6 +595,8 @@ class HandleInertiaRequests extends Middleware
                 'pendingApprovals' => 0,
                 'canApproveRequests' => false,
                 'pendingExtends' => 0,
+                'pendingHoldApprovals' => 0,
+                'canDecideHolds' => false,
                 'pendingDailyVerifications' => 0,
                 'myAssignments' => 0,
                 'poolAvailable' => 0,

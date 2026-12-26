@@ -314,7 +314,8 @@ export function AppTopNavbar() {
         ? isCurrentOrParentUrl(workOrdersIndex({ tenant: activeTenant })) &&
           !currentUrl.includes('/work-orders/my') &&
           !currentUrl.includes('/work-orders/approvals') &&
-          !currentUrl.includes('/work-orders/extend-approvals')
+          !currentUrl.includes('/work-orders/extend-approvals') &&
+          !currentUrl.includes('/work-orders/hold-approvals')
         : false;
 
     const can = auth?.can;
@@ -325,6 +326,7 @@ export function AppTopNavbar() {
     const canReadWhatsApp = Boolean(can?.['whatsapp.read']);
     const canReadGate = Boolean(can?.['gate.read']);
     const canReadWorkTypes = Boolean(can?.['work-type.read']);
+    const canReadLocations = Boolean(can?.['location.read']);
     const canReadEscalation = Boolean(can?.['escalation.read']);
     const canReadAudit = Boolean(can?.['audit.read']);
     const canAccessSettings =
@@ -333,6 +335,7 @@ export function AppTopNavbar() {
         canReadWhatsApp ||
         canReadGate ||
         canReadWorkTypes ||
+        canReadLocations ||
         canReadEscalation ||
         canReadAudit ||
         isSuperAdmin;
@@ -342,21 +345,24 @@ export function AppTopNavbar() {
           ? permissionsIndex()
           : canReadWorkTypes
             ? workTypesIndex()
-            : canReadEscalation
-              ? '/settings/escalation'
-              : canReadWhatsApp
-                ? whatsappIndex()
-                : canReadGate
-                  ? '/settings/gate'
-                  : canReadAudit
-                    ? '/settings/audit-logs'
-                    : null;
+            : canReadLocations
+              ? '/settings/locations'
+              : canReadEscalation
+                ? '/settings/escalation'
+                : canReadWhatsApp
+                  ? whatsappIndex()
+                  : canReadGate
+                    ? '/settings/gate'
+                    : canReadAudit
+                      ? '/settings/audit-logs'
+                      : null;
     const isSettingsTabActive =
         currentUrl.startsWith('/hak-akses') ||
         currentUrl.startsWith('/settings/permissions') ||
         currentUrl.startsWith('/settings/whatsapp') ||
         currentUrl.startsWith('/settings/gate') ||
         currentUrl.startsWith('/settings/work-types') ||
+        currentUrl.startsWith('/settings/locations') ||
         currentUrl.startsWith('/settings/escalation') ||
         currentUrl.startsWith('/settings/audit-logs');
     const canReadDailyWork = Boolean(can?.['daily-work.read']);
@@ -370,25 +376,34 @@ export function AppTopNavbar() {
         Boolean(can?.['work-order.extend-approve']) ||
         Boolean(can?.['work-planning.approve']) ||
         isSuperAdmin;
+    const canDecideHolds = Boolean(navCounts?.canDecideHolds) || isSuperAdmin;
 
     const openWoCount = navCounts?.openWorkOrders ?? 0;
     const pendingApprovalsCount = navCounts?.pendingApprovals ?? 0;
     const pendingExtendsCount = navCounts?.pendingExtends ?? 0;
+    const pendingHoldApprovalsCount = navCounts?.pendingHoldApprovals ?? 0;
     const pendingDailyVerifications = navCounts?.pendingDailyVerifications ?? 0;
     const myAssignmentsCount = navCounts?.myAssignments ?? 0;
     const poolAvailableCount = navCounts?.poolAvailable ?? 0;
     const myTasksTotal = myAssignmentsCount + poolAvailableCount;
-    const canAccessApprovals = canApproveRequests || canDecideExtends;
-    const totalApprovalsCount = pendingApprovalsCount + pendingExtendsCount;
+    const canAccessApprovals = canApproveRequests || canDecideExtends || canDecideHolds;
+    const totalApprovalsCount =
+        pendingApprovalsCount + pendingExtendsCount + pendingHoldApprovalsCount;
     const approvalsHref = activeTenant
         ? canApproveRequests &&
-          (pendingApprovalsCount > 0 || !canDecideExtends || pendingExtendsCount === 0)
+          (pendingApprovalsCount > 0 ||
+              (!canDecideExtends && !canDecideHolds) ||
+              (pendingExtendsCount === 0 && pendingHoldApprovalsCount === 0))
             ? workOrdersApprovals({ tenant: activeTenant })
-            : workOrdersExtendApprovals({ tenant: activeTenant })
+            : canDecideHolds &&
+                (pendingHoldApprovalsCount > 0 || !canDecideExtends)
+              ? `/${activeTenant}/work-orders/hold-approvals`
+              : workOrdersExtendApprovals({ tenant: activeTenant })
         : null;
     const isApprovalsTabActive =
         currentUrl.includes('/work-orders/approvals') ||
-        currentUrl.includes('/work-orders/extend-approvals');
+        currentUrl.includes('/work-orders/extend-approvals') ||
+        currentUrl.includes('/work-orders/hold-approvals');
 
     const brandHref = activeTenant ? dashboard({ tenant: activeTenant }) : '/admin/dashboard';
 

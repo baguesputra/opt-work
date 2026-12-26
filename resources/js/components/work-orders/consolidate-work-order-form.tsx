@@ -15,6 +15,9 @@ export type MergeCandidate = {
     nomor_wo: string;
     title: string;
     status: WoStatus;
+    is_closed?: boolean;
+    closed_at?: string | null;
+    resolution_summary?: string | null;
     location?: string | null;
     requester_name?: string | null;
     target_unit_label?: string | null;
@@ -98,18 +101,23 @@ export function ConsolidateWorkOrderForm({
         });
     };
 
+    const selectedCandidate = candidates.find(
+        (c) => c.id === form.data.target_work_order_id,
+    );
+
     return (
         <form onSubmit={handleSubmit} className="space-y-3">
             <div className="rounded-lg border border-info/25 bg-info-subtle/60 px-3 py-2 text-[11px] leading-relaxed text-info">
-                Gabungkan permintaan ini ke <strong>WO Induk</strong> yang masih
-                aktif agar teknisi cukup menangani 1 tiket tanpa mendistorsi KPI.
-                Pemohon otomatis menjadi <strong>Co-Requester</strong> dan ikut
-                menerima notifikasi saat WO Induk selesai.
+                Gabungkan permintaan ini ke <strong>WO Induk</strong> (aktif{' '}
+                <strong>maupun sudah selesai</strong>) agar tidak terjadi
+                duplikasi. Pemohon otomatis menjadi{' '}
+                <strong>Co-Requester</strong> dan menerima status serta bukti
+                penyelesaian WO Induk.
             </div>
 
             <div className="space-y-1.5">
                 <Label htmlFor="merge-search" className="text-xs">
-                    Cari WO Induk Aktif
+                    Cari WO Induk (Aktif atau Sudah Selesai)
                 </Label>
                 <div className="relative">
                     <Search
@@ -137,8 +145,8 @@ export function ConsolidateWorkOrderForm({
                 {candidates.length === 0 ? (
                     <p className="px-2 py-4 text-center text-xs text-ink-muted">
                         {search.trim() !== ''
-                            ? 'Tidak ada WO aktif yang cocok dengan pencarian.'
-                            : 'Belum ada kandidat WO aktif dalam 30 hari terakhir. Gunakan kolom cari di atas.'}
+                            ? 'Tidak ada WO aktif atau selesai yang cocok dengan pencarian.'
+                            : 'Belum ada kandidat WO aktif/selesai. Gunakan kolom cari di atas.'}
                     </p>
                 ) : (
                     candidates.map((candidate) => {
@@ -175,10 +183,25 @@ export function ConsolidateWorkOrderForm({
                                             <span className="font-mono text-[11px] font-semibold text-brand-deep dark:text-brand-strong">
                                                 {candidate.nomor_wo}
                                             </span>
-                                            <StatusBadge
-                                                status={candidate.status}
-                                                compact
-                                            />
+                                            <div className="flex items-center gap-1">
+                                                {candidate.is_closed && (
+                                                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+                                                        Sudah Selesai
+                                                        {candidate.closed_at
+                                                            ? ` · ${new Date(
+                                                                  candidate.closed_at,
+                                                              ).toLocaleDateString('id-ID', {
+                                                                  day: '2-digit',
+                                                                  month: 'short',
+                                                              })}`
+                                                            : ''}
+                                                    </span>
+                                                )}
+                                                <StatusBadge
+                                                    status={candidate.status}
+                                                    compact
+                                                />
+                                            </div>
                                         </div>
                                         <p className="truncate text-xs font-semibold text-ink">
                                             {candidate.title}
@@ -206,6 +229,21 @@ export function ConsolidateWorkOrderForm({
                     })
                 )}
             </div>
+
+            {selectedCandidate?.is_closed && (
+                <div className="rounded-lg border border-emerald-300 bg-emerald-50/80 px-3 py-2 text-[11px] leading-relaxed text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-950/30 dark:text-emerald-100">
+                    <strong>WO Induk sudah selesai</strong>
+                    {selectedCandidate.closed_at
+                        ? ` pada ${new Date(selectedCandidate.closed_at).toLocaleDateString('id-ID', {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                          })}`
+                        : ''}
+                    . Pemohon akan langsung menerima pemberitahuan bahwa pekerjaan
+                    ini sudah ditangani beserta tautan bukti penyelesaiannya.
+                </div>
+            )}
 
             {form.errors.target_work_order_id && (
                 <p className="text-xs text-danger">

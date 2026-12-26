@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\WorkOrder;
+use App\Models\WorkOrderHold;
 use App\Models\WorkOrderWorkLog;
 use App\Services\DailyWorkService;
 use App\Services\TenantAccess;
@@ -18,6 +19,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
 
 /**
  * Eksekusi harian & pengendalian kendala Work Order:
@@ -144,16 +147,175 @@ class WorkOrderExecutionController extends Controller
             'prereq_description' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $this->holdService->placeOnHold($user, $workOrder, $validated);
+        $hold = $this->holdService->placeOnHold($user, $workOrder, $validated);
 
         $targetRoute = $request->boolean('from_my') ? 'work-orders.my' : 'work-orders.show';
         $routeParams = $request->boolean('from_my')
             ? ['tenant' => tenant()?->code]
             : ['tenant' => tenant()?->code, 'workOrder' => $workOrder];
 
+        $message = $hold->isApproved()
+            ? 'WO '.$workOrder->nomor_wo.' ditandai Tertunda (Kendala) — jam SLA dijeda.'
+            : 'Pengajuan kendala WO '.$workOrder->nomor_wo.' dikirim ke General Manager cabang untuk persetujuan (SLA tetap berjalan hingga disetujui).';
+
         return redirect()
             ->route($targetRoute, $routeParams)
-            ->with('success', 'WO '.$workOrder->nomor_wo.' ditandai Tertunda (Kendala) — jam SLA dijeda.');
+            ->with('success', $message);
+    }
+
+    /**
+     * Inbox persetujuan kendala (On-Hold) khusus General Manager / Deputy GM cabang.
+     */
+    public function holdApprovals(Request $request): Response
+    {
+        $user = $request->user();
+        $activeTenant = tenant();
+
+        abort_unless(
+            $user !== null && (
+                $user->isSuperAdmin()
+                || $user->hasAnyRole(['general_manager', 'deputy_general_manager'])
+            ),
+            403,
+            'Hanya General Manager atau Deputy GM yang dapat mengakses persetujuan kendala.',
+        );
+
+        $search = trim((string) $request->query('search', ''));
+        $category = trim((string) $request->query('category', ''));
+
+        $query = WorkOrderHold::withoutGlobalScope('tenant')
+            ->with([
+                'workOrder' => fn ($q) => $q->withoutGlobalScope('tenant')
+                    ->with(['targetDepartment:id,nama_department', 'targetDivision:id,nama_division']),
+                'createdBy:id,name',
+                'notifiedDepartment:id,nama_department',
+                'blockingWorkOrder:id,nomor_wo,title',
+            ])
+            ->where('approval_status', WorkOrderHold::APPROVAL_PENDING)
+            ->whereNull('resolved_at');
+
+        if ($activeTenant !== null) {
+            $query->where('tenant_id', $activeTenant->getKey());
+        }
+
+        $all = $query->orderByDesc('created_at')->get()
+            ->filter(fn (WorkOrderHold $hold): bool => $hold->workOrder !== null && $this->holdService->canDecideHold($user, $hold->workOrder))
+            ->values();
+
+        $summary = [
+            'total' => $all->count(),
+            'waitingMaterial' => $all->where('category', WorkOrderHoldCategory::WaitingMaterial)->count(),
+            'waitingOtherDept' => $all->where('category', WorkOrderHoldCategory::WaitingOtherDept)->count(),
+            'waitingVendor' => $all->where('category', WorkOrderHoldCategory::WaitingVendor)->count(),
+        ];
+
+        $filtered = $all
+            ->when($category !== '', fn ($col) => $col->filter(fn (WorkOrderHold $h): bool => $h->category->value === $category))
+            ->when($search !== '', function ($col) use ($search) {
+                $needle = mb_strtolower($search);
+
+                return $col->filter(function (WorkOrderHold $h) use ($needle): bool {
+                    return str_contains(mb_strtolower((string) $h->workOrder?->nomor_wo), $needle)
+                        || str_contains(mb_strtolower((string) $h->workOrder?->title), $needle)
+                        || str_contains(mb_strtolower($h->reason), $needle)
+                        || str_contains(mb_strtolower((string) $h->createdBy?->name), $needle);
+                });
+            })
+            ->values()
+            ->map(fn (WorkOrderHold $h): array => [
+                'id' => $h->getKey(),
+                'work_order_id' => $h->work_order_id,
+                'nomor_wo' => $h->workOrder?->nomor_wo ?? '—',
+                'work_order_title' => $h->workOrder?->title ?? '—',
+                'work_order_category' => $h->workOrder?->category->value ?? 'normal',
+                'target_unit_label' => $h->workOrder?->targetUnitLabel(),
+                'category' => $h->category->value,
+                'category_label' => $h->category->label(),
+                'reason' => $h->reason,
+                'material_name' => $h->material_name,
+                'material_qty' => $h->material_qty,
+                'pr_po_number' => $h->pr_po_number,
+                'vendor_name' => $h->vendor_name,
+                'eta_date' => $h->eta_date?->toDateString(),
+                'notified_department_name' => $h->notifiedDepartment?->nama_department,
+                'blocking_nomor_wo' => $h->blockingWorkOrder?->nomor_wo,
+                'has_prerequisite_payload' => is_array($h->prerequisite_payload) && $h->prerequisite_payload !== [],
+                'prerequisite_title' => $h->prerequisite_payload['prereq_title'] ?? null,
+                'created_by_name' => $h->createdBy?->name,
+                'created_at' => $h->created_at?->toIso8601String(),
+            ]);
+
+        return Inertia::render('work-orders/hold-approvals', [
+            'holds' => $filtered,
+            'summary' => $summary,
+            'filters' => [
+                'search' => $search,
+                'category' => $category,
+            ],
+        ]);
+    }
+
+    public function approveHold(Request $request): RedirectResponse
+    {
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        $hold = WorkOrderHold::withoutGlobalScope('tenant')
+            ->where('id', $request->route('hold'))
+            ->where('work_order_id', $workOrder->getKey())
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'decision_notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $this->holdService->approveHold(
+            $request->user(),
+            $hold,
+            $validated['decision_notes'] ?? null,
+        );
+
+        return back()->with('success', 'Kendala WO '.$workOrder->nomor_wo.' disetujui — WO kini Tertunda dan jam SLA dijeda.');
+    }
+
+    public function rejectHold(Request $request): RedirectResponse
+    {
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        $hold = WorkOrderHold::withoutGlobalScope('tenant')
+            ->where('id', $request->route('hold'))
+            ->where('work_order_id', $workOrder->getKey())
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'min:5', 'max:1000'],
+        ], [
+            'reason.required' => 'Alasan penolakan kendala wajib diisi.',
+            'reason.min' => 'Alasan penolakan minimal 5 karakter.',
+        ]);
+
+        $this->holdService->rejectHold($request->user(), $hold, $validated['reason']);
+
+        return back()->with('success', 'Pengajuan kendala WO '.$workOrder->nomor_wo.' ditolak — pengerjaan dan SLA tetap berjalan.');
+    }
+
+    public function cancelPendingHold(Request $request): RedirectResponse
+    {
+        $workOrder = WorkOrder::query()
+            ->where('id', $request->route('workOrder'))
+            ->firstOrFail();
+
+        $hold = WorkOrderHold::withoutGlobalScope('tenant')
+            ->where('id', $request->route('hold'))
+            ->where('work_order_id', $workOrder->getKey())
+            ->firstOrFail();
+
+        $this->holdService->cancelPendingHold($request->user(), $hold);
+
+        return back()->with('success', 'Pengajuan kendala WO '.$workOrder->nomor_wo.' dibatalkan.');
     }
 
     public function resumeFromHold(Request $request): RedirectResponse

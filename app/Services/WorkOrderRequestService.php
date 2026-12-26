@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Department;
 use App\Models\Division;
 use App\Models\Employee;
+use App\Models\Location;
 use App\Models\Position;
 use App\Models\Tenant;
 use App\Models\User;
@@ -109,7 +110,13 @@ class WorkOrderRequestService
             ->whereNull('department_id')
             ->groupBy('tenant_id');
 
-        return $tenants->map(function (Tenant $t) use ($departmentsByTenant, $subDivisionsByDeptId, $standaloneByTenant): array {
+        $locationsByTenant = Location::withoutGlobalScope('tenant')
+            ->where('is_active', true)
+            ->ordered()
+            ->get(['id', 'tenant_id', 'parent_id', 'code', 'name', 'type', 'sort_order'])
+            ->groupBy('tenant_id');
+
+        return $tenants->map(function (Tenant $t) use ($departmentsByTenant, $subDivisionsByDeptId, $standaloneByTenant, $locationsByTenant): array {
             $depts = ($departmentsByTenant->get($t->getKey()) ?? collect())
                 ->map(fn (Department $d): array => [
                     'id' => $d->getKey(),
@@ -136,12 +143,50 @@ class WorkOrderRequestService
                 ->values()
                 ->all();
 
+            $tenantLocs = $locationsByTenant->get($t->getKey()) ?? collect();
+            $locById = $tenantLocs->keyBy('id');
+
+            $locations = $tenantLocs
+                ->map(function (Location $loc) use ($locById): array {
+                    $parts = [$loc->name];
+                    $parentId = $loc->parent_id;
+                    $depth = 0;
+                    $visited = [$loc->getKey()];
+                    while ($parentId !== null && $depth < 4) {
+                        if (in_array($parentId, $visited, true)) {
+                            break;
+                        }
+                        $visited[] = $parentId;
+                        $parent = $locById->get($parentId);
+                        if ($parent === null) {
+                            break;
+                        }
+                        array_unshift($parts, $parent->name);
+                        $parentId = $parent->parent_id;
+                        $depth++;
+                    }
+
+                    return [
+                        'id' => $loc->getKey(),
+                        'parent_id' => $loc->parent_id,
+                        'code' => $loc->code,
+                        'name' => $loc->name,
+                        'type' => $loc->type,
+                        'type_label' => $loc->typeLabel(),
+                        'full_path' => implode(' › ', $parts),
+                    ];
+                })
+                ->sortBy('full_path')
+                ->values()
+                ->all();
+
             return [
                 'id' => $t->getKey(),
                 'code' => $t->code,
                 'name' => $t->name,
                 'departments' => $depts,
                 'standalone_divisions' => $standaloneDivs,
+                'locations' => $locations,
             ];
         })->values()->all();
     }
@@ -601,12 +646,14 @@ class WorkOrderRequestService
      */
     public function duplicateCandidates(WorkOrder $workOrder, int $limit = 8, ?string $search = null): Collection
     {
+        // 2A: WorkOrderStatus::Closed DIIZINKAN sebagai induk konsolidasi agar
+        // permintaan duplikat terhadap pekerjaan yang sudah selesai langsung
+        // memberi tahu pemohon bahwa pekerjaannya telah tuntas.
         $excluded = [
             WorkOrderStatus::Cancelled->value,
             WorkOrderStatus::RejectedByDept->value,
             WorkOrderStatus::Merged->value,
             WorkOrderStatus::Draft->value,
-            WorkOrderStatus::Closed->value,
         ];
 
         $query = WorkOrder::query()
@@ -615,6 +662,8 @@ class WorkOrderRequestService
                 'targetTenant:id,code,name',
                 'targetDepartment:id,nama_department',
                 'targetDivision:id,nama_division',
+                'workData' => fn ($q) => $q->withoutGlobalScope('tenant')
+                    ->select('id', 'work_order_id', 'tgl_selesai_aktual', 'tindakan', 'hasil_kesimpulan'),
             ])
             ->whereKeyNot($workOrder->getKey())
             ->whereNull('merged_into_work_order_id')
@@ -631,7 +680,11 @@ class WorkOrderRequestService
                     ->orWhereHas('targetDepartment', fn ($d) => $d->withoutGlobalScope('tenant')->where('nama_department', 'like', $like));
             });
 
-            return $query->orderByDesc('created_at')->limit($limit)->get();
+            return $query
+                ->orderByRaw("CASE WHEN status = 'closed' THEN 1 ELSE 0 END ASC")
+                ->orderByDesc('created_at')
+                ->limit($limit)
+                ->get();
         }
 
         $normalizedTitle = mb_strtolower(trim($workOrder->title));
@@ -648,6 +701,7 @@ class WorkOrderRequestService
                 }
             })
             ->orderByRaw('CASE WHEN LOWER(TRIM(title)) = ? THEN 0 ELSE 1 END', [$normalizedTitle])
+            ->orderByRaw("CASE WHEN status = 'closed' THEN 1 ELSE 0 END ASC")
             ->orderByDesc('created_at')
             ->limit($limit)
             ->get();
@@ -823,6 +877,9 @@ class WorkOrderRequestService
             $allowed = match (true) {
                 $from === WorkOrderStatus::PendingDeptApproval => $this->isApprover($actor, $workOrder),
                 $from === WorkOrderStatus::WaitingHod => $this->isTargetHandler($actor, $workOrder),
+                // 2A: izinkan konsolidasi juga di tahap HodApproved sebelum ditugaskan ke pelaksana.
+                $from === WorkOrderStatus::HodApproved => $this->isTargetHandler($actor, $workOrder)
+                    && empty($workOrder->assigned_employees),
                 default => false,
             };
 
@@ -830,14 +887,16 @@ class WorkOrderRequestService
                 abort(403, 'Anda tidak berhak mengkonsolidasikan Work Order pada tahap ini.');
             }
 
-            $parent = WorkOrder::withoutGlobalScope('tenant')->find($targetWorkOrderId);
+            $parent = WorkOrder::withoutGlobalScope('tenant')
+                ->with(['workData' => fn ($q) => $q->withoutGlobalScope('tenant')])
+                ->find($targetWorkOrderId);
 
+            // 2A: Closed DIIZINKAN sebagai WO Induk agar pemohon langsung tahu pekerjaan sudah selesai.
             $nonMergeable = [
                 WorkOrderStatus::Cancelled,
                 WorkOrderStatus::RejectedByDept,
                 WorkOrderStatus::Merged,
                 WorkOrderStatus::Draft,
-                WorkOrderStatus::Closed,
             ];
 
             if ($parent === null
@@ -846,9 +905,11 @@ class WorkOrderRequestService
                 || in_array($parent->status, $nonMergeable, true)
             ) {
                 throw ValidationException::withMessages([
-                    'target_work_order_id' => 'WO Induk tidak valid, sudah selesai/dibatalkan, atau merupakan WO gabungan.',
+                    'target_work_order_id' => 'WO Induk tidak valid, dibatalkan, atau merupakan WO gabungan.',
                 ]);
             }
+
+            $parentIsClosed = $parent->status === WorkOrderStatus::Closed;
 
             $relatedBranches = array_filter([
                 $workOrder->tenant_id,
@@ -885,6 +946,7 @@ class WorkOrderRequestService
                 [
                     'parent_id' => $parent->getKey(),
                     'parent_nomor_wo' => $parent->nomor_wo,
+                    'parent_was_closed' => $parentIsClosed,
                     'notes' => $cleanNotes,
                 ],
             );
@@ -899,6 +961,7 @@ class WorkOrderRequestService
                     'merged_wo_id' => $workOrder->getKey(),
                     'merged_nomor_wo' => $workOrder->nomor_wo,
                     'merged_requester_name' => $workOrder->requester?->name,
+                    'parent_was_closed' => $parentIsClosed,
                     'notes' => $cleanNotes,
                 ],
             );

@@ -111,7 +111,10 @@ export function WoTargetDecisionPanel({
             workOrder.status === 'hod_approved' ||
             workOrder.status === 'scheduled');
     const canRerouteOption = isWaitingHod && targetBranches.length > 0;
-    const canMergeOption = isWaitingHod;
+    const canMergeOption =
+        isWaitingHod ||
+        (workOrder.status === 'hod_approved' &&
+            (workOrder.assigned_employees?.length ?? 0) === 0);
 
     const preferPool =
         canTeamPoolOption &&

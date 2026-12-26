@@ -1,15 +1,18 @@
-import { Link, useForm } from '@inertiajs/react';
+import { Link, router, useForm } from '@inertiajs/react';
 import {
     AlertTriangle,
     Building2,
+    Check,
     ChevronDown,
     ChevronUp,
+    Clock,
     ExternalLink,
     PauseCircle,
     Play,
     ShoppingBag,
     TimerOff,
     Truck,
+    X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { StatusBadge, type WoStatus } from '@/components/status-badge';
@@ -53,6 +56,12 @@ export type HoldView = {
     id: string;
     category: 'waiting_material' | 'waiting_other_dept' | 'waiting_vendor' | 'waiting_access_other' | string;
     category_label: string;
+    approval_status?: 'pending_gm' | 'approved' | 'rejected' | string;
+    approved_by_name?: string | null;
+    decided_at?: string | null;
+    decision_notes?: string | null;
+    has_prerequisite_payload?: boolean;
+    prerequisite_title?: string | null;
     reason: string;
     material_name: string | null;
     material_qty: string | null;
@@ -90,6 +99,270 @@ type CandidateItem = {
     status: WoStatus;
     target_unit_label: string | null;
 };
+
+export function PendingHoldBanner({
+    hold,
+    workOrderId,
+    tenant,
+    canDecide,
+    canCancel,
+}: {
+    hold: HoldView;
+    workOrderId: string;
+    tenant: string;
+    canDecide: boolean;
+    canCancel: boolean;
+}) {
+    const [approveOpen, setApproveOpen] = useState(false);
+    const [rejectOpen, setRejectOpen] = useState(false);
+    const [cancelling, setCancelling] = useState(false);
+
+    const approveForm = useForm({ decision_notes: '' });
+    const rejectForm = useForm({ reason: '' });
+
+    return (
+        <>
+            <section
+                role="status"
+                className="space-y-3 rounded-xl border border-orange-300 bg-orange-50/90 p-4 shadow-card dark:border-orange-500/40 dark:bg-orange-950/30 sm:p-5"
+            >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5">
+                        <Clock
+                            aria-hidden="true"
+                            className="mt-0.5 size-5 shrink-0 text-orange-700 dark:text-orange-300"
+                        />
+                        <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-sm font-semibold text-orange-950 dark:text-orange-100">
+                                    Menunggu Persetujuan GM — Kendala {hold.category_label}
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded border border-orange-300 bg-card px-2 py-0.5 text-[11px] font-semibold text-orange-800 dark:border-orange-500/40 dark:text-orange-200">
+                                    SLA Tetap Berjalan
+                                </span>
+                                {hold.eta_date && (
+                                    <span className="rounded bg-card px-2 py-0.5 font-mono text-[11px] text-ink-muted tabular-nums">
+                                        ETA{' '}
+                                        {new Date(hold.eta_date).toLocaleDateString('id-ID', {
+                                            day: '2-digit',
+                                            month: 'short',
+                                            year: 'numeric',
+                                        })}
+                                    </span>
+                                )}
+                            </div>
+                            <p className="text-xs leading-relaxed text-orange-900/90 dark:text-orange-100/90">
+                                {hold.reason}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-ink-muted">
+                                {hold.material_name && (
+                                    <span>
+                                        Barang:{' '}
+                                        <strong className="text-ink">
+                                            {hold.material_name}
+                                            {hold.material_qty ? ` (${hold.material_qty})` : ''}
+                                        </strong>
+                                    </span>
+                                )}
+                                {hold.pr_po_number && (
+                                    <span>
+                                        PR/PO:{' '}
+                                        <strong className="font-mono text-ink">
+                                            {hold.pr_po_number}
+                                        </strong>
+                                    </span>
+                                )}
+                                {hold.vendor_name && (
+                                    <span>
+                                        Vendor: <strong className="text-ink">{hold.vendor_name}</strong>
+                                    </span>
+                                )}
+                                {hold.has_prerequisite_payload && hold.prerequisite_title && (
+                                    <span>
+                                        WO Prasyarat (ditunda):{' '}
+                                        <strong className="text-ink">{hold.prerequisite_title}</strong>
+                                    </span>
+                                )}
+                                {hold.created_by_name && (
+                                    <span>Diajukan oleh {hold.created_by_name}</span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                        {canDecide && (
+                            <>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setRejectOpen(true)}
+                                    className="border-danger/40 text-danger hover:bg-danger-subtle"
+                                >
+                                    <X aria-hidden="true" className="size-3.5" />
+                                    Tolak Kendala
+                                </Button>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => setApproveOpen(true)}
+                                    className="bg-emerald-700 text-white hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                                >
+                                    <Check aria-hidden="true" className="size-3.5" />
+                                    Setujui Kendala
+                                </Button>
+                            </>
+                        )}
+                        {canCancel && !canDecide && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={cancelling}
+                                onClick={() => {
+                                    setCancelling(true);
+                                    router.delete(
+                                        `/${tenant}/work-orders/${workOrderId}/holds/${hold.id}`,
+                                        {
+                                            preserveScroll: true,
+                                            onFinish: () => setCancelling(false),
+                                        },
+                                    );
+                                }}
+                            >
+                                Batalkan Pengajuan
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            </section>
+
+            <Dialog open={approveOpen} onOpenChange={setApproveOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Setujui Kendala Work Order</DialogTitle>
+                        <DialogDescription>
+                            Setelah disetujui, status WO berubah menjadi Tertunda, jam SLA
+                            dibekukan, dan notifikasi Purchasing / WO prasyarat (bila ada)
+                            langsung dikirim.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form
+                        className="space-y-3.5"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            approveForm.post(
+                                `/${tenant}/work-orders/${workOrderId}/holds/${hold.id}/approve`,
+                                {
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        approveForm.reset();
+                                        setApproveOpen(false);
+                                    },
+                                },
+                            );
+                        }}
+                    >
+                        <div className="space-y-1.5">
+                            <Label htmlFor="approve-hold-notes" className="text-xs">
+                                Catatan GM (opsional)
+                            </Label>
+                            <Textarea
+                                id="approve-hold-notes"
+                                rows={3}
+                                placeholder="Catatan arahan atau tindak lanjut untuk tim..."
+                                value={approveForm.data.decision_notes}
+                                onChange={(e) =>
+                                    approveForm.setData('decision_notes', e.target.value)
+                                }
+                                className="text-xs"
+                            />
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setApproveOpen(false)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                disabled={approveForm.processing}
+                                className="bg-emerald-700 text-white hover:bg-emerald-800"
+                            >
+                                Setujui &amp; Jeda SLA
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+                <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                        <DialogTitle>Tolak Pengajuan Kendala</DialogTitle>
+                        <DialogDescription>
+                            WO akan tetap aktif dan jam SLA terus berjalan. Alasan wajib
+                            diisi untuk informasi tim pelaksana.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <form
+                        className="space-y-3.5"
+                        onSubmit={(e) => {
+                            e.preventDefault();
+                            rejectForm.post(
+                                `/${tenant}/work-orders/${workOrderId}/holds/${hold.id}/reject`,
+                                {
+                                    preserveScroll: true,
+                                    onSuccess: () => {
+                                        rejectForm.reset();
+                                        setRejectOpen(false);
+                                    },
+                                },
+                            );
+                        }}
+                    >
+                        <div className="space-y-1.5">
+                            <Label htmlFor="reject-hold-reason" className="text-xs">
+                                Alasan Penolakan
+                            </Label>
+                            <Textarea
+                                id="reject-hold-reason"
+                                rows={3}
+                                required
+                                placeholder="Contoh: Gunakan stok cadangan gudang sementara menunggu pembelian."
+                                value={rejectForm.data.reason}
+                                onChange={(e) => rejectForm.setData('reason', e.target.value)}
+                                className="text-xs"
+                            />
+                            {rejectForm.errors.reason && (
+                                <p className="text-xs text-danger">{rejectForm.errors.reason}</p>
+                            )}
+                        </div>
+                        <DialogFooter>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => setRejectOpen(false)}
+                            >
+                                Batal
+                            </Button>
+                            <Button
+                                type="submit"
+                                variant="destructive"
+                                disabled={rejectForm.processing}
+                            >
+                                Tolak Pengajuan
+                            </Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
 
 export function ActiveHoldBanner({
     hold,
@@ -440,8 +713,10 @@ export function PlaceHoldDialog({
                         Input Kendala &amp; Tunda WO (On-Hold)
                     </DialogTitle>
                     <DialogDescription>
-                        WO akan berstatus Tertunda, timer aktif diarsipkan sementara, dan
-                        jam SLA dibekukan hingga kendala teratasi.
+                        Pengajuan kendala dari staf/HOD akan dikirim ke{' '}
+                        <strong>General Manager / Deputy GM cabang</strong> untuk
+                        persetujuan. WO tetap aktif dan jam SLA tetap berjalan hingga
+                        kendala disetujui (pengajuan langsung oleh GM otomatis aktif).
                     </DialogDescription>
                 </DialogHeader>
 
@@ -767,7 +1042,7 @@ export function PlaceHoldDialog({
                             disabled={form.processing}
                             className="bg-amber-700 text-white hover:bg-amber-800"
                         >
-                            Tandai Tertunda (Jeda SLA)
+                            Ajukan Kendala
                         </Button>
                     </DialogFooter>
                 </form>
@@ -801,17 +1076,36 @@ export function HoldHistoryStrip({
                     className="rounded-lg border border-border/80 bg-surface-raised/50 px-3 py-2 text-xs"
                 >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-ink">
-                            {hold.category_label}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-ink">
+                                {hold.category_label}
+                            </span>
+                            {hold.approval_status === 'rejected' && (
+                                <span className="rounded bg-danger-subtle px-1.5 py-0.5 text-[10px] font-semibold text-danger">
+                                    Ditolak GM
+                                </span>
+                            )}
+                        </div>
                         <span className="font-mono text-[11px] text-ink-muted tabular-nums">
-                            {formatMinutesCompact(hold.duration_minutes)}
+                            {hold.approval_status === 'rejected'
+                                ? hold.decided_at
+                                    ? new Date(hold.decided_at).toLocaleDateString('id-ID', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                      })
+                                    : 'Ditolak'
+                                : formatMinutesCompact(hold.duration_minutes)}
                             {hold.sla_business_days_shifted > 0
                                 ? ` · SLA +${hold.sla_business_days_shifted} HK`
                                 : ''}
                         </span>
                     </div>
                     <p className="mt-0.5 text-ink-muted">{hold.reason}</p>
+                    {hold.approval_status === 'rejected' && hold.decision_notes && (
+                        <p className="mt-0.5 text-[11px] text-danger">
+                            Ditolak ({hold.approved_by_name ?? 'GM'}): {hold.decision_notes}
+                        </p>
+                    )}
                     {hold.resolution_notes && (
                         <p className="mt-0.5 text-[11px] text-success-ink">
                             Teratasi ({hold.resolved_by_name ?? 'Tim'}):{' '}

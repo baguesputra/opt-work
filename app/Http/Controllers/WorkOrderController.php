@@ -12,7 +12,9 @@ use App\Models\AuditEvent;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\ExtendRequest;
+use App\Models\Location;
 use App\Models\Position;
+use App\Models\Tenant;
 use App\Models\User;
 use App\Models\WorkData;
 use App\Models\WorkOrder;
@@ -23,6 +25,7 @@ use App\Models\WorkTimeLog;
 use App\Models\WorkType;
 use App\Services\ExtendRequestService;
 use App\Services\TenantAccess;
+use App\Services\WorkOrderHoldService;
 use App\Services\WorkOrderRequestService;
 use App\Services\WorkOrderService;
 use App\Services\WorkTimeLogService;
@@ -55,6 +58,7 @@ class WorkOrderController extends Controller
         private WorkOrderRequestService $requestService,
         private WorkTimeLogService $workTimeLogService,
         private TenantAccess $tenantAccess,
+        private WorkOrderHoldService $holdService,
     ) {}
 
     public function index(Request $request): Response
@@ -66,6 +70,7 @@ class WorkOrderController extends Controller
             'direction' => ['nullable', 'in:all,internal,outgoing,incoming'],
             'search' => ['nullable', 'string', 'max:255'],
             'department_id' => ['nullable', 'string'],
+            'location_id' => ['nullable', 'uuid'],
             'status' => ['nullable', 'string', 'max:50'],
             'category' => ['nullable', 'string', 'max:50'],
             'incident_type' => ['nullable', 'in:operational,incident,accident'],
@@ -246,6 +251,10 @@ class WorkOrderController extends Controller
 
         if (filled($validated['department_id'] ?? null)) {
             $query->where('target_department_id', $validated['department_id']);
+        }
+
+        if (filled($validated['location_id'] ?? null)) {
+            $query->where('location_id', $validated['location_id']);
         }
 
         if ($tab === 'mine') {
@@ -442,6 +451,7 @@ class WorkOrderController extends Controller
                 'search' => $validated['search'] ?? '',
                 'direction' => $direction,
                 'department_id' => $validated['department_id'] ?? null,
+                'location_id' => $validated['location_id'] ?? null,
                 'status' => $validated['status'] ?? null,
                 'category' => $validated['category'] ?? null,
                 'incident_type' => $validated['incident_type'] ?? null,
@@ -453,6 +463,7 @@ class WorkOrderController extends Controller
             'departments' => Department::query()
                 ->orderBy('nama_department')
                 ->get(['id', 'nama_department']),
+            'locations' => $this->activeLocationsFilterPayload(),
             'tabCounts' => [
                 'all' => $allCount,
                 'mine' => $mineCount,
@@ -492,6 +503,7 @@ class WorkOrderController extends Controller
             'direction' => ['nullable', 'in:all,internal,outgoing,incoming'],
             'search' => ['nullable', 'string', 'max:255'],
             'department_id' => ['nullable', 'string'],
+            'location_id' => ['nullable', 'uuid'],
             'status' => ['nullable', 'string', 'max:50'],
             'category' => ['nullable', 'string', 'max:50'],
             'incident_type' => ['nullable', 'in:operational,incident,accident'],
@@ -549,6 +561,10 @@ class WorkOrderController extends Controller
 
         if (filled($validated['department_id'] ?? null)) {
             $query->where('target_department_id', $validated['department_id']);
+        }
+
+        if (filled($validated['location_id'] ?? null)) {
+            $query->where('location_id', $validated['location_id']);
         }
 
         if ($tab === 'mine') {
@@ -798,6 +814,8 @@ class WorkOrderController extends Controller
             'title' => ['required', 'string', 'max:255'],
             'description' => ['required', 'string'],
             'location' => ['nullable', 'string', 'max:255'],
+            'location_id' => ['nullable', 'uuid'],
+            'location_detail' => ['nullable', 'string', 'max:160'],
             'category' => ['required', Rule::enum(WorkOrderCategory::class)],
             'incident_type' => ['nullable', Rule::enum(WorkOrderIncidentType::class)],
             'loss_impact_type' => ['nullable', 'string', Rule::in(WorkOrderIncidentType::lossImpactValues())],
@@ -823,6 +841,16 @@ class WorkOrderController extends Controller
             $validated['work_type_id'] ?? null,
             $validated['damage_type'] ?? null,
         );
+
+        [$locationId, $locationDetail, $locationSnapshot] = $this->resolveAndValidateLocation(
+            $targetTenant,
+            $validated['location_id'] ?? null,
+            $validated['location_detail'] ?? null,
+            $validated['location'] ?? null,
+        );
+        $validated['location_id'] = $locationId;
+        $validated['location_detail'] = $locationDetail;
+        $validated['location'] = $locationSnapshot;
 
         $attachments = collect($request->file('attachments', []))
             ->map(fn ($file) => Storage::disk('s3')->putFile('work-orders/'.tenant()?->getTenantKey(), $file))
@@ -884,12 +912,21 @@ class WorkOrderController extends Controller
             $validated['damage_type'] ?? null,
         );
 
+        [$locationId, $locationDetail, $locationSnapshot] = $this->resolveAndValidateLocation(
+            $targetTenant,
+            $validated['location_id'] ?? null,
+            $validated['location_detail'] ?? null,
+            $validated['location'] ?? null,
+        );
+
         $incident = $this->workOrderService->normalizeIncidentFields($validated);
 
         $workOrder->update([
             'title' => $validated['title'],
             'description' => $validated['description'],
-            'location' => $validated['location'] ?? null,
+            'location_id' => $locationId,
+            'location_detail' => $locationDetail,
+            'location' => $locationSnapshot,
             'category' => $validated['category'],
             'incident_type' => $incident['incident_type'],
             'loss_impact_type' => $incident['loss_impact_type'],
@@ -1301,17 +1338,18 @@ class WorkOrderController extends Controller
 
         $parent = $merged->mergedInto;
 
+        $flashMessage = match (true) {
+            $parent !== null && $parent->status === WorkOrderStatus::Closed => 'WO '.$merged->nomor_wo.' digabungkan ke WO '.$parent->nomor_wo.' yang sudah selesai.',
+            $parent !== null => 'WO '.$merged->nomor_wo.' berhasil dikonsolidasikan ke WO Induk '.$parent->nomor_wo.'.',
+            default => 'WO '.$merged->nomor_wo.' berhasil dikonsolidasikan.',
+        };
+
         return redirect()
             ->route('work-orders.show', [
                 'tenant' => tenant()?->code,
                 'workOrder' => $parent ?? $merged,
             ])
-            ->with(
-                'success',
-                $parent !== null
-                    ? 'WO '.$merged->nomor_wo.' berhasil dikonsolidasikan ke WO Induk '.$parent->nomor_wo.'.'
-                    : 'WO '.$merged->nomor_wo.' berhasil dikonsolidasikan.',
-            );
+            ->with('success', $flashMessage);
     }
 
     /**
@@ -1383,12 +1421,21 @@ class WorkOrderController extends Controller
             $validated['damage_type'] ?? null,
         );
 
+        [$locationId, $locationDetail, $locationSnapshot] = $this->resolveAndValidateLocation(
+            $targetTenant,
+            $validated['location_id'] ?? null,
+            $validated['location_detail'] ?? null,
+            $validated['location'] ?? null,
+        );
+
         $incident = $this->workOrderService->normalizeIncidentFields($validated);
 
         $this->requestService->updateRejected($request->user(), $workOrder, [
             'title' => $validated['title'],
             'description' => $validated['description'],
-            'location' => $validated['location'] ?? null,
+            'location_id' => $locationId,
+            'location_detail' => $locationDetail,
+            'location' => $locationSnapshot,
             'category' => $validated['category'],
             'incident_type' => $incident['incident_type'],
             'loss_impact_type' => $incident['loss_impact_type'],
@@ -1902,12 +1949,14 @@ class WorkOrderController extends Controller
             'mergedInto.targetTenant:id,code,name',
             'mergedInto.targetDepartment:id,nama_department',
             'mergedInto.targetDivision:id,nama_division',
+            'mergedInto.workData',
             'mergedRequests.requester:id,name',
             'mergedBy:id,name',
             'workLogs.employee:id,nama_employee,nik_employee,photo_url',
             'workLogs.user:id,name',
             'holds.createdBy:id,name',
             'holds.resolvedBy:id,name',
+            'holds.approvedBy:id,name',
             'holds.notifiedDepartment:id,nama_department',
             'holds.blockingWorkOrder.targetTenant:id,code,name',
             'holds.blockingWorkOrder.targetDepartment:id,nama_department',
@@ -2072,7 +2121,10 @@ class WorkOrderController extends Controller
             && $workOrderModel->requester_user_id === $user->getKey();
 
         $canCancelDuplicate = $user !== null
-            && $workOrderModel->status === WorkOrderStatus::WaitingHod
+            && (
+                $workOrderModel->status === WorkOrderStatus::WaitingHod
+                || ($workOrderModel->status === WorkOrderStatus::HodApproved && empty($workOrderModel->assigned_employees))
+            )
             && $this->requestService->isTargetHandler($user, $workOrderModel);
 
         $duplicateCandidates = ($canDecideRequest || $canCancelDuplicate)
@@ -2166,6 +2218,7 @@ class WorkOrderController extends Controller
 
         $canActTarget = $user !== null && $this->canActOnTarget($user, $workOrderModel);
         $activeHoldModel = $workOrderModel->holds->first(fn (WorkOrderHold $hold): bool => $hold->isActive());
+        $pendingHoldModel = $workOrderModel->holds->first(fn (WorkOrderHold $hold): bool => $hold->isPendingApproval());
         $notifiedDeptHandler = $user !== null
             && $activeHoldModel?->notified_department_id !== null
             && $this->requestService->handledUnitIds($user)['departments']->contains($activeHoldModel->notified_department_id);
@@ -2176,7 +2229,16 @@ class WorkOrderController extends Controller
 
         $canPlaceHold = $user !== null
             && $executionStage
+            && $pendingHoldModel === null
             && ($isAssignee || $canActTarget || $user->isSuperAdmin());
+
+        $canDecideHold = $user !== null
+            && $pendingHoldModel !== null
+            && $this->holdService->canDecideHold($user, $workOrderModel);
+
+        $canCancelPendingHold = $user !== null
+            && $pendingHoldModel !== null
+            && ($pendingHoldModel->created_by_user_id === $user->getKey() || $canDecideHold);
 
         $canResumeHold = $user !== null
             && $workOrderModel->status === WorkOrderStatus::OnHold
@@ -2256,6 +2318,12 @@ class WorkOrderController extends Controller
                 'id' => $hold->getKey(),
                 'category' => $hold->category->value,
                 'category_label' => $hold->category->label(),
+                'approval_status' => $hold->approval_status ?? WorkOrderHold::APPROVAL_APPROVED,
+                'approved_by_name' => $hold->approvedBy?->name,
+                'decided_at' => $hold->decided_at?->toIso8601String(),
+                'decision_notes' => $hold->decision_notes,
+                'has_prerequisite_payload' => ! empty($hold->prerequisite_payload),
+                'prerequisite_title' => $hold->prerequisite_payload['prereq_title'] ?? null,
                 'reason' => $hold->reason,
                 'material_name' => $hold->material_name,
                 'material_qty' => $hold->material_qty,
@@ -2356,6 +2424,15 @@ class WorkOrderController extends Controller
                 'nomor_wo' => $workOrderModel->mergedInto->nomor_wo,
                 'title' => $workOrderModel->mergedInto->title,
                 'status' => $workOrderModel->mergedInto->status->value,
+                'is_closed' => $workOrderModel->mergedInto->status === WorkOrderStatus::Closed,
+                'closed_at' => $workOrderModel->mergedInto->status === WorkOrderStatus::Closed
+                    ? ($workOrderModel->mergedInto->workData?->tgl_selesai_aktual?->toDateString()
+                        ?? $workOrderModel->mergedInto->updated_at?->toDateString())
+                    : null,
+                'resolution_summary' => $workOrderModel->mergedInto->status === WorkOrderStatus::Closed
+                    ? ($workOrderModel->mergedInto->result_notes
+                        ?? $workOrderModel->mergedInto->workData?->hasil_kesimpulan)
+                    : null,
                 'target_unit_label' => $workOrderModel->mergedInto->targetUnitLabel(),
                 'target_tenant_name' => $workOrderModel->mergedInto->targetTenant?->name,
                 'merged_at' => $workOrderModel->merged_at?->toIso8601String(),
@@ -2388,13 +2465,16 @@ class WorkOrderController extends Controller
             'can_resume_time' => $canResumeTime,
             'can_log_work' => $canLogWork,
             'can_place_hold' => $canPlaceHold,
+            'can_decide_hold' => $canDecideHold,
+            'can_cancel_pending_hold' => $canCancelPendingHold,
             'can_resume_hold' => $canResumeHold,
             'can_manage_team' => $canManageTeam,
             'can_submit_result' => $canSubmitResult,
             'work_logs' => $workLogsPayload,
             'active_hold' => $activeHoldModel === null ? null : $mapHold($activeHoldModel),
+            'pending_hold' => $pendingHoldModel === null ? null : $mapHold($pendingHoldModel),
             'hold_history' => $workOrderModel->holds
-                ->reject(fn (WorkOrderHold $hold): bool => $hold->isActive())
+                ->reject(fn (WorkOrderHold $hold): bool => $hold->isActive() || $hold->isPendingApproval())
                 ->map($mapHold)
                 ->values()
                 ->all(),
@@ -2731,11 +2811,21 @@ class WorkOrderController extends Controller
      */
     private function mapMergeCandidate(WorkOrder $candidate): array
     {
+        $isClosed = $candidate->status === WorkOrderStatus::Closed;
+
         return [
             'id' => $candidate->getKey(),
             'nomor_wo' => $candidate->nomor_wo,
             'title' => $candidate->title,
             'status' => $candidate->status->value,
+            'is_closed' => $isClosed,
+            'closed_at' => $isClosed
+                ? ($candidate->workData?->tgl_selesai_aktual?->toDateString()
+                    ?? $candidate->updated_at?->toDateString())
+                : null,
+            'resolution_summary' => $isClosed
+                ? ($candidate->result_notes ?? $candidate->workData?->hasil_kesimpulan)
+                : null,
             'location' => $candidate->location,
             'requester_name' => $candidate->requester?->name,
             'target_unit_label' => $candidate->targetUnitLabel(),
@@ -2743,6 +2833,91 @@ class WorkOrderController extends Controller
             'is_cross_branch' => $candidate->isCrossBranch(),
             'created_at' => $candidate->created_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Validasi & bentuk snapshot teks lokasi berdasarkan master penempatan
+     * cabang tujuan. Wajib memilih master bila cabang tujuan memiliki >= 1
+     * lokasi aktif; fallback ke teks bebas bila belum dikonfigurasi.
+     *
+     * @return array{0: string|null, 1: string|null, 2: string|null}
+     */
+    private function resolveAndValidateLocation(
+        Tenant $targetTenant,
+        ?string $locationId,
+        ?string $locationDetail,
+        ?string $fallbackText,
+    ): array {
+        $hasMasterLocations = Location::withoutGlobalScope('tenant')
+            ->where('tenant_id', $targetTenant->getKey())
+            ->where('is_active', true)
+            ->exists();
+
+        $trimmedDetail = filled($locationDetail) ? trim($locationDetail) : null;
+        $trimmedFallback = filled($fallbackText) ? trim($fallbackText) : null;
+
+        if (! $hasMasterLocations) {
+            return [null, $trimmedDetail, $trimmedFallback];
+        }
+
+        if (! filled($locationId)) {
+            if ($trimmedFallback !== null) {
+                return [null, $trimmedDetail, $trimmedFallback];
+            }
+
+            throw ValidationException::withMessages([
+                'location_id' => 'Pilih lokasi / penempatan Work Order dari master lokasi '.$targetTenant->name.'.',
+            ]);
+        }
+
+        /** @var Location|null $location */
+        $location = Location::withoutGlobalScope('tenant')
+            ->where('tenant_id', $targetTenant->getKey())
+            ->where('is_active', true)
+            ->find($locationId);
+
+        if ($location === null) {
+            throw ValidationException::withMessages([
+                'location_id' => 'Lokasi yang dipilih tidak aktif atau bukan milik cabang '.$targetTenant->name.'.',
+            ]);
+        }
+
+        $snapshot = $location->fullPath();
+        if ($trimmedDetail !== null) {
+            $snapshot .= ' — '.$trimmedDetail;
+        }
+
+        return [$location->getKey(), $trimmedDetail, $snapshot];
+    }
+
+    /**
+     * Daftar lokasi aktif cabang berjalan untuk dropdown filter index Work Order.
+     *
+     * @return list<array{id: string, name: string, full_path: string, type: string, parent_id: string|null}>
+     */
+    private function activeLocationsFilterPayload(): array
+    {
+        $tenantId = tenant()?->getTenantKey();
+        if ($tenantId === null) {
+            return [];
+        }
+
+        return Location::withoutGlobalScope('tenant')
+            ->where('tenant_id', $tenantId)
+            ->where('is_active', true)
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (Location $loc): array => [
+                'id' => $loc->getKey(),
+                'name' => $loc->name,
+                'full_path' => $loc->fullPath(),
+                'type' => $loc->type,
+                'parent_id' => $loc->parent_id,
+            ])
+            ->sortBy('full_path', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values()
+            ->all();
     }
 
     /**

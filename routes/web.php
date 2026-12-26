@@ -150,6 +150,9 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
     Route::get('work-orders/extend-approvals', [ExtendRequestController::class, 'approvals'])
         ->name('work-orders.extend-approvals');
 
+    Route::get('work-orders/hold-approvals', [WorkOrderExecutionController::class, 'holdApprovals'])
+        ->name('work-orders.hold-approvals');
+
     // Dedicated GET page endpoints for the four WO workflow steps.
     // Placed before the resource block so literal segments take precedence
     // over the {workOrder} wildcard.
@@ -229,6 +232,12 @@ Route::middleware(['auth', 'tenant.access'])->prefix('{tenant}')->group(function
         ->name('work-orders.holds.store');
     Route::post('work-orders/{workOrder}/holds/resume', [WorkOrderExecutionController::class, 'resumeFromHold'])
         ->name('work-orders.holds.resume');
+    Route::post('work-orders/{workOrder}/holds/{hold}/approve', [WorkOrderExecutionController::class, 'approveHold'])
+        ->name('work-orders.holds.approve');
+    Route::post('work-orders/{workOrder}/holds/{hold}/reject', [WorkOrderExecutionController::class, 'rejectHold'])
+        ->name('work-orders.holds.reject');
+    Route::delete('work-orders/{workOrder}/holds/{hold}', [WorkOrderExecutionController::class, 'cancelPendingHold'])
+        ->name('work-orders.holds.cancel');
     Route::get('work-orders/{workOrder}/blocking-candidates', [WorkOrderExecutionController::class, 'blockingCandidates'])
         ->name('work-orders.blocking-candidates');
     Route::get('work-orders/{workOrder}/attachments/{index}/{type?}', [WorkOrderController::class, 'attachment'])->name('work-orders.attachments.show');

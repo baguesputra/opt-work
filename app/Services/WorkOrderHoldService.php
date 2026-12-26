@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AuditEvent;
 use App\Models\Department;
 use App\Models\Division;
 use App\Models\Employee;
@@ -10,6 +11,8 @@ use App\Models\User;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
 use App\Models\WorkOrderHold;
+use App\Notifications\WorkOrderHoldRejected;
+use App\Notifications\WorkOrderHoldRequested;
 use App\Notifications\WorkOrderPlacedOnHold;
 use App\Notifications\WorkOrderPrerequisiteCompleted;
 use App\Notifications\WorkOrderResumedFromHold;
@@ -21,11 +24,15 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Mengelola status Tertunda (On-Hold) & kendala Work Order (1A + 2A + 4A):
- * - Membekukan jam SLA & menghentikan timer aktif sebagai histori parsial.
- * - Koordinasi Purchasing (notifikasi otomatis + visibilitas WO).
- * - Koordinasi lintas departemen via tautan WO Prasyarat / buat WO baru.
- * - Menggeser deadline_date sesuai jumlah hari kerja selama tertunda.
+ * Mengelola pengajuan, persetujuan General Manager / DGM (1A), aktivasi,
+ * dan penyelesaian status Tertunda (On-Hold) pada Work Order:
+ * - Pengajuan oleh staf/HOD/admin disimpan sebagai `pending_gm`: WO tetap
+ *   berjalan dan jam SLA TETAP AKTIF sampai GM cabang menyetujui.
+ * - Pengajuan oleh GM/DGM cabang atau Super Admin otomatis disetujui.
+ * - Pembuatan WO prasyarat ditunda sampai kendala disetujui agar tidak
+ *   meninggalkan WO yatim bila ditolak GM.
+ * - Saat disetujui: timer aktif diarsipkan sebagai histori parsial, SLA
+ *   dibekukan, dan Purchasing/tim diberi notifikasi.
  */
 class WorkOrderHoldService
 {
@@ -34,7 +41,23 @@ class WorkOrderHoldService
         private WorkOrderService $workOrderService,
         private DeadlineCalculator $deadlineCalculator,
         private HodNotificationResolver $hodNotificationResolver,
+        private TenantAccess $tenantAccess,
     ) {}
+
+    public function canDecideHold(User $user, WorkOrder $workOrder): bool
+    {
+        if ($user->isSuperAdmin()) {
+            return true;
+        }
+
+        $executingTenantId = $workOrder->target_tenant_id ?: $workOrder->tenant_id;
+
+        if (! $this->tenantAccess->canOperate($user, $executingTenantId)) {
+            return false;
+        }
+
+        return $user->hasAnyRole(['general_manager', 'deputy_general_manager']);
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -55,23 +78,19 @@ class WorkOrderHoldService
                 WorkOrderStatus::InProgress,
                 WorkOrderStatus::Revision,
             ], true)) {
-                abort(409, 'Kendala hanya dapat diinput saat Work Order berada pada tahap penugasan, pengerjaan, atau revisi.');
+                abort(409, 'Kendala hanya dapat diajukan saat Work Order berada pada tahap penugasan, pengerjaan, atau revisi.');
+            }
+
+            if ($locked->pendingHold()->exists()) {
+                abort(409, 'Sudah ada pengajuan kendala yang menunggu persetujuan General Manager.');
             }
 
             $category = WorkOrderHoldCategory::from((string) $data['category']);
             $executingTenantId = $locked->target_tenant_id ?: $locked->tenant_id;
 
-            // Arsipkan sesi timer pelaksana yang sedang berjalan agar tidak hilang & siap lanjut lagi nanti.
-            $this->workTimeLogService->finishAllActive(
-                $locked,
-                now(),
-                recordHoldLogs: true,
-                actor: $actor,
-                holdReason: (string) $data['reason'],
-            );
-
             $notifiedDepartmentId = null;
             $blockingWorkOrderId = null;
+            $prerequisitePayload = null;
 
             if ($category === WorkOrderHoldCategory::WaitingMaterial && ! empty($data['notify_purchasing'])) {
                 $notifiedDepartmentId = $this->resolvePurchasingDepartmentId(
@@ -82,8 +101,7 @@ class WorkOrderHoldService
 
             if ($category === WorkOrderHoldCategory::WaitingOtherDept) {
                 if (! empty($data['create_prerequisite_wo'])) {
-                    $prereqWo = $this->createPrerequisiteWorkOrder($actor, $locked, $executingTenantId, $data);
-                    $blockingWorkOrderId = $prereqWo->getKey();
+                    $prerequisitePayload = $this->validatePrerequisitePayload($executingTenantId, $data);
                 } elseif (filled($data['blocking_work_order_id'] ?? null)) {
                     $blockingWorkOrderId = $this->validateBlockingWorkOrder(
                         $locked,
@@ -92,10 +110,16 @@ class WorkOrderHoldService
                 }
             }
 
+            $autoApprove = $this->canDecideHold($actor, $locked);
+
             $hold = new WorkOrderHold([
                 'work_order_id' => $locked->getKey(),
                 'created_by_user_id' => $actor->getKey(),
                 'category' => $category->value,
+                'approval_status' => $autoApprove ? WorkOrderHold::APPROVAL_APPROVED : WorkOrderHold::APPROVAL_PENDING,
+                'approved_by_user_id' => $autoApprove ? $actor->getKey() : null,
+                'decided_at' => $autoApprove ? now() : null,
+                'decision_notes' => $autoApprove ? 'Disetujui otomatis oleh General Manager / Pimpinan.' : null,
                 'reason' => trim((string) $data['reason']),
                 'material_name' => filled($data['material_name'] ?? null) ? trim((string) $data['material_name']) : null,
                 'material_qty' => filled($data['material_qty'] ?? null) ? trim((string) $data['material_qty']) : null,
@@ -103,51 +127,231 @@ class WorkOrderHoldService
                 'vendor_name' => filled($data['vendor_name'] ?? null) ? trim((string) $data['vendor_name']) : null,
                 'notified_department_id' => $notifiedDepartmentId,
                 'blocking_work_order_id' => $blockingWorkOrderId,
+                'prerequisite_payload' => $prerequisitePayload,
                 'eta_date' => filled($data['eta_date'] ?? null) ? $data['eta_date'] : null,
-                'started_at' => now(),
+                'started_at' => $autoApprove ? now() : null,
                 'duration_minutes' => 0,
                 'sla_business_days_shifted' => 0,
             ]);
             $hold->forceFill(['tenant_id' => $executingTenantId]);
             $hold->save();
 
-            $locked->forceFill([
-                'on_hold_previous_status' => $from->value,
-                'on_hold_at' => now(),
-                'status' => WorkOrderStatus::OnHold->value,
-                'status_pekerjaan' => WorkOrderJobStatus::OnHold->value,
-                'awaiting_shift_handover' => false,
-            ])->save();
-
-            $hold->load(['blockingWorkOrder:id,nomor_wo,title', 'notifiedDepartment:id,nama_department']);
+            if ($autoApprove) {
+                return $this->activateHold($actor, $locked, $hold, $from, $data['reason'] ?? null);
+            }
 
             WorkOrderEvent::record(
                 $locked,
                 $actor,
-                'placed_on_hold',
+                'hold_requested',
                 $from->value,
-                WorkOrderStatus::OnHold->value,
+                $from->value,
                 [
                     'hold_id' => $hold->getKey(),
                     'category' => $category->value,
                     'category_label' => $category->label(),
                     'reason_preview' => str($hold->reason)->limit(120)->toString(),
                     'material_name' => $hold->material_name,
-                    'pr_po_number' => $hold->pr_po_number,
-                    'notified_department' => $hold->notifiedDepartment?->nama_department,
-                    'blocking_nomor_wo' => $hold->blockingWorkOrder?->nomor_wo,
                     'eta_date' => $hold->eta_date?->toDateString(),
                 ],
             );
 
-            $recipients = $this->gatherHoldRecipients($locked, $notifiedDepartmentId)
+            $gmRecipients = $this->resolveBranchGmRecipients($executingTenantId)
                 ->reject(fn (User $user): bool => $user->getKey() === $actor->getKey());
 
-            $recipients->each(
-                fn (User $recipient) => $recipient->notify(new WorkOrderPlacedOnHold($locked, $hold, $actor)),
+            $gmRecipients->each(
+                fn (User $recipient) => $recipient->notify(new WorkOrderHoldRequested($locked, $hold, $actor)),
             );
 
             return $hold;
+        });
+    }
+
+    public function approveHold(User $approver, WorkOrderHold $hold, ?string $decisionNotes = null): WorkOrderHold
+    {
+        return DB::transaction(function () use ($approver, $hold, $decisionNotes): WorkOrderHold {
+            /** @var WorkOrder $locked */
+            $locked = WorkOrder::withoutGlobalScope('tenant')
+                ->whereKey($hold->work_order_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $this->canDecideHold($approver, $locked)) {
+                abort(403, 'Hanya General Manager atau Deputy GM cabang yang berhak menyetujui kendala ini.');
+            }
+
+            /** @var WorkOrderHold $lockedHold */
+            $lockedHold = WorkOrderHold::withoutGlobalScope('tenant')
+                ->whereKey($hold->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $lockedHold->isPendingApproval()) {
+                abort(409, 'Pengajuan kendala ini sudah diputuskan atau dibatalkan.');
+            }
+
+            $from = $locked->status;
+            if (! in_array($from, [
+                WorkOrderStatus::Assigned,
+                WorkOrderStatus::InProgress,
+                WorkOrderStatus::Revision,
+            ], true)) {
+                abort(409, 'Work Order sudah tidak berada pada tahap pengerjaan aktif.');
+            }
+
+            $lockedHold->forceFill([
+                'approval_status' => WorkOrderHold::APPROVAL_APPROVED,
+                'approved_by_user_id' => $approver->getKey(),
+                'decided_at' => now(),
+                'decision_notes' => filled($decisionNotes) ? trim((string) $decisionNotes) : null,
+                'started_at' => now(),
+            ])->save();
+
+            $activated = $this->activateHold(
+                $approver,
+                $locked,
+                $lockedHold,
+                $from,
+                $lockedHold->reason,
+                isGmDecision: true,
+            );
+
+            AuditEvent::record(
+                $locked,
+                $approver,
+                'work_order.hold.approve',
+                ['approval_status' => WorkOrderHold::APPROVAL_PENDING],
+                [
+                    'approval_status' => WorkOrderHold::APPROVAL_APPROVED,
+                    'hold_id' => $activated->getKey(),
+                    'nomor_wo' => $locked->nomor_wo,
+                    'category' => $activated->category->value,
+                ],
+            );
+
+            return $activated;
+        });
+    }
+
+    public function rejectHold(User $approver, WorkOrderHold $hold, string $reason): WorkOrderHold
+    {
+        return DB::transaction(function () use ($approver, $hold, $reason): WorkOrderHold {
+            /** @var WorkOrder $locked */
+            $locked = WorkOrder::withoutGlobalScope('tenant')
+                ->whereKey($hold->work_order_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $this->canDecideHold($approver, $locked)) {
+                abort(403, 'Hanya General Manager atau Deputy GM cabang yang berhak menolak kendala ini.');
+            }
+
+            /** @var WorkOrderHold $lockedHold */
+            $lockedHold = WorkOrderHold::withoutGlobalScope('tenant')
+                ->whereKey($hold->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $lockedHold->isPendingApproval()) {
+                abort(409, 'Pengajuan kendala ini sudah diputuskan atau dibatalkan.');
+            }
+
+            $cleanReason = trim($reason);
+
+            $lockedHold->forceFill([
+                'approval_status' => WorkOrderHold::APPROVAL_REJECTED,
+                'approved_by_user_id' => $approver->getKey(),
+                'decided_at' => now(),
+                'resolved_at' => now(),
+                'resolved_by_user_id' => $approver->getKey(),
+                'decision_notes' => $cleanReason,
+            ])->save();
+
+            WorkOrderEvent::record(
+                $locked,
+                $approver,
+                'hold_rejected',
+                $locked->status->value,
+                $locked->status->value,
+                [
+                    'hold_id' => $lockedHold->getKey(),
+                    'reason' => $cleanReason,
+                ],
+            );
+
+            AuditEvent::record(
+                $locked,
+                $approver,
+                'work_order.hold.reject',
+                ['approval_status' => WorkOrderHold::APPROVAL_PENDING],
+                [
+                    'approval_status' => WorkOrderHold::APPROVAL_REJECTED,
+                    'hold_id' => $lockedHold->getKey(),
+                    'nomor_wo' => $locked->nomor_wo,
+                    'reason' => $cleanReason,
+                ],
+            );
+
+            $lockedHold->loadMissing('createdBy');
+            $recipients = $this->gatherExecutionTeamAndHandlers($locked);
+            if ($lockedHold->createdBy !== null) {
+                $recipients->push($lockedHold->createdBy);
+            }
+
+            $recipients
+                ->filter()
+                ->unique('id')
+                ->reject(fn (User $u): bool => $u->getKey() === $approver->getKey())
+                ->each(fn (User $u) => $u->notify(new WorkOrderHoldRejected($locked, $lockedHold, $approver, $cleanReason)));
+
+            return $lockedHold;
+        });
+    }
+
+    public function cancelPendingHold(User $actor, WorkOrderHold $hold): WorkOrderHold
+    {
+        return DB::transaction(function () use ($actor, $hold): WorkOrderHold {
+            /** @var WorkOrder $locked */
+            $locked = WorkOrder::withoutGlobalScope('tenant')
+                ->whereKey($hold->work_order_id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            /** @var WorkOrderHold $lockedHold */
+            $lockedHold = WorkOrderHold::withoutGlobalScope('tenant')
+                ->whereKey($hold->getKey())
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (! $lockedHold->isPendingApproval()) {
+                abort(409, 'Hanya pengajuan kendala yang masih menunggu persetujuan yang dapat dibatalkan.');
+            }
+
+            $isOwner = $lockedHold->created_by_user_id === $actor->getKey();
+            $isHandler = app(WorkOrderRequestService::class)->isTargetHandler($actor, $locked);
+
+            if (! $isOwner && ! $isHandler && ! $this->canDecideHold($actor, $locked)) {
+                abort(403, 'Anda tidak berwenang membatalkan pengajuan kendala ini.');
+            }
+
+            $lockedHold->forceFill([
+                'approval_status' => WorkOrderHold::APPROVAL_REJECTED,
+                'resolved_at' => now(),
+                'resolved_by_user_id' => $actor->getKey(),
+                'decided_at' => now(),
+                'decision_notes' => 'Dibatalkan oleh '.$actor->name.' sebelum diputuskan General Manager.',
+            ])->save();
+
+            WorkOrderEvent::record(
+                $locked,
+                $actor,
+                'hold_cancelled',
+                $locked->status->value,
+                $locked->status->value,
+                ['hold_id' => $lockedHold->getKey()],
+            );
+
+            return $lockedHold;
         });
     }
 
@@ -172,8 +376,9 @@ class WorkOrderHoldService
             }
 
             $now = now();
-            $durationMinutes = max(1, (int) $hold->started_at->diffInMinutes($now));
-            $businessDaysShifted = $this->deadlineCalculator->countBusinessDaysBetween($hold->started_at, $now);
+            $startedAt = $hold->started_at ?? $hold->decided_at ?? $hold->created_at ?? $now;
+            $durationMinutes = max(1, (int) $startedAt->diffInMinutes($now));
+            $businessDaysShifted = $this->deadlineCalculator->countBusinessDaysBetween($startedAt, $now);
 
             $hold->forceFill([
                 'resolved_at' => $now,
@@ -246,6 +451,7 @@ class WorkOrderHoldService
     {
         $waitingHolds = WorkOrderHold::withoutGlobalScope('tenant')
             ->where('blocking_work_order_id', $closedWorkOrder->getKey())
+            ->where('approval_status', WorkOrderHold::APPROVAL_APPROVED)
             ->whereNull('resolved_at')
             ->with(['workOrder.requester'])
             ->get();
@@ -266,6 +472,164 @@ class WorkOrderHoldService
                 ),
             );
         }
+    }
+
+    private function activateHold(
+        User $actor,
+        WorkOrder $locked,
+        WorkOrderHold $hold,
+        WorkOrderStatus $from,
+        ?string $holdReason = null,
+        bool $isGmDecision = false,
+    ): WorkOrderHold {
+        $executingTenantId = $locked->target_tenant_id ?: $locked->tenant_id;
+
+        // Arsipkan sesi timer pelaksana yang sedang berjalan agar tidak hilang.
+        $this->workTimeLogService->finishAllActive(
+            $locked,
+            now(),
+            recordHoldLogs: true,
+            actor: $actor,
+            holdReason: (string) ($holdReason ?? $hold->reason),
+        );
+
+        // Bila ada WO prasyarat yang tertunda menunggu approval GM, buat sekarang.
+        if ($hold->blocking_work_order_id === null && is_array($hold->prerequisite_payload) && $hold->prerequisite_payload !== []) {
+            $prereqWo = $this->createPrerequisiteWorkOrderFromPayload(
+                $hold->createdBy ?? $actor,
+                $locked,
+                $executingTenantId,
+                $hold->prerequisite_payload,
+            );
+            $hold->forceFill(['blocking_work_order_id' => $prereqWo->getKey()])->save();
+        }
+
+        $locked->forceFill([
+            'on_hold_previous_status' => $from->value,
+            'on_hold_at' => now(),
+            'status' => WorkOrderStatus::OnHold->value,
+            'status_pekerjaan' => WorkOrderJobStatus::OnHold->value,
+            'awaiting_shift_handover' => false,
+        ])->save();
+
+        $hold->load(['blockingWorkOrder:id,nomor_wo,title', 'notifiedDepartment:id,nama_department']);
+
+        WorkOrderEvent::record(
+            $locked,
+            $actor,
+            $isGmDecision ? 'hold_approved' : 'placed_on_hold',
+            $from->value,
+            WorkOrderStatus::OnHold->value,
+            [
+                'hold_id' => $hold->getKey(),
+                'category' => $hold->category->value,
+                'category_label' => $hold->category->label(),
+                'reason_preview' => str($hold->reason)->limit(120)->toString(),
+                'material_name' => $hold->material_name,
+                'pr_po_number' => $hold->pr_po_number,
+                'notified_department' => $hold->notifiedDepartment?->nama_department,
+                'blocking_nomor_wo' => $hold->blockingWorkOrder?->nomor_wo,
+                'eta_date' => $hold->eta_date?->toDateString(),
+                'decision_notes' => $hold->decision_notes,
+            ],
+        );
+
+        $recipients = $this->gatherHoldRecipients($locked, $hold->notified_department_id)
+            ->reject(fn (User $user): bool => $user->getKey() === $actor->getKey());
+
+        $recipients->each(
+            fn (User $recipient) => $recipient->notify(new WorkOrderPlacedOnHold($locked, $hold, $actor)),
+        );
+
+        return $hold;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function validatePrerequisitePayload(string $executingTenantId, array $data): array
+    {
+        $targetTenant = filled($data['prereq_target_tenant_id'] ?? null)
+            ? Tenant::query()->find((string) $data['prereq_target_tenant_id'])
+            : Tenant::query()->find($executingTenantId);
+
+        if ($targetTenant === null) {
+            throw ValidationException::withMessages([
+                'prereq_target_tenant_id' => 'Unit bisnis tujuan WO prasyarat wajib dipilih.',
+            ]);
+        }
+
+        $targetDepartment = filled($data['prereq_target_department_id'] ?? null)
+            ? Department::withoutGlobalScope('tenant')
+                ->where('tenant_id', $targetTenant->getKey())
+                ->where('is_active', true)
+                ->find((string) $data['prereq_target_department_id'])
+            : null;
+
+        $targetDivision = filled($data['prereq_target_division_id'] ?? null)
+            ? Division::withoutGlobalScope('tenant')
+                ->where('tenant_id', $targetTenant->getKey())
+                ->where('is_active', true)
+                ->find((string) $data['prereq_target_division_id'])
+            : null;
+
+        if ($targetDivision !== null && $targetDepartment === null && $targetDivision->department_id !== null) {
+            $targetDepartment = Department::withoutGlobalScope('tenant')->find($targetDivision->department_id);
+        }
+
+        if ($targetDepartment === null && $targetDivision === null) {
+            throw ValidationException::withMessages([
+                'prereq_target_department_id' => 'Departemen atau divisi tujuan WO prasyarat wajib dipilih.',
+            ]);
+        }
+
+        if (! filled($data['prereq_title'] ?? null)) {
+            throw ValidationException::withMessages([
+                'prereq_title' => 'Judul WO prasyarat wajib diisi.',
+            ]);
+        }
+
+        return [
+            'prereq_target_tenant_id' => $targetTenant->getKey(),
+            'prereq_target_department_id' => $targetDepartment?->getKey(),
+            'prereq_target_division_id' => $targetDivision?->getKey(),
+            'prereq_title' => trim((string) $data['prereq_title']),
+            'prereq_description' => trim((string) ($data['prereq_description'] ?? $data['reason'])),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function createPrerequisiteWorkOrderFromPayload(
+        User $actor,
+        WorkOrder $parentWorkOrder,
+        string $executingTenantId,
+        array $payload,
+    ): WorkOrder {
+        $targetTenant = Tenant::query()->find((string) ($payload['prereq_target_tenant_id'] ?? $executingTenantId))
+            ?? Tenant::query()->findOrFail($executingTenantId);
+
+        $targetDepartment = filled($payload['prereq_target_department_id'] ?? null)
+            ? Department::withoutGlobalScope('tenant')->find((string) $payload['prereq_target_department_id'])
+            : null;
+
+        $targetDivision = filled($payload['prereq_target_division_id'] ?? null)
+            ? Division::withoutGlobalScope('tenant')->find((string) $payload['prereq_target_division_id'])
+            : null;
+
+        return $this->workOrderService->createPrerequisiteForHold(
+            $actor,
+            $parentWorkOrder,
+            $targetTenant,
+            $targetDepartment,
+            $targetDivision,
+            [
+                'title' => (string) $payload['prereq_title'],
+                'description' => (string) $payload['prereq_description'],
+            ],
+        );
     }
 
     private function resolvePurchasingDepartmentId(string $executingTenantId, ?string $explicitDepartmentId): ?string
@@ -325,65 +689,33 @@ class WorkOrderHoldService
     }
 
     /**
-     * @param  array<string, mixed>  $data
+     * @return Collection<int, User>
      */
-    private function createPrerequisiteWorkOrder(
-        User $actor,
-        WorkOrder $parentWorkOrder,
-        string $executingTenantId,
-        array $data,
-    ): WorkOrder {
-        $targetTenant = filled($data['prereq_target_tenant_id'] ?? null)
-            ? Tenant::query()->find((string) $data['prereq_target_tenant_id'])
-            : Tenant::query()->find($executingTenantId);
+    private function resolveBranchGmRecipients(string $executingTenantId): Collection
+    {
+        $gms = User::withoutGlobalScope('tenant')
+            ->where('tenant_id', $executingTenantId)
+            ->whereHas('roles', fn ($q) => $q->whereIn('name', ['general_manager', 'deputy_general_manager']))
+            ->get();
 
-        if ($targetTenant === null) {
-            throw ValidationException::withMessages([
-                'prereq_target_tenant_id' => 'Unit bisnis tujuan WO prasyarat wajib dipilih.',
-            ]);
+        if ($gms->isNotEmpty()) {
+            return $gms->unique('id')->values();
         }
 
-        $targetDepartment = filled($data['prereq_target_department_id'] ?? null)
-            ? Department::withoutGlobalScope('tenant')
-                ->where('tenant_id', $targetTenant->getKey())
-                ->where('is_active', true)
-                ->find((string) $data['prereq_target_department_id'])
-            : null;
+        $admins = User::withoutGlobalScope('tenant')
+            ->where('tenant_id', $executingTenantId)
+            ->whereHas('roles', fn ($q) => $q->where('name', 'admin_tenant'))
+            ->get();
 
-        $targetDivision = filled($data['prereq_target_division_id'] ?? null)
-            ? Division::withoutGlobalScope('tenant')
-                ->where('tenant_id', $targetTenant->getKey())
-                ->where('is_active', true)
-                ->find((string) $data['prereq_target_division_id'])
-            : null;
-
-        if ($targetDivision !== null && $targetDepartment === null && $targetDivision->department_id !== null) {
-            $targetDepartment = Department::withoutGlobalScope('tenant')->find($targetDivision->department_id);
+        if ($admins->isNotEmpty()) {
+            return $admins->unique('id')->values();
         }
 
-        if ($targetDepartment === null && $targetDivision === null) {
-            throw ValidationException::withMessages([
-                'prereq_target_department_id' => 'Departemen atau divisi tujuan WO prasyarat wajib dipilih.',
-            ]);
-        }
-
-        if (! filled($data['prereq_title'] ?? null)) {
-            throw ValidationException::withMessages([
-                'prereq_title' => 'Judul WO prasyarat wajib diisi.',
-            ]);
-        }
-
-        return $this->workOrderService->createPrerequisiteForHold(
-            $actor,
-            $parentWorkOrder,
-            $targetTenant,
-            $targetDepartment,
-            $targetDivision,
-            [
-                'title' => (string) $data['prereq_title'],
-                'description' => (string) ($data['prereq_description'] ?? $data['reason']),
-            ],
-        );
+        return User::withoutGlobalScope('tenant')
+            ->where('is_super_admin', true)
+            ->get()
+            ->unique('id')
+            ->values();
     }
 
     /**

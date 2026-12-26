@@ -1,6 +1,6 @@
 import type { InertiaConfig } from '@inertiajs/core';
 import { Link, usePage } from '@inertiajs/react';
-import { FileClock, Hourglass } from 'lucide-react';
+import { FileClock, Hourglass, PauseCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import {
@@ -13,7 +13,7 @@ export function ApprovalTabsHeader({
     meta,
     className,
 }: {
-    activeTab: 'requests' | 'extends';
+    activeTab: 'requests' | 'extends' | 'holds';
     meta?: ReactNode;
     className?: string;
 }) {
@@ -34,9 +34,11 @@ export function ApprovalTabsHeader({
         Boolean(can?.['work-order.extend-approve']) ||
         Boolean(can?.['work-planning.approve']) ||
         isSuperAdmin;
+    const canDecideHolds = Boolean(navCounts?.canDecideHolds) || isSuperAdmin;
 
     const pendingApprovals = navCounts?.pendingApprovals ?? 0;
     const pendingExtends = navCounts?.pendingExtends ?? 0;
+    const pendingHoldApprovals = navCounts?.pendingHoldApprovals ?? 0;
 
     return (
         <div
@@ -113,6 +115,42 @@ export function ApprovalTabsHeader({
                             </span>
                         )}
                         {activeTab === 'extends' && (
+                            <span
+                                aria-hidden="true"
+                                className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
+                            />
+                        )}
+                    </Link>
+                )}
+
+                {(canDecideHolds || activeTab === 'holds') && (
+                    <Link
+                        href={`/${activeTenant}/work-orders/hold-approvals`}
+                        prefetch
+                        aria-current={activeTab === 'holds' ? 'page' : undefined}
+                        className={cn(
+                            'relative inline-flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-xs whitespace-nowrap transition-colors',
+                            activeTab === 'holds'
+                                ? 'font-semibold text-ink'
+                                : 'font-medium text-ink-muted hover:text-ink',
+                        )}
+                    >
+                        <PauseCircle
+                            aria-hidden="true"
+                            className={cn(
+                                'size-3.5 shrink-0',
+                                activeTab === 'holds'
+                                    ? 'text-brand'
+                                    : 'text-ink-subtle',
+                            )}
+                        />
+                        <span>Persetujuan Kendala</span>
+                        {pendingHoldApprovals > 0 && (
+                            <span className="rounded-full bg-danger-subtle px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-danger tabular-nums">
+                                {pendingHoldApprovals > 99 ? '99+' : pendingHoldApprovals}
+                            </span>
+                        )}
+                        {activeTab === 'holds' && (
                             <span
                                 aria-hidden="true"
                                 className="absolute inset-x-0 -bottom-px h-[2.5px] bg-brand"
