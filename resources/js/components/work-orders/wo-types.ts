@@ -6,6 +6,7 @@ import type {
     HoldView,
     PurchasingDeptOption,
 } from '@/components/work-orders/hold-blocker-panel';
+import type { CurrentLocationNode } from '@/components/work-orders/location-picker';
 import type {
     ExecutionSummary,
     WorkLogItem,
@@ -35,6 +36,8 @@ export type WorkOrderDetail = {
     personnel_count?: number | null;
     requested_schedule_date: string | null;
     location: string | null;
+    location_id?: string | null;
+    location_detail?: string | null;
     target_tenant_id?: string;
     target_department_id: string | null;
     target_division_id?: string | null;
@@ -159,6 +162,7 @@ export type WorkDataView = {
 export type ShowPageProps = InertiaConfig['sharedPageProps'] & {
     flash?: { success?: string | null; error?: string | null };
     workOrder: WorkOrderDetail;
+    current_location_node?: CurrentLocationNode | null;
     requester_department_name?: string | null;
     employees: EmployeeOption[];
     assignees: EmployeeOption[];

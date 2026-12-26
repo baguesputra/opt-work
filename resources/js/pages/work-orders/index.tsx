@@ -12,6 +12,7 @@ import {
     Hourglass,
     Inbox,
     Lock,
+    MapPin,
     PauseCircle,
     Plus,
     RefreshCw,
@@ -72,6 +73,9 @@ type WorkOrder = {
     nomor_wo: string;
     title: string;
     description: string;
+    location?: string | null;
+    location_id?: string | null;
+    location_detail?: string | null;
     category: 'normal' | 'accident' | 'owner';
     incident_type?: IncidentType;
     loss_impact_type?: string | null;
@@ -144,7 +148,15 @@ type Filters = {
 };
 
 type DepartmentOption = { id: string; nama_department: string | null };
-type LocationFilterOption = { id: string; name: string; full_path: string; type: string; parent_id: string | null };
+type LocationFilterOption = {
+    id: string;
+    name: string;
+    full_path: string;
+    type: string;
+    parent_id: string | null;
+    depth?: number;
+    root_name?: string;
+};
 
 type WorkOrderTab = 'all' | 'mine' | 'unit' | 'on_hold' | 'archive';
 
@@ -341,6 +353,13 @@ function WorkOrderMobileCard({
             <p className="mt-1 line-clamp-2 text-xs text-ink-muted">
                 {workOrder.description}
             </p>
+
+            {workOrder.location && (
+                <p className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded bg-surface-raised px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                    <MapPin className="size-3 shrink-0 text-brand" aria-hidden />
+                    <span className="truncate">{workOrder.location}</span>
+                </p>
+            )}
 
             <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <CategoryBadge category={workOrder.category} />
@@ -949,7 +968,9 @@ export default function WorkOrders({
                                         </SelectItem>
                                         {locations.map((loc) => (
                                             <SelectItem key={loc.id} value={loc.id}>
-                                                {loc.full_path}
+                                                {(loc.depth ?? 0) > 0
+                                                    ? `└ ${loc.full_path}`
+                                                    : loc.full_path}
                                             </SelectItem>
                                         ))}
                                     </SelectContent>
@@ -1261,6 +1282,20 @@ export default function WorkOrders({
                                                         <p className="mt-0.5 truncate text-xs text-ink-subtle">
                                                             {wo.description}
                                                         </p>
+                                                        {wo.location && (
+                                                            <p
+                                                                className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-surface-raised px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted"
+                                                                title={wo.location}
+                                                            >
+                                                                <MapPin
+                                                                    className="size-2.5 shrink-0 text-brand"
+                                                                    aria-hidden
+                                                                />
+                                                                <span className="truncate">
+                                                                    {wo.location}
+                                                                </span>
+                                                            </p>
+                                                        )}
                                                     </TableCell>
 
                                                     <TableCell className="max-w-[240px]">
@@ -1438,6 +1473,20 @@ export default function WorkOrders({
                                                         <p className="mt-0.5 truncate text-xs text-ink-subtle">
                                                             {wo.description}
                                                         </p>
+                                                        {wo.location && (
+                                                            <p
+                                                                className="mt-1 inline-flex max-w-full items-center gap-1 rounded bg-surface-raised px-1.5 py-0.5 text-[10.5px] font-medium text-ink-muted"
+                                                                title={wo.location}
+                                                            >
+                                                                <MapPin
+                                                                    className="size-2.5 shrink-0 text-brand"
+                                                                    aria-hidden
+                                                                />
+                                                                <span className="truncate">
+                                                                    {wo.location}
+                                                                </span>
+                                                            </p>
+                                                        )}
                                                     </TableCell>
 
                                                     <TableCell className="max-w-[240px]">

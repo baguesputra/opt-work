@@ -110,13 +110,7 @@ class WorkOrderRequestService
             ->whereNull('department_id')
             ->groupBy('tenant_id');
 
-        $locationsByTenant = Location::withoutGlobalScope('tenant')
-            ->where('is_active', true)
-            ->ordered()
-            ->get(['id', 'tenant_id', 'parent_id', 'code', 'name', 'type', 'sort_order'])
-            ->groupBy('tenant_id');
-
-        return $tenants->map(function (Tenant $t) use ($departmentsByTenant, $subDivisionsByDeptId, $standaloneByTenant, $locationsByTenant): array {
+        return $tenants->map(function (Tenant $t) use ($departmentsByTenant, $subDivisionsByDeptId, $standaloneByTenant): array {
             $depts = ($departmentsByTenant->get($t->getKey()) ?? collect())
                 ->map(fn (Department $d): array => [
                     'id' => $d->getKey(),
@@ -143,42 +137,21 @@ class WorkOrderRequestService
                 ->values()
                 ->all();
 
-            $tenantLocs = $locationsByTenant->get($t->getKey()) ?? collect();
-            $locById = $tenantLocs->keyBy('id');
-
-            $locations = $tenantLocs
-                ->map(function (Location $loc) use ($locById): array {
-                    $parts = [$loc->name];
-                    $parentId = $loc->parent_id;
-                    $depth = 0;
-                    $visited = [$loc->getKey()];
-                    while ($parentId !== null && $depth < 4) {
-                        if (in_array($parentId, $visited, true)) {
-                            break;
-                        }
-                        $visited[] = $parentId;
-                        $parent = $locById->get($parentId);
-                        if ($parent === null) {
-                            break;
-                        }
-                        array_unshift($parts, $parent->name);
-                        $parentId = $parent->parent_id;
-                        $depth++;
-                    }
-
-                    return [
-                        'id' => $loc->getKey(),
-                        'parent_id' => $loc->parent_id,
-                        'code' => $loc->code,
-                        'name' => $loc->name,
-                        'type' => $loc->type,
-                        'type_label' => $loc->typeLabel(),
-                        'full_path' => implode(' › ', $parts),
-                    ];
-                })
-                ->sortBy('full_path')
-                ->values()
-                ->all();
+            $locations = array_map(
+                fn (array $loc): array => [
+                    'id' => $loc['id'],
+                    'parent_id' => $loc['parent_id'],
+                    'code' => $loc['code'],
+                    'name' => $loc['name'],
+                    'type' => $loc['type'],
+                    'type_label' => $loc['type_label'],
+                    'depth' => $loc['depth'],
+                    'root_id' => $loc['root_id'],
+                    'root_name' => $loc['root_name'],
+                    'full_path' => $loc['full_path'],
+                ],
+                Location::treeOrderedForTenant($t->getKey(), onlyActive: true),
+            );
 
             return [
                 'id' => $t->getKey(),

@@ -70,6 +70,7 @@ import {
     PendingHoldBanner,
     PlaceHoldDialog,
 } from '@/components/work-orders/hold-blocker-panel';
+import { LocationPicker } from '@/components/work-orders/location-picker';
 import {
     formatMinutesCompact,
     ShiftLogDialog,
@@ -1313,6 +1314,7 @@ export default function ShowWorkOrder(props: PageProps) {
                     {props.can_edit_request && (
                         <ReviseRequestPanel
                             workOrder={workOrder}
+                            currentLocationNode={props.current_location_node ?? null}
                             departments={props.departments}
                             targetBranches={props.targetBranches ?? []}
                             workTypes={props.workTypes ?? []}
@@ -2788,11 +2790,13 @@ function PlanningPanel({
  */
 function ReviseRequestPanel({
     workOrder,
+    currentLocationNode = null,
     targetBranches,
     workTypes,
     canResubmit,
 }: {
     workOrder: PageProps['workOrder'];
+    currentLocationNode?: PageProps['current_location_node'];
     departments: PageProps['departments'];
     targetBranches: TargetBranchOption[];
     workTypes: WorkTypeOption[];
@@ -2812,6 +2816,8 @@ function ReviseRequestPanel({
         title: string;
         description: string;
         location: string;
+        location_id: string;
+        location_detail: string;
         category: 'normal' | 'accident' | 'owner';
         incident_type: IncidentType;
         loss_impact_type: string;
@@ -2827,6 +2833,8 @@ function ReviseRequestPanel({
         title: workOrder.title,
         description: workOrder.description,
         location: workOrder.location ?? '',
+        location_id: workOrder.location_id ?? '',
+        location_detail: workOrder.location_detail ?? '',
         category: workOrder.category,
         incident_type: workOrder.incident_type ?? 'operational',
         loss_impact_type: workOrder.loss_impact_type ?? '',
@@ -2843,6 +2851,23 @@ function ReviseRequestPanel({
         damage_type: workOrder.damage_type ?? '',
         personnel_count: workOrder.personnel_count ?? null,
     });
+
+    const originBranch = useMemo(
+        () =>
+            targetBranches.find((b) => b.id === workOrder.tenant?.id) ??
+            targetBranches.find(
+                (b) => b.code.toLowerCase() === tenant.toLowerCase(),
+            ) ??
+            null,
+        [targetBranches, workOrder.tenant?.id, tenant],
+    );
+
+    const selectedTargetBranch = useMemo(
+        () =>
+            targetBranches.find((b) => b.id === form.data.target_tenant_id) ??
+            null,
+        [targetBranches, form.data.target_tenant_id],
+    );
 
     return (
         <>
@@ -2975,6 +3000,15 @@ function ReviseRequestPanel({
                                         form.setData((prev) => ({
                                             ...prev,
                                             ...next,
+                                            ...(next.target_tenant_id !== prev.target_tenant_id &&
+                                            prev.location_id &&
+                                            !(
+                                                originBranch?.locations?.some(
+                                                    (l) => l.id === prev.location_id,
+                                                ) ?? false
+                                            )
+                                                ? { location_id: '', location_detail: '', location: '' }
+                                                : {}),
                                         }))
                                     }
                                     errors={{
@@ -2990,51 +3024,49 @@ function ReviseRequestPanel({
                                 />
                             )}
 
-                            <div className="grid gap-3 sm:grid-cols-2">
-                                <div className="space-y-1">
-                                    <Label
-                                        htmlFor="request-location"
-                                        className="text-xs"
-                                    >
-                                        Lokasi (opsional)
-                                    </Label>
-                                    <Input
-                                        id="request-location"
-                                        value={form.data.location}
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'location',
-                                                event.target.value,
-                                            )
-                                        }
-                                        aria-invalid={Boolean(
-                                            form.errors.location,
-                                        )}
-                                    />
-                                    {form.errors.location && (
-                                        <p className="text-xs text-danger">
-                                            {form.errors.location}
-                                        </p>
-                                    )}
-                                </div>
+                            <LocationPicker
+                                originBranch={originBranch}
+                                targetBranch={selectedTargetBranch}
+                                branchName={selectedTargetBranch?.code?.toUpperCase()}
+                                locationId={form.data.location_id}
+                                locationDetail={form.data.location_detail}
+                                locationText={form.data.location}
+                                currentLocationNode={currentLocationNode}
+                                legacyFallbackText={
+                                    !workOrder.location_id
+                                        ? workOrder.location
+                                        : null
+                                }
+                                onChange={(next) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        ...next,
+                                    }))
+                                }
+                                errors={{
+                                    location_id: form.errors.location_id,
+                                    location_detail: form.errors.location_detail,
+                                    location: form.errors.location,
+                                }}
+                                idPrefix="request-location"
+                            />
 
-                                <WorkTypeSelector
-                                    workTypes={workTypes}
-                                    workTypeId={form.data.work_type_id}
-                                    customText={form.data.damage_type}
-                                    onChange={(next) =>
-                                        form.setData((prev) => ({
-                                            ...prev,
-                                            work_type_id: next.work_type_id,
-                                            damage_type: next.damage_type,
-                                        }))
-                                    }
-                                    errorWorkTypeId={form.errors.work_type_id}
-                                    errorCustomText={form.errors.damage_type}
-                                    idPrefix="request-work-type"
-                                    compact
-                                />
-                            </div>
+                            <WorkTypeSelector
+                                workTypes={workTypes}
+                                workTypeId={form.data.work_type_id}
+                                customText={form.data.damage_type}
+                                onChange={(next) =>
+                                    form.setData((prev) => ({
+                                        ...prev,
+                                        work_type_id: next.work_type_id,
+                                        damage_type: next.damage_type,
+                                    }))
+                                }
+                                errorWorkTypeId={form.errors.work_type_id}
+                                errorCustomText={form.errors.damage_type}
+                                idPrefix="request-work-type"
+                                compact
+                            />
 
                             <div className="space-y-1">
                                 <Label

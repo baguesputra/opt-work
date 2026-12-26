@@ -33,6 +33,10 @@ export type LocationOption = {
     name: string;
     type: string;
     type_label?: string;
+    depth?: number;
+    root_id?: string;
+    root_name?: string;
+    is_active?: boolean;
     full_path: string;
 };
 

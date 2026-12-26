@@ -254,7 +254,11 @@ class WorkOrderController extends Controller
         }
 
         if (filled($validated['location_id'] ?? null)) {
-            $query->where('location_id', $validated['location_id']);
+            $activeTenantForLoc = tenant()?->getTenantKey();
+            $filterLocIds = $activeTenantForLoc !== null
+                ? Location::selfAndDescendantIds($validated['location_id'], $activeTenantForLoc)
+                : [$validated['location_id']];
+            $query->whereIn('location_id', $filterLocIds);
         }
 
         if ($tab === 'mine') {
@@ -359,6 +363,9 @@ class WorkOrderController extends Controller
                 'nomor_wo' => $workOrder->nomor_wo,
                 'title' => $workOrder->title,
                 'description' => $workOrder->description,
+                'location' => $workOrder->location,
+                'location_id' => $workOrder->location_id,
+                'location_detail' => $workOrder->location_detail,
                 'category' => $workOrder->category->value,
                 'incident_type' => $workOrder->incident_type?->value ?? 'operational',
                 'loss_impact_type' => $workOrder->loss_impact_type,
@@ -564,7 +571,11 @@ class WorkOrderController extends Controller
         }
 
         if (filled($validated['location_id'] ?? null)) {
-            $query->where('location_id', $validated['location_id']);
+            $activeTenantForLoc = tenant()?->getTenantKey();
+            $filterLocIds = $activeTenantForLoc !== null
+                ? Location::selfAndDescendantIds($validated['location_id'], $activeTenantForLoc)
+                : [$validated['location_id']];
+            $query->whereIn('location_id', $filterLocIds);
         }
 
         if ($tab === 'mine') {
@@ -842,11 +853,14 @@ class WorkOrderController extends Controller
             $validated['damage_type'] ?? null,
         );
 
+        $originTenant = Tenant::current() ?? $targetTenant;
         [$locationId, $locationDetail, $locationSnapshot] = $this->resolveAndValidateLocation(
+            $originTenant,
             $targetTenant,
             $validated['location_id'] ?? null,
             $validated['location_detail'] ?? null,
             $validated['location'] ?? null,
+            null,
         );
         $validated['location_id'] = $locationId;
         $validated['location_detail'] = $locationDetail;
@@ -881,6 +895,7 @@ class WorkOrderController extends Controller
 
         return Inertia::render('work-orders/edit', [
             'workOrder' => $workOrder,
+            'currentLocationNode' => $this->currentLocationNodePayload($workOrder),
             'departments' => Department::query()
                 ->where('is_active', true)
                 ->orderBy('nama_department')
@@ -912,11 +927,14 @@ class WorkOrderController extends Controller
             $validated['damage_type'] ?? null,
         );
 
+        $originTenant = $workOrder->tenant ?? Tenant::current() ?? $targetTenant;
         [$locationId, $locationDetail, $locationSnapshot] = $this->resolveAndValidateLocation(
+            $originTenant,
             $targetTenant,
             $validated['location_id'] ?? null,
             $validated['location_detail'] ?? null,
             $validated['location'] ?? null,
+            $workOrder,
         );
 
         $incident = $this->workOrderService->normalizeIncidentFields($validated);
@@ -1421,11 +1439,14 @@ class WorkOrderController extends Controller
             $validated['damage_type'] ?? null,
         );
 
+        $originTenant = $workOrder->tenant ?? Tenant::current() ?? $targetTenant;
         [$locationId, $locationDetail, $locationSnapshot] = $this->resolveAndValidateLocation(
+            $originTenant,
             $targetTenant,
             $validated['location_id'] ?? null,
             $validated['location_detail'] ?? null,
             $validated['location'] ?? null,
+            $workOrder,
         );
 
         $incident = $this->workOrderService->normalizeIncidentFields($validated);
@@ -1849,6 +1870,9 @@ class WorkOrderController extends Controller
                 'nomor_wo' => $workOrder->nomor_wo,
                 'title' => $workOrder->title,
                 'description' => $workOrder->description,
+                'location' => $workOrder->location,
+                'location_id' => $workOrder->location_id,
+                'location_detail' => $workOrder->location_detail,
                 'category' => $workOrder->category->value,
                 'status' => $workOrder->status->value,
                 'location' => $workOrder->location,
@@ -2358,6 +2382,7 @@ class WorkOrderController extends Controller
 
         return Inertia::render('work-orders/show', [
             'workOrder' => $workOrderModel,
+            'current_location_node' => $this->currentLocationNodePayload($workOrderModel),
             'requester_department_name' => $requesterDepartmentName,
             'employees' => $employees,
             'assignees' => $assignees,
@@ -2836,32 +2861,42 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * Validasi & bentuk snapshot teks lokasi berdasarkan master penempatan
-     * cabang tujuan. Wajib memilih master bila cabang tujuan memiliki >= 1
-     * lokasi aktif; fallback ke teks bebas bila belum dikonfigurasi.
+     * Validasi & bentuk snapshot teks lokasi berdasarkan master penempatan.
+     * - 3A: WO baru WAJIB memilih `location_id` bila cabang tujuan punya >= 1
+     *   lokasi aktif (meski teks bebas `location` dikirim).
+     * - Lintas cabang: izinkan `location_id` dari cabang asal maupun tujuan.
+     * - Kompatibel mundur: edit WO lama bertulisan bebas (atau lokasi lama yang
+     *   telah dinonaktifkan) tetap aman disimpan.
      *
      * @return array{0: string|null, 1: string|null, 2: string|null}
      */
     private function resolveAndValidateLocation(
+        Tenant $originTenant,
         Tenant $targetTenant,
         ?string $locationId,
         ?string $locationDetail,
         ?string $fallbackText,
+        ?WorkOrder $existingWorkOrder = null,
     ): array {
-        $hasMasterLocations = Location::withoutGlobalScope('tenant')
+        $targetHasLocations = Location::withoutGlobalScope('tenant')
             ->where('tenant_id', $targetTenant->getKey())
             ->where('is_active', true)
             ->exists();
 
+        $allowedTenantIds = array_values(array_unique([
+            (string) $originTenant->getKey(),
+            (string) $targetTenant->getKey(),
+        ]));
+
         $trimmedDetail = filled($locationDetail) ? trim($locationDetail) : null;
         $trimmedFallback = filled($fallbackText) ? trim($fallbackText) : null;
 
-        if (! $hasMasterLocations) {
-            return [null, $trimmedDetail, $trimmedFallback];
-        }
-
         if (! filled($locationId)) {
-            if ($trimmedFallback !== null) {
+            if (! $targetHasLocations) {
+                return [null, $trimmedDetail, $trimmedFallback];
+            }
+
+            if ($existingWorkOrder !== null && $existingWorkOrder->location_id === null && $trimmedFallback !== null) {
                 return [null, $trimmedDetail, $trimmedFallback];
             }
 
@@ -2872,13 +2907,21 @@ class WorkOrderController extends Controller
 
         /** @var Location|null $location */
         $location = Location::withoutGlobalScope('tenant')
-            ->where('tenant_id', $targetTenant->getKey())
-            ->where('is_active', true)
+            ->whereIn('tenant_id', $allowedTenantIds)
             ->find($locationId);
 
         if ($location === null) {
             throw ValidationException::withMessages([
-                'location_id' => 'Lokasi yang dipilih tidak aktif atau bukan milik cabang '.$targetTenant->name.'.',
+                'location_id' => 'Lokasi yang dipilih bukan milik cabang asal maupun tujuan Work Order.',
+            ]);
+        }
+
+        $isUnchangedExisting = $existingWorkOrder !== null
+            && (string) $existingWorkOrder->location_id === (string) $location->getKey();
+
+        if (! $location->is_active && ! $isUnchangedExisting) {
+            throw ValidationException::withMessages([
+                'location_id' => 'Lokasi yang dipilih sudah tidak aktif. Silakan pilih lokasi aktif lainnya.',
             ]);
         }
 
@@ -2891,9 +2934,37 @@ class WorkOrderController extends Controller
     }
 
     /**
-     * Daftar lokasi aktif cabang berjalan untuk dropdown filter index Work Order.
+     * Metadata node lokasi saat ini (termasuk bila sudah dinonaktifkan) untuk
+     * halaman edit / revisi WO.
      *
-     * @return list<array{id: string, name: string, full_path: string, type: string, parent_id: string|null}>
+     * @return array{id: string, tenant_id: string, name: string, full_path: string, type_label: string, is_active: bool}|null
+     */
+    private function currentLocationNodePayload(WorkOrder $workOrder): ?array
+    {
+        if (! filled($workOrder->location_id)) {
+            return null;
+        }
+
+        $loc = Location::withoutGlobalScope('tenant')->find($workOrder->location_id);
+        if ($loc === null) {
+            return null;
+        }
+
+        return [
+            'id' => (string) $loc->getKey(),
+            'tenant_id' => (string) $loc->tenant_id,
+            'name' => $loc->name,
+            'full_path' => $loc->fullPath(),
+            'type_label' => $loc->typeLabel(),
+            'is_active' => (bool) $loc->is_active,
+        ];
+    }
+
+    /**
+     * Daftar lokasi aktif cabang berjalan dalam urutan pohon (`sort_order`)
+     * untuk dropdown filter hierarkis index Work Order.
+     *
+     * @return list<array{id: string, name: string, full_path: string, type: string, parent_id: string|null, depth: int, root_name: string}>
      */
     private function activeLocationsFilterPayload(): array
     {
@@ -2902,22 +2973,18 @@ class WorkOrderController extends Controller
             return [];
         }
 
-        return Location::withoutGlobalScope('tenant')
-            ->where('tenant_id', $tenantId)
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->orderBy('name')
-            ->get()
-            ->map(fn (Location $loc): array => [
-                'id' => $loc->getKey(),
-                'name' => $loc->name,
-                'full_path' => $loc->fullPath(),
-                'type' => $loc->type,
-                'parent_id' => $loc->parent_id,
-            ])
-            ->sortBy('full_path', SORT_NATURAL | SORT_FLAG_CASE)
-            ->values()
-            ->all();
+        return array_map(
+            fn (array $loc): array => [
+                'id' => $loc['id'],
+                'name' => $loc['name'],
+                'full_path' => $loc['full_path'],
+                'type' => $loc['type'],
+                'parent_id' => $loc['parent_id'],
+                'depth' => $loc['depth'],
+                'root_name' => $loc['root_name'],
+            ],
+            Location::treeOrderedForTenant($tenantId, onlyActive: true),
+        );
     }
 
     /**

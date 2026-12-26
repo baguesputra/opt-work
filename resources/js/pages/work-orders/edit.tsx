@@ -8,7 +8,10 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { WorkOrderCategoryChoice } from '@/components/work-order-category-choice';
 import { IncidentClassificationField } from '@/components/work-orders/incident-classification-field';
-import { LocationPicker } from '@/components/work-orders/location-picker';
+import {
+    LocationPicker,
+    type CurrentLocationNode,
+} from '@/components/work-orders/location-picker';
 import type { IncidentType } from '@/components/incident-type-badge';
 import {
     PersonnelRequirementField,
@@ -27,6 +30,7 @@ type CategoryOption = {
 
 type WorkOrder = {
     id: string;
+    tenant_id?: string;
     nomor_wo: string;
     title: string;
     description: string;
@@ -48,6 +52,7 @@ type WorkOrder = {
 
 type PageProps = {
     workOrder: WorkOrder;
+    currentLocationNode?: CurrentLocationNode | null;
     targetBranches: TargetBranchOption[];
     workTypes: WorkTypeOption[];
     categories: CategoryOption[];
@@ -62,6 +67,7 @@ EditWorkOrder.layout = {
 
 export default function EditWorkOrder({
     workOrder,
+    currentLocationNode = null,
     targetBranches = [],
     workTypes = [],
     categories,
@@ -125,10 +131,18 @@ export default function EditWorkOrder({
 
     const activeTenantId = useMemo(
         () =>
+            workOrder.tenant_id ??
             targetBranches.find(
                 (branch) => branch.code.toLowerCase() === tenant.toLowerCase(),
-            )?.id ?? null,
-        [targetBranches, tenant],
+            )?.id ??
+            null,
+        [workOrder.tenant_id, targetBranches, tenant],
+    );
+
+    const originBranch = useMemo(
+        () =>
+            targetBranches.find((b) => b.id === activeTenantId) ?? null,
+        [targetBranches, activeTenantId],
     );
 
     const isUrgentCategory = form.data.category !== 'normal';
@@ -298,11 +312,18 @@ export default function EditWorkOrder({
                             </div>
 
                             <LocationPicker
-                                locations={selectedBranch?.locations ?? []}
+                                originBranch={originBranch}
+                                targetBranch={selectedBranch}
                                 branchName={selectedBranch?.code?.toUpperCase()}
                                 locationId={form.data.location_id}
                                 locationDetail={form.data.location_detail}
                                 locationText={form.data.location}
+                                currentLocationNode={currentLocationNode}
+                                legacyFallbackText={
+                                    !workOrder.location_id
+                                        ? workOrder.location
+                                        : null
+                                }
                                 onChange={(next) =>
                                     form.setData((prev) => ({
                                         ...prev,

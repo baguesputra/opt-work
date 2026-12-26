@@ -170,8 +170,24 @@ export function WoPropertiesInspector({
                             <MapPin className="size-3 shrink-0 text-ink-subtle" aria-hidden="true" />
                             <span className="truncate">Lokasi / Area</span>
                         </dt>
-                        <dd className="mt-0.5 truncate font-medium text-ink" title={workOrder.location?.trim() || undefined}>
-                            {workOrder.location?.trim() || '—'}
+                        <dd className="mt-0.5 font-medium text-ink" title={workOrder.location?.trim() || undefined}>
+                            {(() => {
+                                const raw = workOrder.location?.trim() || '';
+                                const detail = workOrder.location_detail?.trim() || '';
+                                if (!raw) return '—';
+                                if (detail && raw.includes(' — ')) {
+                                    const pathPart = raw.split(' — ')[0];
+                                    return (
+                                        <span className="block space-y-0.5">
+                                            <span className="block leading-snug">{pathPart}</span>
+                                            <span className="block text-[10.5px] font-normal leading-snug text-ink-subtle">
+                                                {detail}
+                                            </span>
+                                        </span>
+                                    );
+                                }
+                                return <span className="block truncate">{raw}</span>;
+                            })()}
                         </dd>
                     </div>
                     <div className="min-w-0">

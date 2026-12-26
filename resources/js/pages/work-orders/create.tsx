@@ -321,6 +321,14 @@ export default function CreateWorkOrder({
         form.data.target_department_id || form.data.target_division_id,
     );
     const hasDescription = form.data.description.trim().length > 0;
+    const originBranch = useMemo(
+        () =>
+            targetBranches.find((b) => b.id === defaultTargetTenantId) ?? null,
+        [targetBranches, defaultTargetTenantId],
+    );
+    const requiresMasterLocation =
+        (selectedBranch?.locations?.length ?? 0) > 0;
+    const hasLocation = !requiresMasterLocation || Boolean(form.data.location_id);
 
     const targetDisplay = hasTargetUnit
         ? `${selectedBranch?.code ? `${selectedBranch.code.toUpperCase()} · ` : ''}${targetUnitLabel}`
@@ -438,7 +446,13 @@ export default function CreateWorkOrder({
                                         form.setData((prev) => ({
                                             ...prev,
                                             ...next,
-                                            ...(next.target_tenant_id !== prev.target_tenant_id
+                                            ...(next.target_tenant_id !== prev.target_tenant_id &&
+                                            prev.location_id &&
+                                            !(
+                                                originBranch?.locations?.some(
+                                                    (l) => l.id === prev.location_id,
+                                                ) ?? false
+                                            )
                                                 ? { location_id: '', location_detail: '', location: '' }
                                                 : {}),
                                         }))
@@ -491,9 +505,10 @@ export default function CreateWorkOrder({
                                 )}
                             </div>
 
-                            {/* Lokasi (Master hierarkis bila tersedia, fallback teks bebas) */}
+                            {/* Lokasi (Searchable Combobox + Cross-Branch Switcher) */}
                             <LocationPicker
-                                locations={selectedBranch?.locations ?? []}
+                                originBranch={originBranch}
+                                targetBranch={selectedBranch}
                                 branchName={selectedBranch?.code?.toUpperCase()}
                                 locationId={form.data.location_id}
                                 locationDetail={form.data.location_detail}
@@ -875,6 +890,9 @@ export default function CreateWorkOrder({
                                     label: 'Unit Tujuan',
                                     done: hasTargetUnit,
                                 },
+                                ...(requiresMasterLocation
+                                    ? [{ label: 'Lokasi', done: hasLocation }]
+                                    : []),
                                 { label: 'Keterangan', done: hasDescription },
                             ].map((item) => (
                                 <span
