@@ -8,6 +8,7 @@ import {
     ChevronLeft,
     ChevronRight,
     Clock,
+    Pause,
     Plus,
     ShieldAlert,
     User,
@@ -28,6 +29,13 @@ import {
 
 export type CalendarBucket = 'pending' | 'in_progress' | 'completed';
 
+export type CalendarVisualTier =
+    | 'completed'
+    | 'open'
+    | 'escalation_1'
+    | 'escalation_2'
+    | 'escalation_final';
+
 export type CalendarWorkOrderEvent = {
     id: string;
     nomor_wo: string;
@@ -38,6 +46,10 @@ export type CalendarWorkOrderEvent = {
     status: string;
     status_label: string;
     bucket: CalendarBucket;
+    visual_tier?: CalendarVisualTier;
+    escalation_level_label?: string | null;
+    is_on_hold?: boolean;
+    days_late?: number;
     is_urgent: boolean;
     calendar_date: string;
     scheduled_date: string | null;
@@ -64,16 +76,25 @@ export type DashboardCalendarData = {
     month: string;
     today: string;
     events: CalendarWorkOrderEvent[];
+    tier_labels?: {
+        escalation_1?: string;
+        escalation_2?: string;
+        escalation_final?: string;
+    };
     counts: {
         all: number;
         pending: number;
         in_progress: number;
         completed: number;
         urgent: number;
+        open?: number;
+        escalation_1?: number;
+        escalation_2?: number;
+        escalation_final?: number;
     };
 };
 
-type CalendarFilter = 'all' | 'pending' | 'in_progress' | 'completed';
+type CalendarFilter = 'all' | CalendarVisualTier;
 
 const WEEKDAYS_SHORT = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
 
@@ -136,26 +157,74 @@ function buildMonthCells(year: number, monthIdx: number): Date[] {
     );
 }
 
-function eventChipStyle(ev: CalendarWorkOrderEvent): string {
-    if (ev.bucket === 'completed') {
-        return 'border-emerald-200/90 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300';
+function resolveVisualTier(ev: CalendarWorkOrderEvent): CalendarVisualTier {
+    if (ev.visual_tier) {
+        return ev.visual_tier;
     }
-    if (ev.is_urgent) {
-        return 'border-red-200/90 bg-red-50 text-red-800 dark:border-red-900/60 dark:bg-red-950/50 dark:text-red-300';
-    }
-    if (ev.bucket === 'in_progress') {
-        return 'border-sky-200/90 bg-sky-50 text-sky-800 dark:border-sky-900/60 dark:bg-sky-950/50 dark:text-sky-300';
-    }
+    return ev.bucket === 'completed' ? 'completed' : 'open';
+}
 
-    return 'border-amber-200/90 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/50 dark:text-amber-300';
+const VISUAL_TIER_SEVERITY: Record<CalendarVisualTier, number> = {
+    escalation_final: 4,
+    escalation_2: 3,
+    escalation_1: 2,
+    open: 1,
+    completed: 0,
+};
+
+function eventChipStyle(ev: CalendarWorkOrderEvent): string {
+    switch (resolveVisualTier(ev)) {
+        case 'completed':
+            return 'border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-400';
+        case 'escalation_1':
+            return 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-500/50 dark:bg-amber-950/60 dark:text-amber-200';
+        case 'escalation_2':
+            return 'border-red-300 bg-red-100 text-red-800 dark:border-red-500/50 dark:bg-red-950/70 dark:text-red-200';
+        case 'escalation_final':
+            return 'border-[#450a0a] bg-[#450a0a] text-red-50 dark:border-red-900 dark:bg-[#450a0a] dark:text-red-50';
+        case 'open':
+        default:
+            return 'border-emerald-200/90 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-300';
+    }
 }
 
 function eventDotColor(ev: CalendarWorkOrderEvent): string {
-    if (ev.bucket === 'completed') return 'bg-emerald-500';
-    if (ev.is_urgent) return 'bg-red-500';
-    if (ev.bucket === 'in_progress') return 'bg-sky-500';
+    switch (resolveVisualTier(ev)) {
+        case 'completed':
+            return 'bg-slate-400';
+        case 'escalation_1':
+            return 'bg-amber-500';
+        case 'escalation_2':
+            return 'bg-red-600';
+        case 'escalation_final':
+            return 'bg-[#450a0a] ring-1 ring-red-400/50';
+        case 'open':
+        default:
+            return 'bg-emerald-500';
+    }
+}
 
-    return 'bg-amber-500';
+function worstDayBadgeClass(dayEvents: CalendarWorkOrderEvent[]): string {
+    let worst: CalendarVisualTier = 'completed';
+    for (const ev of dayEvents) {
+        const tier = resolveVisualTier(ev);
+        if (VISUAL_TIER_SEVERITY[tier] > VISUAL_TIER_SEVERITY[worst]) {
+            worst = tier;
+        }
+    }
+
+    switch (worst) {
+        case 'escalation_final':
+            return 'bg-[#450a0a] text-red-50';
+        case 'escalation_2':
+            return 'bg-red-100 text-red-800 dark:bg-red-950/80 dark:text-red-200';
+        case 'escalation_1':
+            return 'bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-200';
+        case 'open':
+            return 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-200';
+        default:
+            return 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+    }
 }
 
 function slaTextStyle(slaState: CalendarWorkOrderEvent['sla_state']): {
@@ -283,16 +352,18 @@ export function WorkOrderCalendar({
     const filterCounts = useMemo(() => {
         return {
             all: scopedEvents.length,
-            pending: scopedEvents.filter((e) => e.bucket === 'pending').length,
-            in_progress: scopedEvents.filter((e) => e.bucket === 'in_progress').length,
-            completed: scopedEvents.filter((e) => e.bucket === 'completed').length,
+            open: scopedEvents.filter((e) => resolveVisualTier(e) === 'open').length,
+            escalation_1: scopedEvents.filter((e) => resolveVisualTier(e) === 'escalation_1').length,
+            escalation_2: scopedEvents.filter((e) => resolveVisualTier(e) === 'escalation_2').length,
+            escalation_final: scopedEvents.filter((e) => resolveVisualTier(e) === 'escalation_final').length,
+            completed: scopedEvents.filter((e) => resolveVisualTier(e) === 'completed').length,
             urgent: scopedEvents.filter((e) => e.is_urgent).length,
         };
     }, [scopedEvents]);
 
     const filteredEvents = useMemo(() => {
         return scopedEvents.filter((ev) => {
-            if (bucketFilter !== 'all' && ev.bucket !== bucketFilter) {
+            if (bucketFilter !== 'all' && resolveVisualTier(ev) !== bucketFilter) {
                 return false;
             }
             if (onlyUrgent && !ev.is_urgent) {
@@ -332,22 +403,34 @@ export function WorkOrderCalendar({
     }[] = [
         { key: 'all', label: 'Semua', count: filterCounts.all },
         {
-            key: 'pending',
-            label: 'Pending',
-            count: filterCounts.pending,
+            key: 'open',
+            label: 'Open',
+            count: filterCounts.open,
+            dot: 'bg-emerald-500',
+        },
+        {
+            key: 'escalation_1',
+            label: calendar.tier_labels?.escalation_1 ?? 'Eskalasi Manager',
+            count: filterCounts.escalation_1,
             dot: 'bg-amber-500',
         },
         {
-            key: 'in_progress',
-            label: 'Dikerjakan',
-            count: filterCounts.in_progress,
-            dot: 'bg-sky-500',
+            key: 'escalation_2',
+            label: calendar.tier_labels?.escalation_2 ?? 'Eskalasi Lanjut',
+            count: filterCounts.escalation_2,
+            dot: 'bg-red-600',
+        },
+        {
+            key: 'escalation_final',
+            label: calendar.tier_labels?.escalation_final ?? 'Eskalasi Akhir',
+            count: filterCounts.escalation_final,
+            dot: 'bg-[#450a0a]',
         },
         {
             key: 'completed',
             label: 'Selesai',
             count: filterCounts.completed,
-            dot: 'bg-emerald-500',
+            dot: 'bg-slate-400',
         },
     ];
 
@@ -499,7 +582,6 @@ export function WorkOrderCalendar({
                         const isToday = ymd === calendar.today;
                         const isSelected = ymd === selectedDate;
                         const dayEvents = eventsByDay[ymd] ?? [];
-                        const hasUrgent = dayEvents.some((e) => e.is_urgent);
 
                         return (
                             <button
@@ -540,9 +622,7 @@ export function WorkOrderCalendar({
                                         <span
                                             className={cn(
                                                 'rounded px-1 font-mono text-[10px] font-semibold tabular-nums',
-                                                hasUrgent
-                                                    ? 'bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300'
-                                                    : 'bg-surface-sunken text-ink-muted',
+                                                worstDayBadgeClass(dayEvents),
                                             )}
                                         >
                                             {dayEvents.length}
@@ -561,13 +641,20 @@ export function WorkOrderCalendar({
                                                     eventChipStyle(ev),
                                                 )}
                                             >
-                                                <span
-                                                    aria-hidden="true"
-                                                    className={cn(
-                                                        'size-1.5 shrink-0 rounded-full',
-                                                        eventDotColor(ev),
-                                                    )}
-                                                />
+                                                {ev.is_on_hold ? (
+                                                    <Pause
+                                                        aria-hidden="true"
+                                                        className="size-2.5 shrink-0"
+                                                    />
+                                                ) : (
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className={cn(
+                                                            'size-1.5 shrink-0 rounded-full',
+                                                            eventDotColor(ev),
+                                                        )}
+                                                    />
+                                                )}
                                                 <span className="truncate">
                                                     {ev.nomor_wo.replace(/^WO-/, '')} · {ev.title}
                                                 </span>
@@ -721,12 +808,22 @@ export function WorkOrderCalendar({
                                                 </Link>
                                                 <span
                                                     className={cn(
-                                                        'inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold',
+                                                        'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold',
                                                         eventChipStyle(ev),
                                                     )}
                                                 >
-                                                    {ev.status_label}
+                                                    {ev.is_on_hold && (
+                                                        <Pause className="size-2.5" aria-hidden="true" />
+                                                    )}
+                                                    {ev.is_on_hold
+                                                        ? 'Tertunda (SLA Jeda)'
+                                                        : ev.status_label}
                                                 </span>
+                                                {ev.escalation_level_label && (
+                                                    <span className="inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold text-danger bg-danger-subtle">
+                                                        {ev.escalation_level_label}
+                                                    </span>
+                                                )}
                                                 <span className="text-[11px] font-medium text-ink-subtle">
                                                     {ev.category_label}
                                                 </span>

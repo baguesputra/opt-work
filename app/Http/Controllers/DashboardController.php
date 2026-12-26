@@ -8,7 +8,10 @@ use App\Models\DailyWorkTemplate;
 use App\Models\Department;
 use App\Models\Employee;
 use App\Models\ExtendRequest;
+use App\Models\Tenant;
 use App\Models\User;
+use App\Models\WoEscalationLog;
+use App\Models\WoEscalationRule;
 use App\Models\WorkData;
 use App\Models\WorkOrder;
 use App\Models\WorkOrderEvent;
@@ -351,9 +354,39 @@ class DashboardController extends Controller
                 'scheduled_date',
                 'deadline_date',
                 'is_escalated',
+                'extend_count',
                 'created_at',
                 'updated_at',
             ]);
+
+        $activeTenant = Tenant::current();
+        $escalationRules = $activeTenant !== null
+            ? WoEscalationRule::withoutGlobalScope('tenant')
+                ->where('tenant_id', $activeTenant->getKey())
+                ->where('is_active', true)
+                ->ordered()
+                ->get(['id', 'days_overdue', 'label'])
+            : collect();
+
+        if ($escalationRules->isEmpty()) {
+            $escalationRules = collect([
+                (object) ['id' => null, 'days_overdue' => 7, 'label' => 'Manager Cabang'],
+                (object) ['id' => null, 'days_overdue' => 10, 'label' => 'Direktur'],
+                (object) ['id' => null, 'days_overdue' => 12, 'label' => 'Direktur'],
+            ]);
+        }
+
+        $activeWoIds = $candidates
+            ->whereNotIn('status', [WorkOrderStatus::Closed, WorkOrderStatus::OnHold])
+            ->pluck('id')
+            ->values();
+
+        $escalationLogsByWoId = $activeWoIds->isNotEmpty()
+            ? WoEscalationLog::withoutGlobalScope('tenant')
+                ->whereIn('work_order_id', $activeWoIds)
+                ->get(['work_order_id', 'wo_escalation_rule_id', 'days_overdue_snapshot', 'extend_cycle'])
+                ->groupBy('work_order_id')
+            : collect();
 
         $closedWoIds = $candidates
             ->where('status', WorkOrderStatus::Closed)
@@ -397,10 +430,20 @@ class DashboardController extends Controller
             'completed' => 3,
         ];
 
+        $visualTierOrder = [
+            'escalation_final' => 0,
+            'escalation_2' => 1,
+            'escalation_1' => 2,
+            'open' => 3,
+            'completed' => 4,
+        ];
+
         $events = $candidates
             ->map(function (WorkOrder $wo) use (
                 $closedDateByWoId,
                 $employeeNamesMap,
+                $escalationRules,
+                $escalationLogsByWoId,
                 $today,
                 $tz,
                 $user,
@@ -439,7 +482,58 @@ class DashboardController extends Controller
                     default => 'pending',
                 };
 
+                $isOnHold = $wo->status === WorkOrderStatus::OnHold;
+                $daysLate = 0;
+                $visualTier = 'open';
+                $escalationLevelLabel = null;
+
+                if ($wo->status === WorkOrderStatus::Closed) {
+                    $visualTier = 'completed';
+                } elseif ($isOnHold) {
+                    // 4A: WO On-Hold tampil Hijau + ikon jeda agar kalender tetap 5 warna bersih.
+                    $visualTier = 'open';
+                } else {
+                    if ($wo->deadline_date !== null && $today->gt($wo->deadline_date->startOfDay())) {
+                        $daysLate = (int) $wo->deadline_date->startOfDay()->diffInDays($today);
+                    }
+
+                    $woLogs = ($escalationLogsByWoId->get((string) $wo->getKey()) ?? collect())
+                        ->where('extend_cycle', (int) ($wo->extend_count ?? 0));
+
+                    $totalTiers = $escalationRules->count();
+                    $highestIndex = -1;
+
+                    foreach ($escalationRules->values() as $idx => $rule) {
+                        $matchedByDays = $daysLate >= (int) $rule->days_overdue;
+                        $matchedByLog = $woLogs->contains(function ($log) use ($rule): bool {
+                            if ($rule->id !== null && $log->wo_escalation_rule_id === $rule->id) {
+                                return true;
+                            }
+
+                            return (int) $log->days_overdue_snapshot >= (int) $rule->days_overdue;
+                        });
+
+                        if ($matchedByDays || $matchedByLog) {
+                            $highestIndex = $idx;
+                        }
+                    }
+
+                    if ($highestIndex >= 0) {
+                        $matchedRule = $escalationRules->values()->get($highestIndex);
+                        $escalationLevelLabel = "Eskalasi H+{$matchedRule->days_overdue} · {$matchedRule->label}";
+
+                        if ($totalTiers <= 1 || $highestIndex >= $totalTiers - 1) {
+                            $visualTier = 'escalation_final';
+                        } elseif ($totalTiers === 2 || $highestIndex === 0) {
+                            $visualTier = 'escalation_1';
+                        } else {
+                            $visualTier = 'escalation_2';
+                        }
+                    }
+                }
+
                 $isUrgent = $wo->category->isUrgent()
+                    || in_array($visualTier, ['escalation_1', 'escalation_2', 'escalation_final'], true)
                     || in_array($slaState, ['overdue', 'escalated'], true);
 
                 $ids = is_array($wo->assigned_employees) ? array_values(array_filter($wo->assigned_employees)) : [];
@@ -471,6 +565,10 @@ class DashboardController extends Controller
                     'status' => $wo->status->value,
                     'status_label' => $wo->status->label(),
                     'bucket' => $bucket,
+                    'visual_tier' => $visualTier,
+                    'escalation_level_label' => $escalationLevelLabel,
+                    'is_on_hold' => $isOnHold,
+                    'days_late' => $daysLate,
                     'is_urgent' => $isUrgent,
                     'calendar_date' => $calendarDate,
                     'scheduled_date' => $wo->scheduled_date?->toDateString(),
@@ -504,30 +602,41 @@ class DashboardController extends Controller
             ->filter(fn (?array $ev) => $ev !== null
                 && $ev['calendar_date'] >= $gridStartDate
                 && $ev['calendar_date'] <= $gridEndDate)
-            ->sort(function (array $a, array $b) use ($bucketOrder): int {
-                $urgentCmp = ($b['is_urgent'] ? 1 : 0) <=> ($a['is_urgent'] ? 1 : 0);
-                if ($urgentCmp !== 0) {
-                    return $urgentCmp;
-                }
-                $bucketCmp = ($bucketOrder[$a['bucket']] ?? 9) <=> ($bucketOrder[$b['bucket']] ?? 9);
-                if ($bucketCmp !== 0) {
-                    return $bucketCmp;
+            ->sort(function (array $a, array $b) use ($visualTierOrder): int {
+                $tierCmp = ($visualTierOrder[$a['visual_tier']] ?? 9) <=> ($visualTierOrder[$b['visual_tier']] ?? 9);
+                if ($tierCmp !== 0) {
+                    return $tierCmp;
                 }
 
                 return strcmp((string) $a['nomor_wo'], (string) $b['nomor_wo']);
             })
             ->values();
 
+        $tierLabels = [
+            'escalation_1' => $escalationRules->count() >= 2
+                ? 'H+'.$escalationRules->values()->first()->days_overdue.' '.$escalationRules->values()->first()->label
+                : 'Eskalasi Manager',
+            'escalation_2' => $escalationRules->count() >= 3
+                ? 'H+'.$escalationRules->values()->get(1)->days_overdue.' '.$escalationRules->values()->get(1)->label
+                : 'Eskalasi Lanjut',
+            'escalation_final' => 'H+'.$escalationRules->values()->last()->days_overdue.' '.$escalationRules->values()->last()->label.' (Akhir)',
+        ];
+
         return [
             'month' => $monthStart->format('Y-m'),
             'today' => $today->toDateString(),
             'events' => $events->all(),
+            'tier_labels' => $tierLabels,
             'counts' => [
                 'all' => $events->count(),
                 'pending' => $events->where('bucket', 'pending')->count(),
                 'in_progress' => $events->where('bucket', 'in_progress')->count(),
                 'completed' => $events->where('bucket', 'completed')->count(),
                 'urgent' => $events->where('is_urgent', true)->count(),
+                'open' => $events->where('visual_tier', 'open')->count(),
+                'escalation_1' => $events->where('visual_tier', 'escalation_1')->count(),
+                'escalation_2' => $events->where('visual_tier', 'escalation_2')->count(),
+                'escalation_final' => $events->where('visual_tier', 'escalation_final')->count(),
             ],
         ];
     }
